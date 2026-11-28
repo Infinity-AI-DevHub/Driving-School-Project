@@ -1,0 +1,26 @@
+# Progress and decision log
+
+Append a dated entry for every project prompt, including investigations. Summarize all actionable instructions, record each change and decision with its rationale, and include verification, blockers and implementation status. Keep earlier entries intact and redact sensitive data.
+
+## 2026-11-28 — Source review
+
+- Prompt: Read the two attached PDFs and distinguish their contents from the user's request.
+- Reviewed the 20 November PID and 24 November Ruwansiri scope and payment plan. Identified explicit scope differences around WegaGPS, online payments, branch transfers and detailed financial reporting. No application files changed during the review.
+
+## 2026-11-28 — Infrastructure foundation
+
+- Prompt: Start the infrastructure using Next.js, NestJS and MySQL with realtime handling. Create the root folder structure before code. Document the full project idea in README, architecture, progress, agent instructions and related Markdown. Keep ongoing prompt, change, decision and verification history in this file. Configure OpenAI, Codex, Cursor and Claude guidance and set senior engineering, architecture, quality and security expectations.
+- Inspected the root and found existing document outputs and no Git repository. Created application, infrastructure, documentation and tool guidance directories before writing source. Kept the document outputs intact.
+- Wrote the root guidance and project scope, architecture and security documents before source code. Captured differences between the proposals as client decisions.
+- Chose a TypeScript npm workspace and a modular monolith so the team can develop and run the frontend and API independently while keeping release coordination simple. Chose MySQL for durable records, Socket.IO over WebSocket for live delivery and the Redis adapter for horizontal fan-out. Deferred domain migrations and provider integrations until their first use cases.
+- Added AGENTS.md, OpenAI and Codex guidance in their respective folders, an always-applied Cursor project rule and Claude root imports and rules. Kept shared engineering instructions in AGENTS.md to avoid maintaining separate policy versions.
+- Created the root npm workspace, Node 24 setting, shared ESLint configuration, ignore rules and GitHub Actions lint/build/type-check workflow. Chose Node 24 as the project runtime and used the installed nvm distribution after the Homebrew Node path failed to load a shared library.
+- Added Next.js App Router layout, home page and a small infrastructure status view. The view probes HTTP readiness and opens a WebSocket connection, then disposes of both on unmount. Local dev binds to localhost.
+- Added NestJS bootstrap, validated environment, HTTP security headers, configured origin policy, shutdown hooks, MySQL connection pool, Redis publisher/subscriber and Socket.IO adapter. Kept the only realtime event payload-free and restricted browser connections to the configured web origin.
+- Added versioned HTTP liveness and readiness endpoints. Readiness uses bounded checks for both services, returns 503 on dependency failure and keeps connection details out of the response. Redis starts before the API listens and retries connections after runtime outages.
+- Added example environment files and Compose services with loopback ports, MySQL persistent storage and health checks. Docker daemon was unavailable and Compose is installed as a standalone command. Validated the Compose configuration with that command and prepared isolated native MySQL and Redis for runtime verification.
+- Generated the npm lockfile. Corrected the Socket.IO options typing after the first explicit TypeScript compile and set the Next ESLint root to its workspace. Retained ESLint 9 because the Next.js preset's React, accessibility and import lint plugins currently require it. An ESLint 10 upgrade attempt hit peer dependency resolution and was reverted.
+- Ran the isolated smoke check with MySQL 8.4.11 and Redis 8.6.1. Verified HTTP 200 for liveness and readiness, loaded the Next.js home page, received the infrastructure event from the configured origin and observed an untrusted origin being rejected. Stopped Redis and verified readiness returned HTTP 503 while liveness remained HTTP 200. Shut down isolated processes and removed the temporary service data.
+- Documented the recommended engineering delivery order. Identity and branch access, the initial migration, and registration are the next build slice. Domain data, auth, payments, SMS/email and WegaGPS integration remain pending. No production deployment was performed.
+- Retained Next.js's development-generated web agent guidance and TypeScript setting. Added an explicit reference to the root instructions in the web agent file so framework-specific guidance inherits the project rules.
+- Final verification on Node 24.22.2: a clean `npm ci`, `npm run check` (lint, both builds and both TypeScript checks), and `npm audit --audit-level=moderate` passed. npm reported zero vulnerabilities and an ESLint 9 support deprecation. Compose syntax passed, but container startup was not verified because the Docker daemon was unavailable. GitHub Actions was configured locally and has not run remotely.

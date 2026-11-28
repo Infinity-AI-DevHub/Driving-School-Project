@@ -1,0 +1,26 @@
+{
+  "name": "@ruwansiri/api",
+  "private": true,
+  "scripts": {
+    "dev": "tsc-watch --onSuccess \"node --env-file-if-exists=.env dist/main.js\"",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit",
+    "start": "node --env-file-if-exists=.env dist/main.js"
+  },
+  "dependencies": {
+    "@nestjs/common": "^11",
+    "@nestjs/core": "^11",
+    "@nestjs/platform-express": "^11",
+    "@nestjs/platform-socket.io": "^11",
+    "@nestjs/websockets": "^11",
+    "@socket.io/redis-adapter": "^8",
+    "helmet": "^8",
+    "mysql2": "^3",
+    "redis": "^5",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7",
+    "socket.io": "^4",
+    "zod": "^4"
+  },
+  "devDependencies": { "@types/node": "^24", "tsc-watch": "^7" }
+}

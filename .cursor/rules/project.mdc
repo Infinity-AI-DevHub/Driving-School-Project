@@ -1,0 +1,6 @@
+---
+description: Driving school platform repository requirements
+alwaysApply: true
+---
+
+Read and follow @AGENTS.md. Apply @ARCHITECTURE.md and @docs/SECURITY.md. Append each project prompt, change, decision and verification to @PROGRESS.md.

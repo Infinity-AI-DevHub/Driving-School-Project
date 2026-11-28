@@ -1,0 +1,9 @@
+# Security and privacy
+
+- Deny access by default. Enforce role, branch, ownership and active lesson boundaries on the server for every protected HTTP and socket operation. Add negative access tests with each protected feature.
+- Use secure, HttpOnly session cookies and CSRF protection for state-changing cookie-authenticated requests. Rate-limit login, activation, password reset, uploads and provider endpoints. Use an audited password hashing library with Argon2id. Activation and reset links must use random, single-use tokens stored as hashes with expiry and revocation.
+- Store learner files in private object storage. Check access before issuing short-lived download links. Enforce allowed file types and sizes and scan uploads before use. Never include identity documents, credentials, exact coordinates or tokens in logs or analytics.
+- Parameterize SQL and validate input at entry points. Apply least privilege to database accounts, storage and provider credentials. Keep separate environments and never commit secrets, live data or customer documents.
+- Verify provider messages, signatures and replay constraints according to provider documentation. Reconcile payment webhooks against authoritative transaction references and expected amounts before posting. Audit privileged changes and use reversing entries for finalized financial corrections.
+- Define retention, expiry, restores, incident ownership and redaction with the client. Protect backups and transport with encryption. Require approval before any production migration, destructive operation, external send or handling of live client data unless explicitly authorised.
+- The foundation exposes limited health information. Use internal readiness access in production and enforce upstream request limits and TLS. Implement authentication and authorization before publishing any business endpoint or event.
