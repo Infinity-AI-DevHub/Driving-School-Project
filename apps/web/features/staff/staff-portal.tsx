@@ -1,0 +1,204 @@
+'use client';
+
+import { ArrowUpRight, CalendarDays, CarFront, ClipboardList, KeyRound, UsersRound } from 'lucide-react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { ApiError, apiRequest } from '../../lib/api';
+import { useEffect, useState, type FormEvent } from 'react';
+
+import { StaffOverview } from './staff-overview';
+import { instructorTitles, type InstructorTitle } from '../identity/instructor-titles';
+import { OperationsShell, staffRoleLabels as labels, type StaffRole as Role } from '../office/operations-shell';
+
+const workspaceTitle = {
+  owner: 'Owner overview',
+  front_desk: 'Front desk overview',
+  main_office: 'Main office overview',
+  instructor: 'Instructor overview',
+};
+
+type Staff = { id: string; email: string; displayName: string; role: Role; branchIds: string[]; instructorTitle?: InstructorTitle | null };
+type Branch = { id: string; name: string };
+type Session = { account: Staff; branches: Branch[]; staff: Staff[] };
+
+async function loadSession(signal?: AbortSignal) {
+  const account = await apiRequest<Staff>('/staff/me', undefined, signal);
+  const [branches, staff] = await Promise.all([
+    apiRequest<Branch[]>('/staff/branches', undefined, signal),
+    account.role === 'owner' ? apiRequest<Staff[]>('/staff/accounts', undefined, signal) : [],
+  ]);
+  return { account, branches, staff };
+}
+
+export function StaffPortal() {
+  const router = useRouter();
+  const [session, setSession] = useState<Session | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const [role, setRole] = useState<Role>('instructor');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadSession(controller.signal).then(setSession).catch((error: Error) => {
+      if (controller.signal.aborted) return;
+      if (error instanceof ApiError && error.status === 401) router.replace('/login');
+      else setError(error.message);
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
+    return () => controller.abort();
+  }, [router]);
+
+  async function perform(work: () => Promise<void>) {
+    setBusy(true);
+    setNotice('');
+    setError('');
+    try {
+      await work();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'The request could not be completed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function createBranch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const name = new FormData(form).get('name');
+    void perform(async () => {
+      const branch = await apiRequest<Branch>('/staff/branches', { body: { name } });
+      setSession((current) => current && { ...current, branches: [...current.branches, branch] });
+      form.reset();
+      setNotice('Branch created.');
+    });
+  }
+
+  function createAccount(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const branchIds = data.getAll('branchIds');
+    void perform(async () => {
+      if (role !== 'owner' && !branchIds.length) throw new Error('Select at least one branch.');
+      const staff = await apiRequest<Staff>('/staff/accounts', {
+        body: { email: data.get('email'), displayName: data.get('displayName'), password: data.get('password'), role, branchIds,
+          ...(role === 'instructor' && { instructorTitle: data.get('instructorTitle') }) },
+      });
+      setSession((current) => current && { ...current, staff: [...current.staff, staff] });
+      form.reset();
+      setRole('instructor');
+      setNotice('Staff account created.');
+    });
+  }
+
+  function saveInstructorTitle(event: FormEvent<HTMLFormElement>, member: Staff) {
+    event.preventDefault();
+    const selected = new FormData(event.currentTarget).get('instructorTitle');
+    void perform(async () => {
+      const { instructorTitle } = await apiRequest<{ instructorTitle: InstructorTitle }>(`/staff/accounts/${member.id}/instructor-title`,
+        { body: { instructorTitle: selected } });
+      setSession((current) => current && { ...current, staff: current.staff.map((row) => row.id === member.id ? { ...row, instructorTitle } : row) });
+      setNotice('Instructor title saved.');
+    });
+  }
+
+  return (
+    <OperationsShell account={session?.account} title={session?.account.role === 'instructor' ? instructorTitles[session.account.instructorTitle ?? 'instructor'] :
+      session ? workspaceTitle[session.account.role] : 'Staff portal'}
+      description={session ? `Signed in as ${session.account.displayName}` : 'Manage your driving school operations.'}>
+      {loading ? <p role="status">Checking your session…</p> : (
+        <>
+          {error && <p className="staff-error" role="alert">{error}</p>}
+          {notice && <p className="office-notice" role="status">{notice}</p>}
+          {!session ? <Link href="/login" className="text-link">Go to sign in</Link> : (
+            <div className="office-form">
+              <StaffOverview role={session.account.role} name={session.account.displayName} branches={session.branches} />
+              <h2 className="operations-admin-heading">Workspaces</h2>
+              <div className="operations-quick-links">
+                <Link className="operations-quick-link staff-primary-link" href="/staff/training">
+                  <div className="operations-quick-title"><span className="tile-icon purple"><CalendarDays size={21} /></span><strong>Practical training</strong><ArrowUpRight size={17} aria-hidden="true" /></div>
+                  <p>Check bookings, publish availability and record lesson attendance.</p>
+                </Link>
+                <Link className="operations-quick-link staff-primary-link" href="/staff/vehicles">
+                  <div className="operations-quick-title"><span className="tile-icon blue"><KeyRound size={21} /></span><strong>Vehicle handover</strong><ArrowUpRight size={17} aria-hidden="true" /></div>
+                  <p>{session.account.role === 'instructor' ? 'Request an eligible vehicle and show your digital employee ID.' : 'Scan employee IDs, release keys and record returns.'}</p>
+                </Link>
+              </div>
+              {session.account.role === 'owner' && <Link className="operations-quick-link staff-primary-link" href="/staff/users">
+                <div className="operations-quick-title"><span className="tile-icon purple"><UsersRound size={21} /></span><strong>User Management</strong><ArrowUpRight size={17} aria-hidden="true" /></div>
+                <p>Search and edit staff and student accounts.</p>
+              </Link>}
+              {session.account.role !== 'instructor' && <div className="operations-quick-links">
+                <Link className="operations-quick-link" href="/office/registration">
+                  <div className="operations-quick-title"><span className="tile-icon purple"><ClipboardList size={19} /></span><strong>{session.account.role === 'main_office' ? 'Learners and exams' : 'Learner registrations'}</strong><ArrowUpRight size={17} aria-hidden="true" /></div>
+                  <p>{session.account.role === 'main_office' ? 'Review branch records and manage DMT exams.' : 'Open branch applications and student cards.'}</p>
+                </Link>
+                <Link className="operations-quick-link" href="/office/fleet">
+                  <div className="operations-quick-title"><span className="tile-icon blue"><CarFront size={19} /></span><strong>Fleet</strong><ArrowUpRight size={17} aria-hidden="true" /></div>
+                  <p>View vehicles, upcoming service and fuel history.</p>
+                </Link>
+              </div>}
+              {session.account.role === 'owner' && <details className="card office-section owner-administration">
+                <summary>Branch and staff administration</summary>
+                <div className="staff-admin-grid">
+                  <form className="card office-section staff-form" onSubmit={createBranch} method="post">
+                    <h2>Create branch</h2>
+                    <label className="office-field"><span>Branch name</span><input name="name" required maxLength={120} /></label>
+                    <button type="submit" className="button-primary" disabled={busy}>Create branch</button>
+                    {!!session.branches.length && <ul className="staff-list">{session.branches.map(({ id, name }) => <li key={id}>{name}</li>)}</ul>}
+                  </form>
+                  <form className="card office-section staff-form" onSubmit={createAccount} method="post">
+                    <h2>Create staff account</h2>
+                    <label className="office-field"><span>Full name</span><input name="displayName" maxLength={120} required /></label>
+                    <label className="office-field"><span>Email</span><input name="email" type="email" maxLength={254} required /></label>
+                    <label className="office-field"><span>Initial password (15 characters or more)</span><input name="password" type="password" autoComplete="new-password" minLength={15} maxLength={128} required /></label>
+                    <label className="office-field"><span>Role</span><select value={role} onChange={(event) => setRole(event.target.value as Role)}>
+                      {Object.entries(labels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                    </select></label>
+                    {role === 'instructor' && <label className="office-field"><span>Instructor job title</span>
+                      <select name="instructorTitle" defaultValue="instructor">
+                        {Object.entries(instructorTitles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                      </select>
+                    </label>}
+                    {role !== 'owner' && <fieldset className="staff-branches">
+                      <legend>Assigned branches</legend>
+                      {session.branches.length ? session.branches.map(({ id, name }) => (
+                        <label key={id} className="office-check"><input type="checkbox" name="branchIds" value={id} />{name}</label>
+                      )) : <p>Create a branch first.</p>}
+                    </fieldset>}
+                    <button type="submit" className="button-primary" disabled={busy || (role !== 'owner' && !session.branches.length)}>Create account</button>
+                  </form>
+                </div>
+                <section className="card office-section">
+                  <h2><span className="tile-icon purple"><UsersRound size={19} /></span>Staff accounts</h2>
+                  <div className="operations-directory-scroll">
+                    <table className="operations-directory">
+                      <thead><tr><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Branch</th></tr></thead>
+                      <tbody>
+                        {session.staff.map((member) => <tr key={member.id}>
+                          <td><strong>{member.displayName}</strong><small>{member.email}</small></td>
+                          <td data-label="Role">{member.role === 'instructor' ?
+                            <form className="staff-title-editor" onSubmit={(event) => saveInstructorTitle(event, member)}>
+                              <select name="instructorTitle" defaultValue={member.instructorTitle ?? 'instructor'}
+                                aria-label={`Job title for ${member.displayName}`} disabled={busy}>
+                                {Object.entries(instructorTitles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                              </select>
+                              <button type="submit" className="dmt-secondary" disabled={busy}>Save title</button>
+                            </form> : labels[member.role]}</td>
+                          <td data-label="Branch">{member.role === 'owner' ? 'All branches' : session.branches.filter(({ id }) => member.branchIds.includes(id)).map(({ name }) => name).join(', ')}</td>
+                        </tr>)}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              </details>}
+            </div>
+          )}
+        </>
+      )}
+    </OperationsShell>
+  );
+}

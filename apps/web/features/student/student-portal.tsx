@@ -1,0 +1,81 @@
+'use client';
+
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { useCallback, useEffect, useState } from 'react';
+import { ApiError, apiRequest } from '../../lib/api';
+import { Dashboard } from '../learner/dashboard';
+import { ProfilePhotoGate } from '../identity/profile-photo-gate';
+import { LearnerShell } from '../learner/shell';
+import { LearningUi } from './learning/learning-ui';
+import { StudentAccount, StudentLessons, StudentProgress } from './sections';
+import type { StudentProfile } from './student-data';
+
+export function StudentPortal() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const [profile, setProfile] = useState<StudentProfile | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const refresh = useCallback((signal?: AbortSignal) => {
+    void apiRequest<StudentProfile>('/student/me', undefined, signal)
+      .then(setProfile)
+      .catch((error: Error) => {
+        if (signal?.aborted) return;
+        if (error instanceof ApiError && error.status === 401) {
+          setProfile(null);
+          router.replace('/login');
+        } else setError(error.message);
+      });
+  }, [router]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    refresh(controller.signal);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') refresh(controller.signal);
+    }, 10000);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [refresh, pathname]);
+
+  const refreshAccess = useCallback(() => refresh(), [refresh]);
+
+  useEffect(() => {
+    if (profile?.learning.mode === 'passed' && pathname === '/student/theory') router.replace('/student/lessons');
+  }, [profile?.learning.mode, pathname, router]);
+
+  async function signOut() {
+    setBusy(true);
+    setError('');
+    try {
+      await apiRequest('/student/logout', { method: 'POST' });
+      setProfile(null);
+      router.replace('/login');
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Sign-out failed.');
+      setBusy(false);
+    }
+  }
+
+  if (!profile) return (
+    <main className="office-main">
+      {error ? <p className="staff-error" role="alert">{error} <Link href="/login">Return to sign in</Link></p> :
+        <p role="status">Opening the student portal…</p>}
+    </main>
+  );
+
+  const section = pathname.split('/')[2];
+  return (
+    <ProfilePhotoGate kind="student" signOut={() => void signOut()}>
+      <LearnerShell student={{ name: profile.name, busy, mode: profile.learning.mode, signOut: () => void signOut() }}>
+        {error && <p className="staff-error" role="alert">{error}</p>}
+        {section === 'lessons' ? <StudentLessons student={profile} /> :
+          section === 'theory' ? (profile.learning.mode === 'passed' ? <StudentLessons student={profile} /> :
+            <LearningUi student={profile} refreshAccess={refreshAccess} />) :
+          section === 'progress' ? <StudentProgress student={profile} /> :
+          section === 'profile' ? <StudentAccount student={profile} /> : <Dashboard student={profile} />}
+      </LearnerShell>
+    </ProfilePhotoGate>
+  );
+}

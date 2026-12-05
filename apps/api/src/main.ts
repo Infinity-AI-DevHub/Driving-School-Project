@@ -15,7 +15,7 @@ async function bootstrap() {
 
     app.setGlobalPrefix('api/v1');
     app.use(helmet());
-    app.enableCors({ origin: config.WEB_ORIGIN });
+    app.enableCors({ origin: config.WEB_ORIGIN, credentials: true });
     app.enableShutdownHooks();
     app.useWebSocketAdapter(new RedisSocketAdapter(app, connections));
     await app.listen(config.PORT, config.HOST);

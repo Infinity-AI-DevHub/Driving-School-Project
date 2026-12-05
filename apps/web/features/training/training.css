@@ -1,0 +1,44 @@
+.training-stack { display: grid; align-content: start; gap: 12px; min-width: 0; }
+.training-stack :is(h2,h3,p) { margin: 0; }
+.training-stack > .button-primary { justify-self: start; max-width: 100%; }
+.training-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr)); gap: 14px; }
+.training-session { border-top: 1px solid var(--line); padding-top: 13px; }
+.training-digital-id { display: grid; justify-items: center; gap: 6px; text-align: center; width: fit-content; max-width: 100%; padding: 12px; border-radius: 16px; background: #eee7ff; }
+.training-digital-id svg { max-width: 100%; height: auto; }
+.training-camera { display: block; width: min(100%, 360px); border-radius: 12px; background: #201832; }
+.training-topics { min-width: 0; margin: 0; padding: 0; border: 0; }
+.training-topics legend { padding: 0; font-weight: 750; }
+.training-topics p { color: var(--muted); font-size: .875rem; margin-block: 4px 10px; }
+.training-topic-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); gap: 8px; }
+.training-topic-card {
+  position: relative;
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  gap: 8px;
+  min-height: 104px;
+  padding: 12px 8px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: white;
+  color: var(--ink);
+  text-align: center;
+  font-size: .88rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.training-topic-card input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.training-topic-art { display: grid; place-items: center; width: 43px; height: 43px; border-radius: 12px; background: #f4effb; color: #56358f; }
+.training-topic-check { position: absolute; inset: 8px 8px auto auto; visibility: hidden; }
+.training-topic-card:hover { background: #faf7ff; }
+.training-topic-card:has(input:checked) { border-color: #7954bd; background: #eee7fc; color: #432879; }
+.training-topic-card:has(input:checked) .training-topic-check { visibility: visible; }
+.training-topic-card:has(input:focus-visible) { outline: 3px solid #7954bd; outline-offset: 2px; }
+.training-link-button { justify-self: start; min-height: 44px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 10px; color: var(--primary-dark); background: white; }
+.training-field { display: grid; gap: 6px; font-weight: 650; }
+.training-field select { width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: white; color: var(--ink); font: inherit; }
+.staff-session-card { padding: 14px; border: 1px solid var(--line); border-radius: 15px; }
+.staff-session-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 7px; }
+.staff-session-heading span { border-radius: 99px; background: #eee7fc; color: #55349b; padding: 4px 9px; font-size: .8rem; font-weight: 700; }
+.staff-session-heading span[data-completed="true"] { color: #215b47; background: #e4f4ee; }
+.staff-session-empty { padding: 20px; border-radius: 13px; background: #f5f2fa; color: var(--muted); }

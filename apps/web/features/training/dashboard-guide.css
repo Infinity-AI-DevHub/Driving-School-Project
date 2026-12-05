@@ -1,0 +1,29 @@
+.dashboard-guide { min-width: 0; }
+.dashboard-guide-toggle {
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: start;
+}
+.dashboard-guide-toggle strong { display: block; font-size: 1.15rem; }
+.dashboard-guide-toggle small { display: block; margin-top: 3px; color: var(--muted); }
+.dashboard-guide-toggle[aria-expanded="true"] > svg { transform: rotate(180deg); }
+.dashboard-guide-icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; background: #eee7fc; color: #55349b; }
+.dashboard-guide-note { margin-block: 16px; padding: 12px; border-radius: 12px; background: #f4effb; color: #473366; }
+.dashboard-guide-search { display: grid; gap: 5px; max-width: 460px; font-weight: 650; }
+.dashboard-guide-search > span:last-child { display: flex; align-items: center; gap: 8px; padding-inline: 10px; border: 1px solid var(--line); border-radius: 10px; }
+.dashboard-guide-search input { min-height: 44px; width: 100%; min-width: 0; padding: 4px; border: 0; border-radius: 5px; background: white; color: var(--ink); font: inherit; }
+.dashboard-guide-groups { display: flex; flex-wrap: wrap; gap: 7px; margin-block: 12px; }
+.dashboard-guide-groups button { min-height: 44px; padding: 7px 11px; border: 1px solid var(--line); border-radius: 11px; background: white; color: var(--ink); font-weight: 650; }
+.dashboard-guide-groups button[aria-pressed="true"] { border-color: #7954bd; background: #eee7fc; color: #432879; }
+.dashboard-guide-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); gap: 10px; margin-top: 12px; }
+.dashboard-guide-signal { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 13px; }
+.dashboard-guide-signal img { border-radius: 10px; }
+.dashboard-guide-signal h3 { margin: 0; font-size: 1rem; }
+.dashboard-guide-signal p { margin: 4px 0 0; color: var(--muted); overflow-wrap: anywhere; }

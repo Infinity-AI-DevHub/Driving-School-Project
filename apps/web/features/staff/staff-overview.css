@@ -1,0 +1,28 @@
+.staff-insights, .staff-chart { display: grid; gap: 14px; min-width: 0; }
+.staff-insights-hero { background: radial-gradient(ellipse at 100% 0%, #6556aa, transparent 60%), linear-gradient(125deg,#201940,#392760); }
+.staff-insights-filters { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.staff-insights-filters label { width: min(100%, 255px); }
+.staff-insights-kpis { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 10px; }
+.staff-kpi, .staff-chart { background: white; border: 1px solid var(--line); border-radius: 17px; padding: 14px; }
+.staff-kpi { position: relative; display: grid; align-content: start; gap: 5px; }
+.staff-kpi:hover, .staff-branch-bar:hover { border-color: #9576c8; }
+.staff-kpi .tile-icon { width: 38px; height: 38px; }
+.staff-kpi strong { font-size: 1.6rem; line-height: 1.1; }
+.staff-kpi span:not(.tile-icon) { font-weight: 700; }
+.staff-kpi small, .staff-chart-label { color: var(--muted); }
+.staff-kpi-arrow { position: absolute; top: 16px; right: 12px; color: var(--primary); }
+.staff-insights-charts { display: grid; grid-template-columns: minmax(0,1.45fr) minmax(0,1fr); gap: 12px; align-items: start; }
+.staff-chart h3, .staff-chart p { margin: 0; }
+.staff-chart h3 { display: flex; align-items: center; gap: 6px; }
+.staff-chart-bars { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); align-items: end; gap: 4px; }
+.staff-chart-bars button { position: relative; display: flex; align-items: end; justify-content: center; height: 130px; min-width: 0; margin-bottom: 23px; border: 0; background: #f6f2fa; border-radius: 8px; }
+.staff-chart-bars button > span { width: 78%; border-radius: 6px; background: linear-gradient(180deg,#9b79dc,#6344ac); }
+.staff-chart-bars button[aria-pressed="true"] { outline: 2px solid #7250bb; }
+.staff-chart-bars button small { position: absolute; bottom: -23px; white-space: nowrap; font-size: .65rem; color: #594e67; }
+.staff-branch-bar { display: grid; gap: 7px; padding: 9px; border: 1px solid var(--line); border-radius: 11px; background: #fcfaff; color: var(--ink); text-align: start; }
+.staff-branch-bar span { display: flex; justify-content: space-between; gap: 10px; }
+.staff-branch-bar progress { width: 100%; }
+.owner-administration > summary { cursor: pointer; font-weight: 750; }
+.owner-administration[open] > summary { margin-bottom: 14px; }
+@media(max-width: 850px) { .staff-insights-charts { grid-template-columns: minmax(0,1fr); } }
+@media(max-width: 620px) { .staff-insights-kpis { grid-template-columns: repeat(2,minmax(0,1fr)); } }

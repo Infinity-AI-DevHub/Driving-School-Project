@@ -1,0 +1,13 @@
+.pricing-fields { padding: 0; margin: 0; min-width: 0; border: 0; }
+.pricing-fields .staff-branches { padding: 10px 12px 14px; }
+.pricing-controls { margin-bottom: 13px; }
+.pricing-controls .segment-control { flex-wrap: wrap; }
+.pricing-search { max-width: 410px; margin-bottom: 8px; }
+.operations-shell .pricing-list li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.pricing-list li > div { display: grid; gap: 4px; }
+.operations-shell .pricing-short-list li { grid-template-columns: minmax(0, 1fr) auto; }
+@media (max-width: 620px) {
+  .operations-shell .pricing-list li { grid-template-columns: minmax(0, 1fr); }
+  .operations-shell .pricing-list li > button { justify-self: start; }
+  .pricing-controls .segment-control button { padding-inline: 10px; }
+}

@@ -1,0 +1,11 @@
+export type Plan = {
+  code: string; label: string; lessons: number; paid: number; remaining: number;
+  instructor: string | null; vehicle: string | null; instructorId: string | null; vehicleId: string | null;
+};
+export type Booking = {
+  id: string; classCode: string; instructor: string; instructorId: string; student: string; vehicle: string;
+  startsAt: string; started: number; completed: number; canScan: number; topics: string[] | null; score: number | null; comments: string | null;
+};
+
+const formatter = new Intl.DateTimeFormat('en-LK', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Colombo' });
+export function slotTime(iso: string) { return formatter.format(new Date(iso)); }

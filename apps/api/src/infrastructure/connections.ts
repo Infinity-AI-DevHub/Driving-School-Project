@@ -6,7 +6,7 @@ import { config } from './config';
 @Injectable()
 export class Connections implements OnApplicationShutdown {
   private readonly logger = new Logger(Connections.name);
-  private readonly mysql = createPool({
+  readonly mysql = createPool({
     uri: config.DATABASE_URL,
     connectionLimit: 10,
     connectTimeout: 2000,

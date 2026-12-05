@@ -4,13 +4,41 @@ The source documents are Infinity AI's Sinhala client-review Project Initiation 
 
 ## Learner journey
 
-- Capture initial branch, telephone and web enquiries and convert the existing record into registration. Confirm the intended boundary between the draft's online registration and the later plan's branch-led registration.
+- Capture initial branch, telephone and web enquiries and convert the existing record into registration. The branch front-desk officer completes trainee registration using information supplied by the learner and records the learner’s signed paper declaration.
 - Record vehicle classes, package, practical lesson allowance, fees, instalments and advance. Assign a unique registration number. Give the learner digital access to the attached signed application, student card and authorized documents.
 - Track five black-and-white passport photos, original birth certificate, NIC copy, existing licence copy where applicable, and NTMI medical report. Office staff complete DMT forms.
 - Send SMS and email activation links valid for 30 minutes. Learners sign in using the mobile number without its leading zero. Authorised staff initiate forgotten-password links by SMS and email.
-- Support lectures and timed 40-question practice exams. Show scores, answers and explanations after submission. Track attempts, duration and recent-average readiness using proposed bands of 36–40, 32–35, 30–31 and below 30. Pass mark is 30/40. Close mock access when official written pass is recorded and allow continued practice after failure.
-- Assign a permanent instructor after the written pass, with administrator approval for reassignment. Track attendance, session balance, feedback and skills covering vehicle controls, starting, turning, road driving, reversing and signalling.
-- Support student bookings and school-scheduled group lessons with approved joining points. Prevent overlaps across learner, instructor and vehicle. Record DMT practical exam and retest dates, learner permit, outcomes, further training and confirmed licence issuance. Retain student records for five years after completion subject to confirmed handling rules.
+- Support simple lectures and five 60-minute, 40-question mock exams per registered theory medium (Sinhala, English or Tamil). Track read status and estimated active reading time. Include illustrated local road signs and short driving instructions in all three media. The road-sign reference includes every distinct supplied image, grouped by sign type with localized captions. Show scores, answers and explanations after submission. Track attempts, duration and recent-average readiness using proposed bands of 36–40, 32–35, 30–31 and below 30. Pass mark is 30/40. Close lecture, mock and review access permanently when the official written pass is recorded. Following failure or absence, reopen practice when a later written sitting is recorded. Unlock practical bookings only after a school-confirmed written pass.
+- Office staff assign an instructor and fleet vehicle at the learner’s branch for each purchased class. The registration package sets the eligible lesson count per class. Learners can book only within the remaining allowance. Office staff can record extra lessons after payment and retain the receipt reference.
+- Learners book one-hour slots published for their assigned instructor at their branch. At arrival and finish, the instructor scans the same QR from the student’s reusable digital ID for the booked session. The instructor records the skills practised, an overall score out of 100 and optional comments before completing the session.
+- The practical checklist covers the dashboard, gears and pedals, starting and braking, turns, on-road driving, straight and turning reverses, and road signals. My Lessons includes a searchable dashboard-light guide after a confirmed written pass.
+- Prevent overlaps across learner, instructor and vehicle. Group lessons and approved joining points remain planned. Record DMT practical exam and retest dates, learner permit, outcomes, further training and confirmed licence issuance. Retain student records for five years after completion subject to confirmed handling rules.
+
+### Branch trainee application
+
+The photographed Ruwansiri trainee application establishes the capture fields: registration number and date, referral, vehicle classes applied for, names (with initials and in full), private address, personal telephone, email, birth date and age, NIC number and issue date, sex, passport number and issue date as applicable, occupation, office address and telephone, existing licence number, issue date and classes where applicable, and workplace name and address for applicants from another district. The digital form offers Female, Male, Other, Custom (with free-text entry) and Prefer not to say for sex. Record the date of signature and acknowledgement of the declaration and vehicle-class terms. Verify the paper signature at the branch. The production registration workflow should assign the unique reference and attach the signed application through authorized private document handling.
+
+### Training package pricing
+
+Each vehicle class or combination and its per-class lesson counts identify a package with a listed training charge and government charge. The standard registration total is the sum of those charges. Apply a discount only if the learner asks for one at registration and the package has a listed discount. Use the exact rounded amount shown for that package and apply it to the training charge. The government charge stays the same. The printed discounted total is a check on the calculation. A package without a listed discount uses its standard total.
+
+For a Class A two-lesson package, LKR 8,100 training plus LKR 3,250 government charges gives LKR 11,350. The listed LKR 1,000 discount gives LKR 10,350 when requested. The five-lesson manual van standard total is LKR 15,950, made up of LKR 12,200 training and LKR 3,750 government charges.
+
+### Hourly driving practice
+
+Hourly practice is a standalone service for people who want additional time behind the wheel. A person who already holds a driving licence can book hourly practice to build confidence. The price chart lists the following rates:
+
+| Vehicle | LKR per hour |
+| --- | ---: |
+| Car | 3,500 |
+| Bus | 6,000 |
+| Primemover | 12,500 |
+
+Keep hourly bookings and their rates separate from learner registration packages and their government fees and discounts.
+
+### Printable student card
+
+The photographed student card has membership number and date, applicant name, address, telephone, NIC, applied classes and ruled entries for A, B1, B, D and CE. It includes four advance payment lines, three written-test dates, an SM/MT/ reference, the L-permit reminder, three practical-test dates, a retest date and the principal’s signature. The printable version uses the generated registration reference as the membership number and prefills the application details. The card fills the exam dates, retest date and SM/MT reference when main office staff have recorded them. Staff can complete unused lines by hand. Use the text school header and issuing branch until the school provides its print branding and approved contact block.
 
 ## Operations and finance
 
@@ -19,7 +47,39 @@ The source documents are Infinity AI's Sinhala client-review Project Initiation 
 - Calculate instructor earnings using eligible approved sessions and historical rates. Track approvals and payouts with branch attribution. The client supplies detailed payroll rules. Include chart of accounts, journals, ledgers, trial balance, income statement, balance sheet, cash flow and receivable/payable ageing as described by the draft.
 - Support Sinhala, English and Tamil interfaces and notifications. Send SMS and email confirmations and reminders, reschedule or cancel pending reminders on changes, and track delivery and authorised retries.
 
+## Staff responsibilities
+
+| Role | Responsibilities |
+| --- | --- |
+| Instructor | View assigned learners and lessons, record training activity and check out a vehicle by scanning its QR code and recording its purpose. |
+| Branch front-desk officer | Register learners, issue student cards and confirm instructor vehicle departures at the assigned branch. |
+| Main office employee | Receive registered learner details from branches, handle DMT liaison and paperwork, coordinate written and practical examinations and retests, record results, and track related follow-up. |
+| Owner | Create and manage staff accounts and operational records, carry out all four roles' permitted workflows and oversee all branches. Owner vehicle checkouts follow the same QR requirement. |
+
+Assistant Instructor, Instructor and Senior Instructor are job titles within the instructor access role. They share workspace and branch permissions, and the digital ID shows a Silver badge for Assistant Instructor, Gold for Instructor and Diamond for Senior Instructor. The owner assigns or updates the title.
+
+### Role dashboards
+
+The owner starts with school-wide statistics and branch and period filters, with operational workspaces still available. Front desk sees registrations, unissued cards and pending key handovers. Main office sees upcoming DMT exams and training. Instructors see their own bookings, lesson activity and vehicle handovers. Students with a written pass see an upcoming lesson and their practical progress.
+
+### User management
+
+Owners can edit existing staff names, sign-in emails, access roles, instructor titles and branch assignments. They can also edit names, email and the sign-in mobile for registered students with an account. Training and vehicle work must be resolved before removing the staff access it depends on.
+
+### Digital IDs
+
+Every student and staff account has a reusable digital ID. At their first portal sign-in without a saved portrait, the user captures a profile photo with the front camera before entering the workspace. The ID shows that portrait. Students see the vehicle categories on their registration, and instructors see the categories from their branch training assignments. Staff can display it from their portal, and students can display it from Profile or My Lessons. Authorized staff scan a student ID for lesson attendance or an employee ID for vehicle handover.
+
+### Vehicle checkout
+
+1. The driver selects an eligible vehicle at the branch and chooses a purpose: teaching, maintenance, repair, refuelling or other.
+2. Teaching requires a matching learner booking. Other purposes require a note. The driver’s digital employee ID opens when the checkout request is created.
+3. Authorized office staff scan the driver’s ID to confirm release, and scan the ID again to confirm return. Record the driver, branch, purpose, actors and timestamps.
+4. Record any vehicle expenses against the handover. Each expense requires an attached receipt image from the camera or device library.
+
 ## Fleet and WegaGPS
+
+The fleet workspace records each vehicle's home branch, registration plate, make, model, training class, fuel type and opening odometer. Track maintenance and repair jobs by due date and lifecycle, and record completed work and its cost. Log fuel dates, odometer, litres, cost, receipt references and notes. Front desk can manage its assigned branch, main office can review assigned branches and an owner can manage all branches.
 
 Record vehicle availability, assignment, departures, returns, odometer readings and use purposes. Link lessons to bookings. Subject to provider permissions, payloads and testing, display live coordinates, speed, heading, last update and device connection state. Show students only their assigned vehicle during their lesson, and notify the office and instructor of the approved joining point. Alert authorised administrators to movement lacking a valid instructor, purpose or applicable booking. Use available route, distance, speed and stop data tied to each student's driving interval alongside instructor assessments. Confirm device mapping, API permissions, test access, reporting granularity and integration acceptance criteria.
 

@@ -1,0 +1,18 @@
+.users-workspace, .users-directory, .users-editor { display: grid; gap: 14px; min-width: 0; }
+.users-tabs { width: min(100%, 480px); }
+.users-tabs button, .users-editor-actions, .users-account-row button { display: flex; align-items: center; gap: 7px; }
+.users-tabs button { justify-content: center; }
+.users-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 220px) auto; align-items: end; gap: 10px; }
+.users-account-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px; border: 1px solid var(--line); border-radius: 13px; overflow-wrap: anywhere; }
+.users-account-row :is(h2,p), .users-editor :is(h2,p) { margin: 0; }
+.users-account-row h2 { font-size: 1rem; }
+.users-account-row small { color: var(--muted); }
+.users-avatar { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; color: #52368a; background: #eee6fc; }
+.users-editor { width: min(100%, 650px); }
+.users-editor-actions { flex-wrap: wrap; }
+@media (max-width: 620px) {
+  .users-filters { grid-template-columns: minmax(0, 1fr); }
+  .users-filters .button-primary { justify-self: start; }
+  .users-account-row { gap: 8px; }
+  .users-avatar { width: 32px; height: 32px; }
+}

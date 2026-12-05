@@ -1,0 +1,52 @@
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+
+const origin = process.env.STAFF_TEST_WEB_ORIGIN ?? 'http://localhost:3000';
+const base = process.env.STAFF_TEST_API ?? 'http://localhost:3001/api/v1/staff';
+
+function request(path, { method = 'GET', cookie, body, requestOrigin = origin } = {}) {
+  return fetch(base + path, {
+    method,
+    headers: {
+      Origin: requestOrigin,
+      ...(cookie && { Cookie: cookie }),
+      ...(body && { 'Content-Type': 'application/json' }),
+    },
+    body: body && JSON.stringify(body),
+  });
+}
+
+test('staff API rejects missing sessions and foreign-origin mutations', async () => {
+  for (const path of ['/me', '/branches', '/accounts']) {
+    assert.equal((await request(path)).status, 401);
+  }
+  assert.equal((await request('/login', {
+    method: 'POST', requestOrigin: 'https://foreign-origin.example', body: {},
+  })).status, 403);
+});
+
+test('an instructor sees only their branch and cannot administer accounts', async () => {
+  const email = process.env.STAFF_TEST_EMAIL;
+  const password = process.env.STAFF_TEST_PASSWORD;
+  const branch = process.env.STAFF_TEST_BRANCH;
+  assert.ok(email && password && branch, 'Set credentials and the assigned branch for a disposable one-branch instructor account');
+
+  const login = await request('/login', { method: 'POST', body: { email, password } });
+  assert.equal(login.status, 204);
+  const cookie = login.headers.get('Set-Cookie').split(';')[0];
+  try {
+    const identity = await request('/me', { cookie });
+    assert.equal(identity.status, 200);
+    assert.equal((await identity.json()).role, 'instructor');
+    for (const [path, method] of [['/accounts', 'GET'], ['/accounts', 'POST'], ['/branches', 'POST']]) {
+      assert.equal((await request(path, { cookie, method })).status, 403);
+    }
+    const branches = await request('/branches', { cookie });
+    assert.equal(branches.status, 200);
+    assert.deepEqual((await branches.json()).map(({ name }) => name), [branch]);
+  } finally {
+    assert.equal((await request('/logout', { method: 'POST', cookie })).status, 204);
+  }
+
+  assert.equal((await request('/me', { cookie })).status, 401);
+});

@@ -1,0 +1,255 @@
+import { randomUUID } from 'node:crypto';
+import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
+import { Connections } from '../infrastructure/connections';
+import type { InstructorTitle, StaffEdit, StaffInput, StaffRole, StudentDirectoryQuery, StudentEdit } from './contracts';
+
+export interface StaffIdentity {
+  id: string;
+  email: string;
+  displayName: string;
+  role: StaffRole;
+  instructorTitle: InstructorTitle | null;
+  branchIds: string[];
+}
+
+type StaffRow = Omit<StaffIdentity, 'branchIds'> & RowDataPacket;
+type Credential = StaffRow & { passwordHash: string };
+type BranchRow = RowDataPacket & { id: string; name: string };
+type BranchIdRow = RowDataPacket & { branchId: string };
+type AssignmentRow = BranchIdRow & { staffId: string };
+
+const identityColumns = `a.id, a.email, a.display_name AS displayName, a.role,
+  CASE WHEN a.role='instructor' THEN COALESCE(a.instructor_title, 'instructor') END AS instructorTitle`;
+
+@Injectable()
+export class StaffRepository {
+  constructor(private readonly connections: Connections) {}
+
+  async findCredential(email: string) {
+    const [rows] = await this.connections.mysql.execute<Credential[]>(
+      `SELECT ${identityColumns}, a.password_hash AS passwordHash FROM staff_accounts a WHERE a.email = ?`, [email],
+    );
+    return rows[0];
+  }
+
+  async findSession(tokenHash: string): Promise<StaffIdentity | null> {
+    const [rows] = await this.connections.mysql.execute<StaffRow[]>(
+      `SELECT ${identityColumns}
+       FROM staff_sessions s JOIN staff_accounts a ON a.id = s.staff_id
+       WHERE s.token_hash = ? AND s.expires_at > UTC_TIMESTAMP()`, [tokenHash],
+    );
+    const account = rows[0];
+    if (!account) return null;
+
+    const [branches] = await this.connections.mysql.execute<BranchIdRow[]>(
+      'SELECT branch_id AS branchId FROM staff_branches WHERE staff_id = ?', [account.id],
+    );
+    return { ...account, branchIds: branches.map(({ branchId }) => branchId) };
+  }
+
+  async startSession(staffId: string, tokenHash: string, durationSeconds: number) {
+    await this.connections.mysql.execute(
+      'DELETE FROM staff_sessions WHERE expires_at <= UTC_TIMESTAMP() LIMIT 100',
+    );
+    await this.connections.mysql.execute(
+      'INSERT INTO staff_sessions (token_hash, staff_id, expires_at) VALUES (?, ?, TIMESTAMPADD(SECOND, ?, UTC_TIMESTAMP()))',
+      [tokenHash, staffId, durationSeconds],
+    );
+  }
+
+  async revokeSession(tokenHash: string) {
+    await this.connections.mysql.execute('DELETE FROM staff_sessions WHERE token_hash = ?', [tokenHash]);
+  }
+
+  async listStaff(): Promise<StaffIdentity[]> {
+    const [[accounts], [assignments]] = await Promise.all([
+      this.connections.mysql.query<StaffRow[]>(`SELECT ${identityColumns} FROM staff_accounts a ORDER BY a.display_name, a.id`),
+      this.connections.mysql.query<AssignmentRow[]>('SELECT staff_id AS staffId, branch_id AS branchId FROM staff_branches'),
+    ]);
+    const branchesByStaff = new Map<string, string[]>();
+    for (const { staffId, branchId } of assignments) {
+      const branchIds = branchesByStaff.get(staffId) ?? [];
+      branchIds.push(branchId);
+      branchesByStaff.set(staffId, branchIds);
+    }
+    return accounts.map((account) => ({ ...account, branchIds: branchesByStaff.get(account.id) ?? [] }));
+  }
+
+  async listBranches(actor: StaffIdentity) {
+    if (actor.role === 'owner') {
+      const [rows] = await this.connections.mysql.query<BranchRow[]>('SELECT id, name FROM branches ORDER BY name');
+      return rows;
+    }
+    const [rows] = await this.connections.mysql.execute<BranchRow[]>(
+      'SELECT b.id, b.name FROM branches b JOIN staff_branches sb ON b.id = sb.branch_id WHERE sb.staff_id = ? ORDER BY b.name',
+      [actor.id],
+    );
+    return rows;
+  }
+
+  async createBranch(name: string, actorId: string) {
+    const id = randomUUID();
+    await this.transaction(async (db) => {
+      await db.execute('INSERT INTO branches (id, name) VALUES (?, ?)', [id, name]);
+      await this.audit(db, actorId, 'branch.created', id);
+    });
+    return { id, name };
+  }
+
+  async createStaff(input: Omit<StaffInput, 'password'>, passwordHash: string, actorId: string) {
+    const id = randomUUID();
+    await this.transaction(async (db) => {
+      await this.insertAccount(db, id, input, passwordHash);
+      for (const branchId of input.branchIds) {
+        await db.execute('INSERT INTO staff_branches (staff_id, branch_id) VALUES (?, ?)', [id, branchId]);
+      }
+      await this.audit(db, actorId, 'staff.created', id);
+    });
+    return { id, ...input, instructorTitle: input.role === 'instructor' ? input.instructorTitle ?? 'instructor' : null };
+  }
+
+  async updateStaff(id: string, input: StaffEdit, actor: string) {
+    const instructorTitle = input.role === 'instructor' ? input.instructorTitle ?? 'instructor' : null;
+    await this.transaction(async (db) => {
+      const [accounts] = await db.execute<(RowDataPacket & { id: string; role: StaffRole; email: string })[]>(
+        'SELECT id,role,email FROM staff_accounts WHERE id IN (?,?) ORDER BY id FOR UPDATE', [id, actor],
+      );
+      if (accounts.find((account) => account.id === actor)?.role !== 'owner') throw new ForbiddenException('Owner access is required.');
+      const current = accounts.find((account) => account.id === id);
+      if (!current) throw new NotFoundException('Staff account not found.');
+      if (id === actor && input.role !== 'owner') throw new ForbiddenException('You must retain access to your owner account.');
+      const [branches] = await db.execute<BranchIdRow[]>(
+        'SELECT branch_id AS branchId FROM staff_branches WHERE staff_id=?', [id],
+      );
+      const previousBranches = branches.map(({ branchId }) => branchId);
+      const removed = previousBranches.filter((branch) => !input.branchIds.includes(branch));
+      const added = input.branchIds.filter((branch) => !previousBranches.includes(branch));
+      if (removed.length || (current.role === 'instructor' && input.role !== 'instructor')) {
+        const [work] = await db.execute<BranchIdRow[]>(`
+          SELECT r.branch_id AS branchId FROM training_assignments t JOIN learner_registrations r ON r.id=t.registration_id WHERE t.instructor_id=?
+          UNION SELECT s.branch_id FROM training_slots s LEFT JOIN training_bookings b ON b.slot_id=s.id
+            WHERE s.instructor_id=? AND ((b.id IS NULL AND s.starts_at>UTC_TIMESTAMP()) OR (b.id IS NOT NULL AND b.completed_at IS NULL AND (s.starts_at>UTC_TIMESTAMP()-INTERVAL 1 HOUR OR b.started_at IS NOT NULL)))
+          UNION SELECT h.branch_id FROM vehicle_handovers h WHERE h.driver_id=? AND h.returned_at IS NULL
+            AND (h.released_at IS NOT NULL OR h.requested_at>UTC_TIMESTAMP()-INTERVAL 1 HOUR)`, [id, id, id]);
+        if (work.some(({ branchId }) => removed.includes(branchId) || (current.role === 'instructor' && input.role !== 'instructor'))) {
+          throw new ConflictException('Resolve the account’s training assignments, upcoming sessions, or active vehicle handovers before changing access.');
+        }
+      }
+      await db.execute('UPDATE staff_accounts SET email=?,display_name=?,role=?,instructor_title=? WHERE id=?',
+        [input.email, input.displayName, input.role, instructorTitle, id]);
+      for (const branch of removed) await db.execute('DELETE FROM staff_branches WHERE staff_id=? AND branch_id=?', [id, branch]);
+      for (const branch of added) await db.execute('INSERT INTO staff_branches (staff_id,branch_id) VALUES (?,?)', [id, branch]);
+      if (current.role !== input.role || current.email !== input.email || removed.length || added.length) {
+        await db.execute('DELETE FROM staff_sessions WHERE staff_id=?', [id]);
+      }
+      await this.audit(db, actor, 'staff.updated', id);
+    });
+    return { id, ...input, instructorTitle };
+  }
+
+  async listStudents({ search, branch, before }: StudentDirectoryQuery) {
+    const searchText = search || null;
+    type StudentRow = RowDataPacket & { id: string; fullName: string; branchName: string; initialsName: string; email: string; mobile: string };
+    const [rows] = await this.connections.mysql.execute<StudentRow[]>(`
+      SELECT CAST(r.id AS CHAR) AS id, r.full_name AS fullName, b.name AS branchName,
+        JSON_UNQUOTE(JSON_EXTRACT(r.application, '$.initialsName')) AS initialsName,
+        JSON_UNQUOTE(JSON_EXTRACT(r.application, '$.email')) AS email, a.mobile
+      FROM student_accounts a JOIN learner_registrations r ON r.id=a.registration_id JOIN branches b ON b.id=r.branch_id
+      WHERE (? IS NULL OR r.branch_id=?) AND (? IS NULL OR r.id<CAST(? AS UNSIGNED))
+        AND (? IS NULL OR INSTR(r.full_name,?)>0 OR INSTR(a.mobile,?)>0 OR INSTR(CONCAT('RS-', LPAD(CAST(r.id AS CHAR), GREATEST(6,CHAR_LENGTH(CAST(r.id AS CHAR))), '0')),?)>0)
+      ORDER BY r.id DESC LIMIT 51`, [branch ?? null, branch ?? null, before ?? null, before ?? null,
+      searchText, searchText, searchText?.replace(/^0/, '94') ?? null, searchText]);
+    const items = rows.slice(0, 50).map((row) => ({ ...row, reference: `RS-${row.id.padStart(6, '0')}` }));
+    return { items, nextBefore: rows.length > 50 ? items.at(-1)?.id : undefined };
+  }
+
+  async updateStudent(id: string, input: StudentEdit, actor: string) {
+    await this.transaction(async (db) => {
+      const [[owner]] = await db.execute<(RowDataPacket & { role: StaffRole })[]>(
+        'SELECT role FROM staff_accounts WHERE id=? FOR SHARE', [actor],
+      );
+      if (owner?.role !== 'owner') throw new ForbiddenException('Owner access is required.');
+      const [rows] = await db.execute<(RowDataPacket & { mobile: string })[]>(`
+        SELECT a.mobile FROM learner_registrations r JOIN student_accounts a ON a.registration_id=r.id
+        WHERE r.id=? FOR UPDATE`, [id]);
+      if (!rows[0]) throw new NotFoundException('Student account not found.');
+      await db.execute(`UPDATE learner_registrations SET full_name=?,
+        application=JSON_SET(application,'$.initialsName',?,'$.email',?,'$.personalPhone',?) WHERE id=?`,
+      [input.fullName, input.initialsName, input.email, input.mobile, id]);
+      if (rows[0].mobile !== input.mobile) {
+        await db.execute('UPDATE student_accounts SET mobile=? WHERE registration_id=?', [input.mobile, id]);
+        await db.execute('DELETE FROM student_sessions WHERE registration_id=?', [id]);
+      }
+      await this.audit(db, actor, 'student.updated', id);
+    });
+    return { id, ...input };
+  }
+
+  async updateInstructorTitle(id: string, title: InstructorTitle, actor: string) {
+    await this.transaction(async (db) => {
+      const [[account]] = await db.execute<(RowDataPacket & { title: InstructorTitle | null })[]>(
+        "SELECT instructor_title AS title FROM staff_accounts WHERE id=? AND role='instructor' FOR UPDATE", [id],
+      );
+      if (!account) throw new NotFoundException('Instructor account not found.');
+      if ((account.title ?? 'instructor') === title) return;
+      await db.execute('UPDATE staff_accounts SET instructor_title=? WHERE id=?', [title, id]);
+      await this.audit(db, actor, 'staff.instructor_title', id);
+    });
+    return { instructorTitle: title };
+  }
+
+  async initializeOwner(input: Omit<StaffInput, 'password'>, passwordHash: string) {
+    const db = await this.connections.mysql.getConnection();
+    try {
+      const [lock] = await db.query<(RowDataPacket & { acquired: number })[]>("SELECT GET_LOCK('ruwansiri-initialize-owner', 10) AS acquired");
+      if (lock[0]?.acquired !== 1) throw new Error('Could not acquire owner initialization lock');
+      try {
+        const [existing] = await db.query<RowDataPacket[]>("SELECT id FROM staff_accounts WHERE role = 'owner' LIMIT 1");
+        if (existing.length) throw new Error('An owner account already exists');
+        await db.beginTransaction();
+        try {
+          const id = randomUUID();
+          await this.insertAccount(db, id, input, passwordHash);
+          await this.audit(db, id, 'owner.initialized', id);
+          await db.commit();
+        } catch (error) {
+          await db.rollback();
+          throw error;
+        }
+      } finally {
+        await db.query("SELECT RELEASE_LOCK('ruwansiri-initialize-owner')");
+      }
+    } finally {
+      db.release();
+    }
+  }
+
+  private async insertAccount(db: PoolConnection, id: string, input: Omit<StaffInput, 'password'>, passwordHash: string) {
+    await db.execute(
+      'INSERT INTO staff_accounts (id, email, display_name, role, password_hash, instructor_title) VALUES (?, ?, ?, ?, ?, ?)',
+      [id, input.email, input.displayName, input.role, passwordHash, input.instructorTitle ?? null],
+    );
+  }
+
+  private async audit(db: PoolConnection, actorId: string, action: string, targetId: string) {
+    await db.execute(
+      'INSERT INTO staff_audit (actor_id, action, target_id, occurred_at) VALUES (?, ?, ?, UTC_TIMESTAMP())',
+      [actorId, action, targetId],
+    );
+  }
+
+  private async transaction(work: (db: PoolConnection) => Promise<void>) {
+    const db = await this.connections.mysql.getConnection();
+    try {
+      await db.beginTransaction();
+      await work(db);
+      await db.commit();
+    } catch (error) {
+      await db.rollback();
+      throw error;
+    } finally {
+      db.release();
+    }
+  }
+}
