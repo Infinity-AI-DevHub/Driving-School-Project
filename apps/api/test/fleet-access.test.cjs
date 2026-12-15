@@ -24,6 +24,7 @@ async function signIn(email) {
 test('fleet permissions, maintenance state and fuel records', async () => {
   const frontDesk = await signIn(process.env.FLEET_TEST_FRONT_DESK);
   const mainOffice = await signIn(process.env.FLEET_TEST_MAIN_OFFICE);
+  const owner = await signIn(process.env.FLEET_TEST_OWNER);
   try {
     const branches = await (await request('/staff/branches', { cookie: frontDesk })).json();
     assert.equal(branches.length, 1);
@@ -36,10 +37,11 @@ test('fleet permissions, maintenance state and fuel records', async () => {
     assert.equal((await request(base)).status, 401);
     assert.equal((await request(other, { cookie: frontDesk })).status, 403);
     assert.equal((await request(base, { method: 'POST', cookie: mainOffice, body: vehicle })).status, 403);
-    assert.equal((await request(base, { method: 'POST', cookie: frontDesk, body: vehicle, requestOrigin: 'https://other.example' })).status, 403);
-    assert.equal((await request(base, { method: 'POST', cookie: frontDesk, body: vehicle })).status, 201);
+    assert.equal((await request(base, { method: 'POST', cookie: owner, body: vehicle, requestOrigin: 'https://other.example' })).status, 403);
+    assert.equal((await request(base, { method: 'POST', cookie: frontDesk, body: vehicle })).status, 403);
+    assert.equal((await request(base, { method: 'POST', cookie: owner, body: vehicle })).status, 201);
     const duplicatePlate = { ...vehicle, id: randomUUID(), plate: vehicle.plate.replace('-', ' ').toLowerCase() };
-    assert.equal((await request(base, { method: 'POST', cookie: frontDesk, body: duplicatePlate })).status, 409);
+    assert.equal((await request(base, { method: 'POST', cookie: owner, body: duplicatePlate })).status, 409);
 
     const path = `${base}/${vehicle.id}`;
     const job = { id: randomUUID(), kind: 'Repair', description: 'Fixture repair', dueDate: '2026-12-12' };
@@ -65,6 +67,6 @@ test('fleet permissions, maintenance state and fuel records', async () => {
     assert.equal(details.totals.litres, '15.250');
     assert.equal(details.totals.fuelCost, '5000.00');
   } finally {
-    await Promise.all([frontDesk, mainOffice].map((cookie) => request('/staff/logout', { method: 'POST', cookie })));
+    await Promise.all([frontDesk, mainOffice, owner].map((cookie) => request('/staff/logout', { method: 'POST', cookie })));
   }
 });

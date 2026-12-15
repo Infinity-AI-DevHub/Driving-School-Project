@@ -6,13 +6,13 @@ The source documents are Infinity AI's Sinhala client-review Project Initiation 
 
 - Capture initial branch, telephone and web enquiries and convert the existing record into registration. The branch front-desk officer completes trainee registration using information supplied by the learner and records the learner’s signed paper declaration.
 - Record vehicle classes, package, practical lesson allowance, fees, instalments and advance. Assign a unique registration number. Give the learner digital access to the attached signed application, student card and authorized documents.
-- Track five black-and-white passport photos, original birth certificate, NIC copy, existing licence copy where applicable, and NTMI medical report. Office staff complete DMT forms.
+- Track five black-and-white passport-size photos, the original birth certificate, NIC copy, driving licence copy when the learner already has a licence, and the medical certificate. Office staff complete DMT forms.
 - Send SMS and email activation links valid for 30 minutes. Learners sign in using the mobile number without its leading zero. Authorised staff initiate forgotten-password links by SMS and email.
 - Support simple lectures and five 60-minute, 40-question mock exams per registered theory medium (Sinhala, English or Tamil). Track read status and estimated active reading time. Include illustrated local road signs and short driving instructions in all three media. The road-sign reference includes every distinct supplied image, grouped by sign type with localized captions. Show scores, answers and explanations after submission. Track attempts, duration and recent-average readiness using proposed bands of 36–40, 32–35, 30–31 and below 30. Pass mark is 30/40. Close lecture, mock and review access permanently when the official written pass is recorded. Following failure or absence, reopen practice when a later written sitting is recorded. Unlock practical bookings only after a school-confirmed written pass.
 - Office staff assign an instructor and fleet vehicle at the learner’s branch for each purchased class. The registration package sets the eligible lesson count per class. Learners can book only within the remaining allowance. Office staff can record extra lessons after payment and retain the receipt reference.
-- Learners book one-hour slots published for their assigned instructor at their branch. At arrival and finish, the instructor scans the same QR from the student’s reusable digital ID for the booked session. The instructor records the skills practised, an overall score out of 100 and optional comments before completing the session.
+- Learners book one-hour slots published for their assigned instructor at their branch. Instructors choose how many students can book each slot. Learners can reschedule their own upcoming booking. Instructors can move or cancel their entire upcoming slot. A cancelled slot returns the lesson credit to every booked learner. At arrival and finish, the instructor scans the same QR from the student’s reusable digital ID for the booked session. The instructor records the skills practised, an overall score out of 100 and optional comments before completing the session.
 - The practical checklist covers the dashboard, gears and pedals, starting and braking, turns, on-road driving, straight and turning reverses, and road signals. My Lessons includes a searchable dashboard-light guide after a confirmed written pass.
-- Prevent overlaps across learner, instructor and vehicle. Group lessons and approved joining points remain planned. Record DMT practical exam and retest dates, learner permit, outcomes, further training and confirmed licence issuance. Retain student records for five years after completion subject to confirmed handling rules.
+- Prevent overlapping learner bookings and prevent instructors or vehicles from being shared across different slots at the same time. Students may share a vehicle within the same group slot. Approved joining points remain planned. Record DMT practical exam and retest dates, learner permit, outcomes, further training and confirmed licence issuance. Retain student records for five years after completion subject to confirmed handling rules.
 
 ### Branch trainee application
 
@@ -51,16 +51,16 @@ The photographed student card has membership number and date, applicant name, ad
 
 | Role | Responsibilities |
 | --- | --- |
-| Instructor | View assigned learners and lessons, record training activity and check out a vehicle by scanning its QR code and recording its purpose. |
+| Instructor | View assigned learners and lessons, record training activity and request an eligible vehicle and present the employee ID for office verification. |
 | Branch front-desk officer | Register learners, issue student cards and confirm instructor vehicle departures at the assigned branch. |
-| Main office employee | Receive registered learner details from branches, handle DMT liaison and paperwork, coordinate written and practical examinations and retests, record results, and track related follow-up. |
+| Main office employee | Receive registered learner details from branches, handle DMT liaison and paperwork, coordinate written and practical examinations and retests, record results, track missing documents and follow-ups, and record confirmed licence issuance. Exam and retest reminders can be sent automatically through the configured SMS provider. |
 | Owner | Create and manage staff accounts and operational records, carry out all four roles' permitted workflows and oversee all branches. Owner vehicle checkouts follow the same QR requirement. |
 
 Assistant Instructor, Instructor and Senior Instructor are job titles within the instructor access role. They share workspace and branch permissions, and the digital ID shows a Silver badge for Assistant Instructor, Gold for Instructor and Diamond for Senior Instructor. The owner assigns or updates the title.
 
 ### Role dashboards
 
-The owner starts with school-wide statistics and branch and period filters, with operational workspaces still available. Front desk sees registrations, unissued cards and pending key handovers. Main office sees upcoming DMT exams and training. Instructors see their own bookings, lesson activity and vehicle handovers. Students with a written pass see an upcoming lesson and their practical progress.
+The owner starts with school-wide statistics and branch and period filters, with operational workspaces still available. Front desk sees registrations, unissued cards and pending key handovers for its single assigned branch, which opens automatically. Main office sees upcoming DMT exams and training. Instructors see their own bookings, lesson activity and vehicle handovers. Students with a written pass see an upcoming lesson and their practical progress.
 
 ### User management
 
@@ -79,7 +79,7 @@ Every student and staff account has a reusable digital ID. At their first portal
 
 ## Fleet and WegaGPS
 
-The fleet workspace records each vehicle's home branch, registration plate, make, model, training class, fuel type and opening odometer. Track maintenance and repair jobs by due date and lifecycle, and record completed work and its cost. Log fuel dates, odometer, litres, cost, receipt references and notes. Front desk can manage its assigned branch, main office can review assigned branches and an owner can manage all branches.
+The fleet workspace records each vehicle's home branch, registration plate, make, model, training class, fuel type and opening odometer. Track maintenance and repair jobs by due date and lifecycle, and record completed work and its cost. Log fuel dates, odometer, litres, cost, receipt references and notes. Only owners can register vehicles. Front-desk staff can record maintenance and fuel for their assigned branch. Main office can review assigned branches and owners can manage all branches.
 
 Record vehicle availability, assignment, departures, returns, odometer readings and use purposes. Link lessons to bookings. Subject to provider permissions, payloads and testing, display live coordinates, speed, heading, last update and device connection state. Show students only their assigned vehicle during their lesson, and notify the office and instructor of the approved joining point. Alert authorised administrators to movement lacking a valid instructor, purpose or applicable booking. Use available route, distance, speed and stop data tied to each student's driving interval alongside instructor assessments. Confirm device mapping, API permissions, test access, reporting granularity and integration acceptance criteria.
 
@@ -102,3 +102,22 @@ Third-party fees are separate. USD invoices use the applicable exchange rate on 
 3. Implement instructor earnings, payroll and accounting against client-approved rules. Finish notices, reporting, staged acceptance and deployment preparation.
 
 Confirm provider access, timings, volume, environment, acceptance cases and outstanding business rules as each milestone is planned. The engineering order guides development within the proposed commercial milestones.
+
+The front-desk payment desk collects package deposits and instalments, calculates cash change, records externally confirmed card and bank-transfer references, and issues printable receipts.
+
+
+The payment desk supports custom dated instalment schedules and mixed-tender checkout with one receipt per checkout. Staff and student mobile navigation keeps three destinations and a More sheet for other authorised pages.
+
+Staff and students can manage their display name, text size, reduced motion and password from Settings. Email and mobile replacements require manual owner verification and approval. Previous contact values are visible to owners through contact history.
+
+Owners configure the practical lesson checklist per vehicle class. Instructors can select multiple topics for the booked class, and students can review the class curriculum and their completed session topics.
+
+The GPS workspace provides branch-scoped fleet maps, tracker mappings, last-seen and stale status, vehicle routes and summaries, and completed-lesson telemetry for owners, assigned instructors and the booked students. Live provider operation remains subject to the WegaGPS key, installed device sensors, account permissions and verification against live data.
+
+Text.lk integration covers operational SMS notices and an owner-only composer for registered learners and selected Sri Lankan mobiles. The fleet movement exception SMS requires separate activation after live tracker verification.
+
+### Languages
+
+English, Sinhala and Tamil are required across the platform. Staff and students can switch interface languages from Settings. The registered theory medium governs learning content and practice exams. Interface catalogue coverage must extend to detailed workflow text, validation, print and notification surfaces before full localization is complete.
+
+Staff use a dedicated branch phone to check in and out with their employee ID. They need an open shift to access staff operations. The owner is exempt. Instructors still scan the student's ID at the lesson location to record lesson attendance.

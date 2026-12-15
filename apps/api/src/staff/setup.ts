@@ -1,4 +1,6 @@
 import 'reflect-metadata';
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
 import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { buffer } from 'node:stream/consumers';
@@ -84,12 +86,30 @@ async function initializeTestStudent() {
   }
 }
 
+async function initializeAttendanceKiosk() {
+  if (process.stdin.isTTY) throw new Error('Provide the kiosk password through standard input');
+  const branch = z.uuid().parse(process.argv[3]);
+  const username = z.string().trim().toLowerCase().regex(/^attendance(?:-[a-z0-9_-]{1,53})?$/).parse(process.argv[4] ?? 'attendance');
+  const password = (await buffer(process.stdin)).toString('utf8').replace(/\r?\n$/, '');
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(config.WEB_ORIGIN).hostname);
+  if (password.length < (local ? 10 : 15) || password.length > 128) throw new Error('Choose a longer kiosk password');
+  const connections = new Connections();
+  try {
+    await connections.mysql.execute('INSERT INTO attendance_kiosks (id,username,branch_id,password_hash) VALUES (?,?,?,?)',
+      [randomUUID(),username,branch,await hashPassword(password)]);
+    process.stdout.write('Attendance account created\n');
+  } finally {
+    await connections.onApplicationShutdown();
+  }
+}
+
 async function main() {
   switch (process.argv[2]) {
     case 'migrate': return migrate();
     case 'owner': return initializeOwner();
     case 'test-student': return initializeTestStudent();
-    default: throw new Error('Use the migrate, owner or test-student command');
+    case 'attendance': return initializeAttendanceKiosk();
+    default: throw new Error('Use the migrate, owner, test-student or attendance command');
   }
 }
 

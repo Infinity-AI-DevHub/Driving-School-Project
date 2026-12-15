@@ -1,5 +1,7 @@
 'use client';
 
+import { LocalText, useLocale } from '../localization/locale';
+
 import { ArrowRight, BookOpen, CarFront, Check, ClipboardCheck, Fuel, Gauge, IdCard, KeyRound, MoreHorizontal, QrCode, ScanLine, UserRound, Wrench } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useCallback, useEffect, useState } from 'react';
@@ -34,6 +36,7 @@ type HandoverData = {
 };
 
 export function HandoverWorkspace() {
+  const { t: translateInterface } = useLocale();
   const [account, setAccount] = useState<Account>();
   const [branches, setBranches] = useState<Branch[]>([]);
   const [branch, setBranch] = useState('');
@@ -43,19 +46,20 @@ export function HandoverWorkspace() {
     void Promise.all([
       apiRequest<Account>('/staff/me', undefined, controller.signal),
       apiRequest<Branch[]>('/staff/branches', undefined, controller.signal),
-    ]).then(([identity, items]) => { setAccount(identity); setBranches(items); setBranch(items[0]?.id ?? ''); })
+    ]).then(([identity, items]) => { setAccount(identity); setBranches(items); const requested = new URLSearchParams(window.location.search).get('branch'); setBranch(items.find(({ id }) => id === requested)?.id ?? items[0]?.id ?? ''); })
       .catch((error: Error) => { if (!controller.signal.aborted) setError(error.message); });
     return () => controller.abort();
   }, []);
 
-  return <OperationsShell account={account} title="Vehicle handover" description="Request, release and return branch vehicles."
-    tools={branches.length ? <BranchPicker branches={branches} value={branch} onChange={setBranch} /> : undefined}>
-    {error ? <p role="alert">{error}</p> : account && branch ? <HandoverBranch key={branch} account={account} branch={branch} /> :
+  return <OperationsShell account={account} title={translateInterface("Vehicle handover")} description="Request, release and return branch vehicles."
+    tools={branches.length ? <BranchPicker fixed={account?.role === 'front_desk'} branches={branches} value={branch} onChange={setBranch} /> : undefined}>
+    {error ? <p role="alert">{translateInterface(error)}</p> : account && branch ? <HandoverBranch key={branch} account={account} branch={branch} /> :
       <p role="status">{account ? 'No branches available.' : 'Opening vehicle handover…'}</p>}
   </OperationsShell>;
 }
 
 function HandoverBranch({ account, branch }: { account: Account; branch: string }) {
+  const { t: translateInterface } = useLocale();
   const endpoint = `/staff/vehicle-handover/${branch}`;
   const [data, setData] = useState<HandoverData>();
   const [error, setError] = useState('');
@@ -68,7 +72,7 @@ function HandoverBranch({ account, branch }: { account: Account; branch: string 
   const [notes, setNotes] = useState('');
   const [scan, setScan] = useState<{ id: string; qr: string; action: 'release' | 'return' }>();
   const [driverView, setDriverView] = useState<'request' | 'handovers'>('request');
-  const [view, setView] = useState<'active' | 'history'>('active');
+  const [view, setView] = useState<'active' | 'history' | 'out'>(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('out') ? 'out' : 'active');
   const [label, setLabel] = useState('');
   const driver = account.role === 'instructor' || account.role === 'owner';
   const office = account.role !== 'instructor';
@@ -118,15 +122,15 @@ function HandoverBranch({ account, branch }: { account: Account; branch: string 
 
   return <div className="handover-stack">
     <section className="staff-feature-banner">
-      <div><h2>{office ? 'Branch key desk' : 'Your vehicle requests'}</h2>
-        <p>{office ? 'Verify the employee ID and confirm before handing over keys.' : 'Choose an eligible vehicle and show your digital employee ID at the key desk.'}</p></div>
+      <div><h2>{translateInterface(office ? 'Branch key desk' : 'Your vehicle requests')}</h2>
+        <p>{translateInterface(office ? 'Verify the employee ID and confirm before handing over keys.' : 'Choose an eligible vehicle and show your digital employee ID at the key desk.')}</p></div>
       <span className="staff-feature-mark"><KeyRound size={29} aria-hidden="true" /></span>
     </section>
-    {error && <p className="staff-error" role="alert">{error}</p>}
-    {notice && <p className="office-notice" role="status">{notice}</p>}
-    {data && !office && <div className="staff-segments" role="group" aria-label="Vehicle workspace">
-      <button type="button" aria-pressed={driverView === 'request'} onClick={() => setDriverView('request')}>Request a vehicle</button>
-      <button type="button" aria-pressed={driverView === 'handovers'} onClick={() => setDriverView('handovers')}>My handovers · {active.length}</button>
+    {error && <p className="staff-error" role="alert">{translateInterface(error)}</p>}
+    {notice && <p className="office-notice" role="status">{translateInterface(notice)}</p>}
+    {data && !office && <div className="staff-segments" role="group" aria-label={translateInterface("Vehicle workspace")}>
+      <button type="button" aria-pressed={driverView === 'request'} onClick={() => setDriverView('request')}><LocalText text={"Request a vehicle"} /></button>
+      <button type="button" aria-pressed={driverView === 'handovers'} onClick={() => setDriverView('handovers')}><LocalText text={"My handovers ·"} /> {active.length}</button>
     </div>}
     {data && <div className={office ? 'handover-columns' : 'handover-stack'}>
       {(office || driverView === 'request') && <div className="handover-stack">
@@ -148,63 +152,63 @@ function HandoverBranch({ account, branch }: { account: Account; branch: string 
           }, 'Request sent. Show your digital employee ID at the key desk.');
         }}>
           <section className="checkout-panel">
-            <h2>What’s the trip for?</h2>
-            <div className="checkout-purpose" role="group" aria-label="Trip purpose">
+            <h2><LocalText text={"What’s the trip for?"} /></h2>
+            <div className="checkout-purpose" role="group" aria-label={translateInterface("Trip purpose")}>
               {purposes.map(({ name, icon: Icon }) => <button type="button" key={name} aria-pressed={purpose === name} onClick={() => {
                 if (purpose === name) return;
                 setPurpose(name);
                 setVehicle('');
                 setBooking('');
                 setNotes('');
-              }}><Icon size={23} aria-hidden="true" /><span>{name}</span>{purpose === name && <Check className="checkout-check" size={15} aria-hidden="true" />}</button>)}
+              }}><Icon size={23} aria-hidden="true" /><span>{translateInterface(name)}</span>{purpose === name && <Check className="checkout-check" size={15} aria-hidden="true" />}</button>)}
             </div>
           </section>
           <section className="checkout-panel">
-            <h2>Choose an eligible vehicle</h2>
-            {eligibleVehicles.length ? <div className="checkout-options" role="group" aria-label="Eligible vehicles">
+            <h2><LocalText text={"Choose an eligible vehicle"} /></h2>
+            {eligibleVehicles.length ? <div className="checkout-options" role="group" aria-label={translateInterface("Eligible vehicles")}>
               {eligibleVehicles.map((item) => <button type="button" className="checkout-choice" key={item.id}
                 aria-pressed={vehicle === item.id && !item.busy} disabled={Boolean(item.busy)} onClick={() => { setVehicle(item.id); setBooking(''); }}>
                 <span className="checkout-choice-icon"><CarFront size={22} aria-hidden="true" /></span>
-                <span className="checkout-choice-text"><strong>{item.plate}</strong><small>Class {item.category} · {item.busy ? 'Unavailable' : 'Available'}</small></span>
+                <span className="checkout-choice-text"><strong>{item.plate}</strong><small><LocalText text={"Class"} /> {item.category} · {item.busy ? 'Unavailable' : 'Available'}</small></span>
                 <span className="checkout-select-mark">{vehicle === item.id && !item.busy && <Check size={14} aria-hidden="true" />}</span>
               </button>)}
-            </div> : <p className="handover-empty">{purpose === 'Teaching' ? 'No vehicles are linked to an upcoming lesson.' : 'No eligible vehicles at this branch.'}</p>}
+            </div> : <p className="handover-empty">{translateInterface(purpose === 'Teaching' ? 'No vehicles are linked to an upcoming lesson.' : 'No eligible vehicles at this branch.')}</p>}
           </section>
           {selectedVehicle && <section className="checkout-panel">
             {purpose === 'Teaching' ? <>
-              <h2>Link the lesson</h2>
-              <div className="checkout-options" role="group" aria-label="Booked lessons">
+              <h2><LocalText text={"Link the lesson"} /></h2>
+              <div className="checkout-options" role="group" aria-label={translateInterface("Booked lessons")}>
                 {bookings.map((item) => <button type="button" className="checkout-choice" key={item.id} aria-pressed={booking === item.id} onClick={() => setBooking(item.id)}>
                   <span className="checkout-choice-icon"><UserRound size={21} aria-hidden="true" /></span>
                   <span className="checkout-choice-text"><strong>{item.learner}</strong><small>{slotTime(item.startsAt)}</small></span>
                   <span className="checkout-select-mark">{booking === item.id && <Check size={14} aria-hidden="true" />}</span>
                 </button>)}
               </div>
-              <details className="checkout-notes"><summary>Add a note (optional)</summary>
-                <textarea aria-label="Trip notes" maxLength={500} value={notes} onChange={(event) => setNotes(event.target.value)} />
+              <details className="checkout-notes"><summary><LocalText text={"Add a note (optional)"} /></summary>
+                <textarea aria-label={translateInterface("Trip notes")} maxLength={500} value={notes} onChange={(event) => setNotes(event.target.value)} />
               </details>
             </> : <>
-              <h2>Trip details</h2>
-              <label className="office-field"><span>Reason and notes</span>
-                <textarea maxLength={500} required value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Tell the key desk where you’re taking the vehicle." />
+              <h2><LocalText text={"Trip details"} /></h2>
+              <label className="office-field"><span><LocalText text={"Reason and notes"} /></span>
+                <textarea maxLength={500} required value={notes} onChange={(event) => setNotes(event.target.value)} placeholder={translateInterface("Tell the key desk where you’re taking the vehicle.")} />
               </label>
             </>}
           </section>}
           <div className="checkout-confirm">
             <span className="checkout-choice-icon"><IdCard size={23} aria-hidden="true" /></span>
-            <div><strong>{selectedVehicle ? `${selectedVehicle.plate} · ${purpose}` : 'Show your ID at the key desk'}</strong>
-              <small>{selectedVehicle ? 'Your employee ID opens after you request checkout.' : 'Choose a vehicle to get started.'}</small></div>
-            <button className="button-primary" disabled={!ready || busy} type="submit">{busy ? 'Sending…' : 'Request checkout'}<ArrowRight size={17} aria-hidden="true" /></button>
+            <div><strong>{selectedVehicle ? `${selectedVehicle.plate} · ${translateInterface(purpose)}` : translateInterface('Show your ID at the key desk')}</strong>
+              <small>{translateInterface(selectedVehicle ? 'Your employee ID opens after you request checkout.' : 'Choose a vehicle to get started.')}</small></div>
+            <button className="button-primary" disabled={!ready || busy} type="submit">{translateInterface(busy ? 'Sending…' : 'Request checkout')}<ArrowRight size={17} aria-hidden="true" /></button>
           </div>
         </form>}
-        {office && <section className="card office-section handover-stack">
-          <h2><QrCode size={22} aria-hidden="true" /> Vehicle QR labels</h2>
-          <label className="office-field"><span>Vehicle</span><select value={label} onChange={(event) => setLabel(event.target.value)}>
-            <option value="">Choose a vehicle</option>{vehicles.map((item) => <option key={item.id} value={item.id}>{item.plate}</option>)}
+        {office && <section id="scan-employee-id" className="card office-section handover-stack">
+          <h2><QrCode size={22} aria-hidden="true" /> <LocalText text={"Vehicle QR labels"} /></h2>
+          <label className="office-field"><span><LocalText text={"Vehicle"} /></span><select value={label} onChange={(event) => setLabel(event.target.value)}>
+            <option value=""><LocalText text={"Choose a vehicle"} /></option>{vehicles.map((item) => <option key={item.id} value={item.id}>{item.plate}</option>)}
           </select></label>
           {matchedVehicle && <div className="handover-qr">
             <strong>{matchedVehicle.plate}</strong>
-            <QRCodeSVG value={`ruwansiri:vehicle:${matchedVehicle.id}`} size={180} marginSize={4} title="Vehicle QR label" />
+            <QRCodeSVG value={`ruwansiri:vehicle:${matchedVehicle.id}`} size={180} marginSize={4} title={translateInterface("Vehicle QR label")} />
             <button type="button" className="training-link-button" onClick={(event) => {
               const card = event.currentTarget.closest('.handover-qr');
               if (!card) return;
@@ -216,28 +220,29 @@ function HandoverBranch({ account, branch }: { account: Account; branch: string 
               link.download = `${matchedVehicle.plate}-vehicle-qr.svg`;
               link.click();
               window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-            }}>Download label</button>
+            }}><LocalText text={"Download label"} /></button>
           </div>}
         </section>}
       </div>}
-      {(office || driverView === 'handovers') && <section className="card office-section handover-stack">
-        <h2><ClipboardCheck size={22} aria-hidden="true" /> Handovers</h2>
-        <div className="staff-segments" role="group" aria-label="Handover status">
-          <button type="button" aria-pressed={view === 'active'} onClick={() => setView('active')}>Active · {active.length}</button>
-          <button type="button" aria-pressed={view === 'history'} onClick={() => { setView('history'); setScan(undefined); }}>Returned · {history.length}</button>
+      {(office || driverView === 'handovers') && <section id="active-handovers" className="card office-section handover-stack">
+        <h2><ClipboardCheck size={22} aria-hidden="true" /> <LocalText text={"Handovers"} /></h2>
+        <div className="staff-segments" role="group" aria-label={translateInterface("Handover status")}>
+          <button type="button" aria-pressed={view === 'active'} onClick={() => setView('active')}><LocalText text={"Active ·"} /> {active.length}</button>
+          <button type="button" aria-pressed={view === 'history'} onClick={() => { setView('history'); setScan(undefined); }}><LocalText text={"Returned ·"} /> {history.length}</button>
         </div>
-        {!(view === 'active' ? active : history).length && <p className="handover-empty">{view === 'active' ? 'No active handovers at this branch.' : 'No returns recorded yet.'}</p>}
-        {(view === 'active' ? active : history).map((item) => {
+        {view === 'out' && <p><LocalText text="Vehicles out" /></p>}
+        {!(view === 'out' ? active.filter(({ released }) => released) : view === 'active' ? active : history).length && <p className="handover-empty">{translateInterface(view !== 'history' ? 'No active handovers at this branch.' : 'No returns recorded yet.')}</p>}
+        {(view === 'out' ? active.filter(({ released }) => released) : view === 'active' ? active : history).map((item) => {
           const action = item.released ? 'return' : 'release';
           const currentScan = scan?.id === item.id && scan.action === action ? scan : undefined;
           return <article className="handover-item handover-stack" key={item.id}>
           <div className="handover-item-heading"><h3>{item.plate}</h3><span className="handover-state" data-released={Boolean(item.released)}>{item.returned ? 'Returned' : item.released ? 'Keys released' : 'Awaiting ID scan'}</span></div>
-          <p><strong>{item.driver}</strong> · {item.purpose}{item.learner && ` · ${item.learner}`}</p>
+          <p><strong>{item.driver}</strong> · <LocalText text={item.purpose} />{item.learner && ` · ${item.learner}`}</p>
           <small>{slotTime(item.requestedAt)}</small>
           {item.notes && <p>{item.notes}</p>}
-          {item.receipt && <p>Receipt: {item.receipt}</p>}
-          {item.releasedAt && <small>Released by {item.releasedBy} · {slotTime(item.releasedAt)}</small>}
-          {item.returnedAt && <small>Returned to {item.returnedBy} · {slotTime(item.returnedAt)}</small>}
+          {item.receipt && <p><LocalText text={"Receipt:"} /> {item.receipt}</p>}
+          {item.releasedAt && <small><LocalText text={"Released by"} /> {item.releasedBy} · {slotTime(item.releasedAt)}</small>}
+          {item.returnedAt && <small><LocalText text={"Returned to"} /> {item.returnedBy} · {slotTime(item.returnedAt)}</small>}
           {!item.returned && item.driverId === account.id &&
             <DigitalId kind="staff" autoOpen={autoId === item.id}
               label={item.released ? 'Show ID for return' : 'Show digital employee ID'} className="button-primary" />}
@@ -255,7 +260,7 @@ function HandoverBranch({ account, branch }: { account: Account; branch: string 
               </button>
             </> : <AttendanceScanner onCode={captureEmployee} prompt="Point the camera at the driver’s digital employee ID." />)}
           </>}
-          {Boolean(item.released) && <HandoverExpenses endpoint={`${endpoint}/${item.id}/expenses`} />}
+          {Boolean(item.released) && <HandoverExpenses endpoint={`${endpoint}/${item.id}/expenses`} canLink={account.role === 'front_desk' || account.role === 'owner'} />}
         </article>;
         })}
       </section>}

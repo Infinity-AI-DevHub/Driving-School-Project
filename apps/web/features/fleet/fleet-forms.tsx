@@ -1,5 +1,7 @@
 'use client';
 
+import { LocalText, useLocale } from '../localization/locale';
+
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { apiRequest } from '../../lib/api';
 import type { Catalog, VehicleClass } from '../pricing/catalog';
@@ -9,15 +11,19 @@ const titles = { vehicle: 'Register vehicle', maintenance: 'Schedule maintenance
 export const dateToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Colombo', dateStyle: 'short' }).format(new Date());
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
-  return <label className="office-field"><span>{label}</span>{children}</label>;
+  return <label className="office-field"><span><LocalText text={label} /></span>{children}</label>;
 }
 
-export function FleetForm({ kind, busy, onSave, onClose }: {
+export function FleetForm({ kind, busy, onSave, onClose, initialPlate, submitLabel, existing }: {
   kind: FormKind;
+  initialPlate?: string;
+  existing?: { plate: string; make: string | null; model: string | null; vehicleClass: string | null; fuelType: string | null; startingOdometer: number | null };
+  submitLabel?: string;
   busy: boolean;
   onSave: (input: Record<string, unknown>) => void;
   onClose: () => void;
 }) {
+  const { t: translateInterface } = useLocale();
   const [classes, setClasses] = useState<VehicleClass[]>([]);
   const [classError, setClassError] = useState('');
   useEffect(() => {
@@ -43,23 +49,24 @@ export function FleetForm({ kind, busy, onSave, onClose }: {
   return (
     <form className="card office-section office-form" method="post" onSubmit={submit}>
       <h2>{titles[kind]}</h2>
-      <fieldset className="office-fields fleet-fields" disabled={busy}>
+      <fieldset className="office-fields" disabled={busy}>
         {kind === 'vehicle' && <>
-          <Field label="Registration plate"><input name="plate" maxLength={24} required /></Field>
-          <Field label="Vehicle class"><select name="vehicleClass" defaultValue="" required>
-            <option value="">Select a class</option>
+          <Field label="Registration plate"><input name="plate" defaultValue={existing?.plate ?? initialPlate} maxLength={24} required /></Field>
+          <Field label="Vehicle class"><select name="vehicleClass" defaultValue={existing?.vehicleClass ?? ""} required>
+            <option value=""><LocalText text={"Select a class"} /></option>
             {classes.map(({ code, label }) => <option key={code} value={code}>{code} · {label}</option>)}
           </select></Field>
           {classError && <p className="staff-error office-wide" role="alert">{classError}</p>}
-          <Field label="Make"><input name="make" maxLength={60} required /></Field>
-          <Field label="Model"><input name="model" maxLength={60} required /></Field>
-          <Field label="Fuel type"><select name="fuelType" defaultValue="Petrol">
+          <Field label="Make"><input name="make" defaultValue={existing?.make ?? ""} maxLength={60} required /></Field>
+          <Field label="Model"><input name="model" defaultValue={existing?.model ?? ""} maxLength={60} required /></Field>
+          <Field label="Fuel type"><select name="fuelType" defaultValue={existing ? existing.fuelType ?? "" : "Petrol"} required>
+            <option value=""><LocalText text="Select an option" /></option>
             {['Petrol', 'Diesel', 'Hybrid', 'Electric', 'Other'].map((type) => <option key={type}>{type}</option>)}
           </select></Field>
-          <Field label="Opening odometer (km)"><input type="number" name="startingOdometer" min={0} max={9999999} required /></Field>
+          <Field label="Opening odometer (km)"><input type="number" name="startingOdometer" defaultValue={existing?.startingOdometer ?? undefined} min={0} max={9999999} required /></Field>
         </>}
         {kind === 'maintenance' && <>
-          <Field label="Work type"><select name="kind"><option>Maintenance</option><option>Repair</option></select></Field>
+          <Field label="Work type"><select name="kind"><option value={"Maintenance"}><LocalText text={"Maintenance"} /></option><option value={"Repair"}><LocalText text={"Repair"} /></option></select></Field>
           <Field label="Due date"><input type="date" name="dueDate" required /></Field>
           <Field label="Description"><textarea name="description" maxLength={500} rows={3} required /></Field>
         </>}
@@ -78,8 +85,8 @@ export function FleetForm({ kind, busy, onSave, onClose }: {
         {(kind === 'completion' || kind === 'fuel') && <Field label="Receipt reference"><input name="receiptReference" maxLength={100} /></Field>}
       </fieldset>
       <div className="office-actions">
-        <button type="button" className="dmt-secondary" disabled={busy} onClick={onClose}>Back</button>
-        <button className="button-primary" type="submit" disabled={busy}>{busy ? 'Saving…' : titles[kind]}</button>
+        <button type="button" className="dmt-secondary" disabled={busy} onClick={onClose}><LocalText text={"Back"} /></button>
+        <button className="button-primary" type="submit" disabled={busy}>{translateInterface(busy ? 'Saving…' : submitLabel ?? titles[kind])}</button>
       </div>
     </form>
   );

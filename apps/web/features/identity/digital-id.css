@@ -1,177 +1,94 @@
 .digital-id-dialog {
-  width: min(664px, calc(100% - 24px));
-  max-height: calc(100dvh - 24px);
-  padding: clamp(10px, 3vw, 20px);
-  border: 1px solid #e1dae9;
-  border-radius: 24px;
-  color: #241d30;
-  background: #f9f7fb;
-  box-shadow: 0 20px 70px #19102b60;
+  width: min(calc(100% - 12px), 450px);
+  max-width: 100%;
+  max-height: calc(100dvh - 20px);
+  padding: 13px;
+  border: 1px solid #dfd1ed;
+  border-radius: 19px;
+  background: #f8f4fc;
+  color: #302247;
 }
 .digital-id-dialog::backdrop { background: #211735aa; }
-.digital-id-content { display: grid; gap: 12px; }
-.digital-id-content :is(h2,h3,p,form,dl,dd,figure) { margin: 0; }
-.digital-id-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.digital-id-content { display: grid; grid-template-columns: minmax(0,1fr); gap: 10px; }
+.digital-id-content :is(h2,p,form) { margin: 0; }
+.digital-id-toolbar, .digital-id-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .digital-id-toolbar h2 { font-size: 1rem; }
 .digital-id-toolbar button { display: grid; place-items: center; width: 44px; height: 44px; background: white; border: 1px solid #e5dff0; border-radius: 50%; color: #38254e; }
-.digital-id-toolbar button:hover { background: #ede6f9; }
-.digital-id-toolbar button:focus-visible { outline: 3px solid #7854c0; outline-offset: 2px; }
+.digital-id-actions { flex-wrap: wrap; }
+.digital-id-actions p { color: #655574; font-size: .8rem; }
+.digital-id-viewport { min-width: 0; overflow: auto; padding: 2px 0 4px; }
+
 .digital-id-card {
-  overflow: hidden;
-  border: 1px solid #d4bd82;
-  border-radius: 17px;
-  background: #faf4e5;
-  box-shadow: 0 8px 18px #4636211f;
-}
-.digital-id-card-head {
-  display: flex;
-  align-items: center;
-  gap: clamp(8px, 2vw, 15px);
-  padding: clamp(11px, 3vw, 21px);
-  border-bottom: 3px solid #c49e49;
-  background: linear-gradient(110deg, #30214d, #4c366b);
-  color: white;
-}
-.digital-id-emblem { display: grid; place-items: center; flex: 0 0 auto; width: clamp(33px, 8vw, 53px); aspect-ratio: 1; border: 1px solid #c9ad6a; border-radius: 50%; background: #ffffff13; color: #f4d993; }
-.digital-id-emblem svg { width: 55%; }
-.digital-id-brand { display: grid; gap: 4px; }
-.digital-id-brand strong { font-size: clamp(.95rem, 3.6vw, 1.5rem); line-height: 1.12; }
-.digital-id-brand span { color: #f5dfaa; font-size: clamp(.56rem, 2vw, .72rem); font-weight: 750; letter-spacing: .12em; text-transform: uppercase; }
-.digital-id-holder {
+  --rank-edge: #bc9c55;
+  --rank-paper: #f8f2e3;
+  --rank-header: linear-gradient(110deg,#2d2045,#483464);
+  --rank-light: #f5dfa6;
+  --rank-ink: #392916;
+  --rank-footer: linear-gradient(105deg,#bd9445,#e3c981);
+  width: 85.60mm;
+  height: 53.98mm;
+  margin-inline: auto;
   display: grid;
-  grid-template-columns: minmax(68px, 25%) minmax(0, 1fr) 132px;
-  align-items: start;
-  gap: clamp(10px, 3vw, 24px);
-  min-height: clamp(142px, 29vw, 222px);
-  padding: clamp(12px, 3.5vw, 24px);
-  background:
-    repeating-linear-gradient(128deg, #b5954a10 0 1px, transparent 1px 13px),
-    radial-gradient(ellipse at 85% 100%, #eee8f4, transparent 70%);
-}
-.digital-id-photo { padding: 3px; border: 1px solid #ad8a43; border-radius: 10px; background: #fffdfa; box-shadow: 0 3px 7px #4d3d281c; }
-.digital-id-portrait, .digital-id-avatar { display: block; width: 100%; height: auto; aspect-ratio: 1; border-radius: 6px; object-fit: cover; }
-.digital-id-avatar { display: grid; place-items: center; background: #e8dff3; color: #4d366c; font-weight: 750; }
-.digital-id-person h3 { color: #2f2442; font-size: clamp(1.05rem, 4.5vw, 1.85rem); line-height: 1.13; overflow-wrap: anywhere; }
-.digital-id-person .digital-id-facts { display: grid; gap: 8px; margin-top: 9px; }
-.digital-id-facts dt { color: #5d5167; font-size: .61rem; font-weight: 750; letter-spacing: .09em; text-transform: uppercase; }
-.digital-id-facts dd { color: #292234; font-size: .9rem; font-weight: 700; overflow-wrap: anywhere; }
-.digital-id-facts .digital-id-reference { color: #57396d; font-variant-numeric: tabular-nums; }
-.digital-id-card-foot { display: flex; justify-content: space-between; gap: 8px; padding: 8px 15px; background: linear-gradient(100deg,#bf9849,#dfc47d); color: #312317; font-size: .71rem; font-weight: 750; letter-spacing: .09em; text-transform: uppercase; }
-.digital-id-code { display: grid; justify-items: center; gap: 3px; padding: 0 0 6px; border: 1px solid #e0d1a9; border-radius: 10px; background: white; text-align: center; }
-.digital-id-code svg { display: block; width: min(100%, 132px); height: auto; }
-.digital-id-code figcaption { padding-inline: 4px; color: #43374e; font-size: .67rem; font-weight: 700; }
-@media (max-width: 500px) {
-  .digital-id-holder { grid-template-columns: minmax(68px, 26%) minmax(0, 1fr); }
-  .digital-id-holder .digital-id-code { grid-column: 2; width: 132px; max-width: 100%; }
-}
-.digital-id-categories { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
-.digital-id-categories span { max-width: 100%; padding: 2px 7px; border: 1px solid #d1bddf; border-radius: 6px; background: #f1e6f9; color: #402a58; font-size: .78rem; }
-
-.digital-id-dialog[data-kind="student"] {
-  width: min(452px, calc(100% - 24px));
-  border-color: #d1ded9;
-  background: #f1f7f4;
-  color: #102821;
-}
-.digital-id-dialog[data-kind="student"] .digital-id-toolbar button {
-  color: #174235;
-  border-color: #c9ded4;
-}
-.student-eid {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  border: 1px solid #345747;
-  border-radius: 23px;
-  color: #fff;
-  background: radial-gradient(ellipse at 91% 8%, #2b654f 0%, transparent 72%), #122d25;
-  box-shadow: 0 9px 20px #18352924;
-}
-.student-eid::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: -62px -76px auto auto;
-  width: 200px;
-  aspect-ratio: 1;
-  border: 1px solid #c2f7d453;
-  border-radius: 41%;
-  box-shadow: 0 0 0 17px #c2f7d414, 0 0 0 36px #c2f7d40e, 0 0 0 58px #c2f7d408;
-  transform: rotate(-27deg);
-}
-.student-eid-brand {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: clamp(13px, 4vw, 21px);
-  line-height: 1.13;
-}
-.student-eid-brand strong, .student-eid-brand small { display: block; }
-.student-eid-brand small { color: #d2ebde; font-size: .7rem; }
-.student-eid-mark { display: grid; place-items: center; width: 39px; aspect-ratio: 1; border-radius: 12px; background: #cef4dd; color: #153d2d; }
-.student-eid-holder {
-  display: grid;
-  grid-template-columns: clamp(69px, 24vw, 103px) minmax(0, 1fr);
-  gap: 14px;
-  align-items: center;
-  padding: 0 clamp(13px, 4vw, 21px) clamp(15px, 4vw, 21px);
-}
-.student-eid-portrait { aspect-ratio: 1; padding: 3px; border: 1px solid #92c5aa; border-radius: 19px; background: #ffffff20; }
-.student-eid-portrait :is(img,span) { display: grid; place-items: center; width: 100%; height: auto; aspect-ratio: 1; border-radius: 15px; object-fit: cover; background: #cde7d7; color: #194635; font-size: 1.4rem; font-weight: 800; }
-.student-eid-name { min-width: 0; overflow-wrap: anywhere; }
-.student-eid-name > span { display: block; margin-bottom: 4px; color: #bce6cd; font-size: .69rem; font-weight: 750; }
-.student-eid-name h3 { font-size: clamp(1.25rem, 5vw, 1.8rem); line-height: 1.04; }
-.student-eid-name p { margin-top: 6px; color: #d9f4e3; font-size: .85rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-.student-eid-holder .student-eid-facts { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
-.student-eid-facts > div { padding: 8px 9px; border-radius: 11px; background: #ffffff12; overflow-wrap: anywhere; }
-.student-eid-facts dt { margin-bottom: 4px; color: #cae9d7; font-size: .68rem; font-weight: 650; }
-.student-eid-facts dd { color: white; font-size: .83rem; font-weight: 750; }
-.student-eid-categories { display: flex; flex-wrap: wrap; gap: 4px; }
-.student-eid-categories span { padding: 1px 6px; border-radius: 5px; background: #d5f3df; color: #174532; }
-.student-eid .student-eid-verify {
-  display: grid;
-  grid-template-columns: 132px minmax(0, 1fr);
-  align-items: center;
-  gap: 10px;
-  padding: 6px 12px;
-  border: 0;
-  border-top: 1px dashed #4f7e66;
-  border-radius: 0;
-  background: #f6fbf7;
-  text-align: start;
-}
-.student-eid-verify svg { background: white; border-radius: 9px; }
-.student-eid-verify figcaption { display: grid; gap: 4px; padding: 0; color: #244737; }
-.student-eid-verify figcaption svg { width: 20px; background: none; }
-.student-eid-verify figcaption strong { color: #122e23; font-size: .96rem; line-height: 1.16; }
-.student-eid-verify figcaption span { font-size: .76rem; }
-
-.digital-id-rank-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 7px;
+  grid-template-rows: 49px minmax(0,1fr) 23px;
   border: 1px solid var(--rank-edge);
-  border-radius: 999px;
-  background: var(--rank-badge);
-  color: var(--rank-ink);
-  white-space: nowrap;
-  letter-spacing: .05em;
-}
-.digital-id-card[data-instructor-title] {
-  border-color: var(--rank-edge);
+  border-radius: 3.18mm;
+  overflow: hidden;
   background: var(--rank-paper);
+  box-sizing: border-box;
+  color: #2d233c;
+  font-size: 11px;
+  line-height: 1.17;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
 }
-.digital-id-card[data-instructor-title] .digital-id-card-head {
-  border-bottom-color: var(--rank-edge);
-  background: var(--rank-header);
+.digital-id-card :is(h3,dl,dd,figure) { margin: 0; }
+.digital-id-card-head {
+  display: flex; align-items: center; gap: 9px; min-width: 0; padding: 5px 12px;
+  border-bottom: 2px solid var(--rank-edge); background: var(--rank-header); color: white;
 }
-.digital-id-card[data-instructor-title] :is(.digital-id-emblem,.digital-id-photo) { border-color: var(--rank-edge); }
-.digital-id-card[data-instructor-title] :is(.digital-id-emblem,.digital-id-brand span) { color: var(--rank-light); }
-.digital-id-card[data-instructor-title] .digital-id-card-foot {
-  align-items: center;
-  background: var(--rank-footer);
-  color: var(--rank-ink);
+.digital-id-emblem { display: grid; place-items: center; flex: 0 0 32px; height: 32px; border: 1px solid var(--rank-edge); border-radius: 50%; color: var(--rank-light); }
+.digital-id-brand { display: grid; gap: 3px; }
+.digital-id-brand strong { font-size: 15px; }
+.digital-id-brand span { color: var(--rank-light); font-size: 8px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+.digital-id-holder {
+  display: grid; grid-template-columns: 65px minmax(0,1fr) 80px; align-items: start; gap: 8px; min-height: 0;
+  padding: 10px 11px 6px;
+  background: repeating-linear-gradient(129deg, transparent 0 10px, #99774710 10px 11px), linear-gradient(115deg, transparent, #dbc9f15c);
+}
+.digital-id-photo {
+  display: grid; place-items: center; aspect-ratio: .87; padding: 2px;
+  border: 1px solid var(--rank-edge); border-radius: 7px; background: #fff;
+}
+.digital-id-photo :is(img,span) { width: 100%; height: 100%; border-radius: 4px; object-fit: cover; }
+.digital-id-photo span { display: grid; place-items: center; background: #eee5f6; font-weight: 800; font-size: 17px; }
+.digital-id-person h3 {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+  font-size: 16px; line-height: 1.08; overflow-wrap: anywhere;
+}
+.digital-id-person h3[data-name-size="medium"] { font-size: 12px; line-height: 1.12; -webkit-line-clamp: 4; }
+.digital-id-person h3[data-name-size="small"] { font-size: 9px; line-height: 1.12; -webkit-line-clamp: 5; }
+.digital-id-person .digital-id-facts { display: grid; gap: 4px; margin-top: 5px; }
+.digital-id-facts dt { color: #61546b; font-size: 7px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; }
+.digital-id-facts dd { color: #292135; font-size: 9px; font-weight: 760; overflow-wrap: anywhere; }
+.digital-id-facts dd[title] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.digital-id-code {
+  display: grid; justify-items: center; width: 80px; border-radius: 7px; overflow: hidden; background: white;
+  box-shadow: inset 0 0 0 1px #0002; color: #3e3450;
+}
+.digital-id-code svg { display: block; width: 80px; height: 80px; }
+.digital-id-code figcaption { padding: 0 2px 4px; text-align: center; font-size: 7.5px; font-weight: 800; }
+.digital-id-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 1px 11px; background: var(--rank-footer); color: var(--rank-ink); font-size: 8px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.digital-id-rank-badge { display: inline-flex; gap: 4px; align-items: center; padding: 1px 5px; border: 1px solid var(--rank-edge); border-radius: 9px; background: var(--rank-badge); }
+.digital-id-card[data-card-kind="student"] {
+  --rank-edge: #48a293;
+  --rank-paper: #edf8f2;
+  --rank-header: linear-gradient(100deg,#103934,#236759);
+  --rank-light: #c5f4dc;
+  --rank-footer: linear-gradient(105deg,#89d0b6,#ccead8);
+  --rank-ink: #154639;
+}
+.digital-id-card[data-card-kind="student"] .digital-id-holder {
+  background: repeating-linear-gradient(129deg,transparent 0 10px,#278f7116 10px 11px),linear-gradient(115deg,transparent,#a9dfcb65);
 }
 .digital-id-card[data-instructor-title="assistant"] {
   --rank-edge: #96a8b8;
@@ -204,13 +121,15 @@
   --rank-badge: linear-gradient(135deg, #faffff, #ceebff 48%, #e7dfff);
   box-shadow: 0 9px 29px #203d6540;
 }
-.digital-id-card[data-instructor-title="senior"] .digital-id-holder {
-  background:
-    linear-gradient(131deg, transparent 50%, #5a86bc1c 50% 50.4%, transparent 50.4%),
-    linear-gradient(28deg, transparent 68%, #8d9ccc20 68% 68.4%, transparent 68.4%),
-    radial-gradient(ellipse at 92% 104%, #cde7ff, transparent 72%);
+.digital-id-pan-note, .digital-id-print-root { display: none; }
+@media (max-width: 360px) {
+  .digital-id-dialog { padding-inline: 7px; }
+  .digital-id-pan-note { display: block; font-size: .76rem; color: #655574; }
 }
-.digital-id-card[data-instructor-title="senior"] .digital-id-rank-badge {
-  border-color: #7597be;
-  box-shadow: inset 0 0 0 1px #ffffff98;
+@media print {
+  html:has(.digital-id-print-root) { background: white; }
+  body:has(> .digital-id-print-root) { margin: 0; padding: 0; background: white; }
+  body:has(> .digital-id-print-root) > :not(.digital-id-print-root) { display: none !important; }
+  .digital-id-print-root { display: block; padding: 0; }
+  .digital-id-print-root .digital-id-card { margin: 0; box-shadow: none; break-inside: avoid; }
 }

@@ -1,5 +1,7 @@
+import { learnerNotice } from '../messaging/learner-notices';
 import { createHash } from 'node:crypto';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { z } from 'zod';
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { Connections } from '../infrastructure/connections';
 import type { PricingSnapshot } from '../pricing/contracts';
@@ -15,6 +17,31 @@ type RegistrationRow = RowDataPacket & {
   cardIssuedAt: string | null;
   pricing: PricingSnapshot | null;
 };
+
+export const dmtQueueSchema = z.enum(['all', 'missing', 'follow-up', 'issued', 'arrange', 'results', 'ready']);
+const queueConditions = {
+  all: '',
+  missing: 'AND COALESCE(missingDocuments, 0) > 0 AND licenceIssuedOn IS NULL',
+  'follow-up': 'AND followUpOn IS NOT NULL AND licenceIssuedOn IS NULL',
+  arrange: "AND missingDocuments <= 0 AND NOT practicalPassed AND NOT hasScheduled AND licenceIssuedOn IS NULL",
+  results: "AND needsResult AND licenceIssuedOn IS NULL",
+  ready: "AND practicalPassed AND paperwork='Accepted' AND licenceIssuedOn IS NULL",
+  issued: 'AND licenceIssuedOn IS NOT NULL',
+};
+
+export const registrationDraftSchema = z.object({
+  requestId: z.uuid(),
+  enquiryId: z.uuid().optional(),
+  values: z.partialRecord(z.enum([
+    'legacyReference','registeredOn','referredBy','theoryMedium','initialsName','fullName','address','personalPhone','email',
+    'birthDate','sex','customSex','nic','nicIssuedOn','passportNumber','passportIssuedOn','occupation','officePhone',
+    'officeAddress','districtWorkplace','licenceNumber','licenceIssuedOn','licenceClasses','signed','termsAccepted','signedOn',
+    'packageId','hasLicence','otherDistrict','discountRequested',
+  ]), z.string().max(1000)),
+}).strict();
+type RegistrationDraft = z.infer<typeof registrationDraftSchema>;
+
+type DirectoryRow = RegistrationRow & { paperwork: string; followUpOn: string | null; licenceIssuedOn: string | null; missingDocuments: number; updatedAt: string | null };
 
 type RequestRow = RegistrationRow & { requestHash: string; createdBy: string };
 
@@ -50,17 +77,56 @@ export class RegistrationRepository {
     if (!row) throw new NotFoundException('Registration not found');
   }
 
-  async recent(branchId: string, before?: string) {
-    const [rows] = await this.connections.mysql.execute<RegistrationRow[]>(
-      `SELECT ${columns} ${from} WHERE r.branch_id = ? ${before ? 'AND r.id < CAST(? AS UNSIGNED)' : ''} ORDER BY r.id DESC LIMIT 51`,
+  async draft(branchId: string, staffId: string) {
+    const [[row]] = await this.connections.mysql.execute<(RowDataPacket & { draft: RegistrationDraft })[]>(
+      'SELECT draft FROM learner_registration_drafts WHERE branch_id=? AND staff_id=?', [branchId, staffId]);
+    return row?.draft ?? null;
+  }
+
+  async saveDraft(branchId: string, staffId: string, draft: RegistrationDraft | null) {
+    if (draft) {
+      await this.connections.mysql.execute(
+        `INSERT INTO learner_registration_drafts (branch_id,staff_id,request_id,draft,updated_at)
+         VALUES (?,?,?,?,UTC_TIMESTAMP()) AS incoming ON DUPLICATE KEY UPDATE
+         request_id=incoming.request_id,draft=incoming.draft,updated_at=incoming.updated_at`,
+        [branchId, staffId, draft.requestId, JSON.stringify(draft)]);
+    } else {
+      await this.connections.mysql.execute('DELETE FROM learner_registration_drafts WHERE branch_id=? AND staff_id=?',[branchId,staffId]);
+    }
+    return { saved: Boolean(draft) };
+  }
+
+  async recent(branchId: string, before?: string, includeDmt = false, queue: z.infer<typeof dmtQueueSchema> = 'all') {
+    const [rows] = await this.connections.mysql.execute<DirectoryRow[]>(
+      `SELECT * FROM (
+       SELECT ${columns}${includeDmt ? `, COALESCE(c.paperwork,'Preparing') AS paperwork,
+        DATE_FORMAT(GREATEST(COALESCE(c.updated_at,r.created_at), COALESCE(d.recorded_at,r.created_at)),'%Y-%m-%dT%H:%i:%sZ') AS updatedAt,
+        COALESCE(JSON_UNQUOTE(JSON_EXTRACT(d.details,'$.practical[last].result'))='Passed',0) AS practicalPassed,
+        JSON_SEARCH(d.details,'one','Scheduled',NULL,'$.written[*].result','$.practical[*].result') IS NOT NULL AS hasScheduled,
+        EXISTS (SELECT 1 FROM JSON_TABLE(JSON_MERGE_PRESERVE(COALESCE(JSON_EXTRACT(d.details,'$.written'),JSON_ARRAY()),COALESCE(JSON_EXTRACT(d.details,'$.practical'),JSON_ARRAY())),
+          '$[*]' COLUMNS(examDate DATE PATH '$.date', result VARCHAR(20) PATH '$.result')) exam
+          WHERE exam.result='Scheduled' AND exam.examDate<=DATE(UTC_TIMESTAMP()+INTERVAL 330 MINUTE)) AS needsResult,
+        DATE_FORMAT(c.follow_up_on,'%Y-%m-%d') AS followUpOn, DATE_FORMAT(c.licence_issued_on,'%Y-%m-%d') AS licenceIssuedOn,
+        5 + IF(JSON_EXTRACT(r.application,'$.hasLicence') = TRUE,1,0)
+          - (SELECT COUNT(*) FROM learner_document_checklist ck WHERE ck.registration_id=r.id
+             AND (ck.document_type <> 'licence_copy' OR JSON_EXTRACT(r.application,'$.hasLicence') = TRUE))
+          - EXISTS (SELECT 1 FROM learner_signed_applications sa WHERE sa.registration_id=r.id) AS missingDocuments` : ''},
+        r.id AS registrationKey
+       ${from} ${includeDmt ? 'LEFT JOIN learner_dmt_cases c ON c.registration_id=r.id LEFT JOIN learner_dmt_revisions d ON d.registration_id=r.id AND d.revision=(SELECT MAX(x.revision) FROM learner_dmt_revisions x WHERE x.registration_id=r.id)' : ''} WHERE r.branch_id = ?
+         ${before ? 'AND r.id < CAST(? AS UNSIGNED)' : ''}
+       ) directory WHERE TRUE ${queueConditions[queue]} ORDER BY registrationKey DESC LIMIT 51`,
       before ? [branchId, before] : [branchId],
     );
-    const items = rows.slice(0, 50).map(summary);
+    const items = rows.slice(0, 50).map((row) => ({
+      ...summary(row),
+      ...(includeDmt && { dmt: { paperwork: row.paperwork, followUpOn: row.followUpOn,
+        licenceIssuedOn: row.licenceIssuedOn, updatedAt: row.updatedAt, missingDocuments: Number(row.missingDocuments) } }),
+    }));
     return { items, nextBefore: rows.length > 50 ? items.at(-1)?.id : undefined };
   }
 
   async create(branchId: string, staffId: string, input: RegistrationInput) {
-    const { requestId, fullName, registeredOn, vehicleClasses, packageId, packageRevision, discountRequested, ...application } = input;
+    const { requestId, enquiryId, fullName, registeredOn, vehicleClasses, packageId, packageRevision, discountRequested, ...application } = input;
     const requestHash = createHash('sha256').update(JSON.stringify([branchId, input])).digest('hex');
     const existing = await this.findRequest(branchId, requestId, staffId, requestHash);
     if (existing) return existing;
@@ -68,20 +134,48 @@ export class RegistrationRepository {
     const pricing = packageId && packageRevision ? await this.pricing.quote(packageId, packageRevision, discountRequested === true) : null;
     const classCodes = pricing ? pricing.lessons.map(({ code }) => code).join(' + ') : vehicleClasses;
     if (!classCodes) throw new BadRequestException('Select vehicle classes');
-    await this.connections.mysql.execute(
-      `INSERT INTO learner_registrations
-       (branch_id, request_id, request_hash, registered_on, full_name, vehicle_classes, application, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())
-       ON DUPLICATE KEY UPDATE request_id = learner_registrations.request_id`,
-      [branchId, requestId, requestHash, registeredOn, fullName, classCodes, JSON.stringify({ ...application, pricing }), staffId],
-    );
-    const registered = await this.findRequest(branchId, requestId, staffId, requestHash);
-    if (!registered) throw new ConflictException('This submission has already been used. Start a new application.');
-    return registered;
+    const db = await this.connections.mysql.getConnection();
+    try {
+      await db.beginTransaction();
+      if (enquiryId) {
+        const [[enquiry]] = await db.execute<RowDataPacket[]>(
+          'SELECT registration_id AS registration FROM learner_enquiries WHERE id=? AND branch_id=? FOR UPDATE', [enquiryId, branchId]);
+        if (!enquiry) throw new NotFoundException('Enquiry not found at this branch.');
+        if (enquiry.registration) {
+          const retry = await this.findRequest(branchId, requestId, staffId, requestHash, db);
+          if (!retry || String(enquiry.registration) !== retry.id) throw new ConflictException('This enquiry already has a registration.');
+          await db.commit();
+          return retry;
+        }
+      }
+      await db.execute(
+        `INSERT INTO learner_registrations
+         (branch_id, request_id, request_hash, registered_on, full_name, vehicle_classes, application, created_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())
+         ON DUPLICATE KEY UPDATE request_id = learner_registrations.request_id`,
+        [branchId, requestId, requestHash, registeredOn, fullName, classCodes, JSON.stringify({ ...application, pricing }), staffId],
+      );
+      const registered = await this.findRequest(branchId, requestId, staffId, requestHash, db);
+      if (!registered) throw new ConflictException('This submission has already been used. Start a new application.');
+      if (enquiryId) {
+        await db.execute('UPDATE learner_enquiries SET registration_id=? WHERE id=?', [registered.id, enquiryId]);
+        await db.execute("INSERT INTO staff_audit (actor_id,action,target_id,occurred_at) VALUES (?,'enquiry.registered',?,UTC_TIMESTAMP())", [staffId, enquiryId]);
+      }
+      await db.execute('DELETE FROM learner_registration_drafts WHERE branch_id=? AND staff_id=? AND request_id=?',[branchId,staffId,requestId]);
+      await learnerNotice(db, registered.id, 'registration', `registration:${registered.id}`,
+        `Your registration ${registered.reference} is confirmed. Contact your branch if you need help.`);
+      await db.commit();
+      return registered;
+    } catch (error) {
+      await db.rollback();
+      throw error;
+    } finally {
+      db.release();
+    }
   }
 
-  private async findRequest(branchId: string, requestId: string, staffId: string, requestHash: string) {
-    const [rows] = await this.connections.mysql.execute<RequestRow[]>(
+  private async findRequest(branchId: string, requestId: string, staffId: string, requestHash: string, db: PoolConnection | Connections['mysql'] = this.connections.mysql) {
+    const [rows] = await db.execute<RequestRow[]>(
       `SELECT ${columns}, r.request_hash AS requestHash, r.created_by AS createdBy ${from} WHERE r.request_id = ? AND r.branch_id = ?`,
       [requestId, branchId],
     );

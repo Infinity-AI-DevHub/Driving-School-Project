@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, HttpCode, Module, Param, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Header, HttpCode, Module, Param, Post, Query, Req } from '@nestjs/common';
 import type { IncomingMessage } from 'node:http';
 import { z } from 'zod';
 import { LearningModule } from '../learning/learning';
@@ -6,17 +6,41 @@ import { registrationIdSchema } from '../registration/contracts';
 import { StaffAuth } from '../staff/auth';
 import { parse, sessionToken, verifyOrigin } from '../staff/http';
 import { StaffModule } from '../staff/staff.module';
-import { assignmentSchema, creditSchema, scanSchema, slotSchema, topics } from './contracts';
+import { assignmentSchema, creditSchema, moveSlotSchema, scanSchema, slotSchema } from './contracts';
+import { curriculumClass, curriculumUpdate, PracticalCurriculum, practicalTopics } from './curriculum';
 import { TrainingService } from './training.service';
 
 @Controller('staff/training')
 class TrainingController {
-  constructor(private readonly auth: StaffAuth, private readonly training: TrainingService) {}
+  constructor(private readonly auth: StaffAuth, private readonly training: TrainingService, private readonly curriculum: PracticalCurriculum) {}
 
   @Get()
   @Header('Cache-Control', 'no-store')
   async view(@Req() request: IncomingMessage, @Query('branch') branch: unknown) {
-    return { ...await this.training.staffView(await this.identity(request), parse(z.uuid(), branch)), topics };
+    const view = await this.training.staffView(await this.identity(request), parse(z.uuid(), branch));
+    const curriculum = await this.curriculum.list();
+    return { ...view, topicsByClass: Object.fromEntries(curriculum.map(({ code, topics }) => [code, topics])) };
+  }
+
+  @Get('curriculum')
+  @Header('Cache-Control', 'no-store')
+  async curricula(@Req() request: IncomingMessage) {
+    await this.owner(request);
+    return { classes: await this.curriculum.list(), templates: practicalTopics };
+  }
+
+  @Post('curriculum/:code')
+  @HttpCode(204)
+  async saveCurriculum(@Req() request: IncomingMessage, @Param('code') code: string, @Body() body: unknown) {
+    verifyOrigin(request);
+    const actor = await this.owner(request);
+    await this.curriculum.save(parse(curriculumClass,code),actor.id,parse(curriculumUpdate,body));
+  }
+
+  private async owner(request: IncomingMessage) {
+    const actor = await this.identity(request);
+    if (actor.role !== 'owner') throw new ForbiddenException('Only owners can manage practical curricula.');
+    return actor;
   }
 
   @Get('plan/:id')
@@ -53,6 +77,20 @@ class TrainingController {
     await this.training.withdraw(await this.identity(request), parse(z.uuid(), id));
   }
 
+  @Post('slots/:id/cancel')
+  @HttpCode(204)
+  async cancel(@Req() request: IncomingMessage, @Param('id') id: string) {
+    verifyOrigin(request);
+    await this.training.changeSlot(await this.identity(request), parse(z.uuid(), id));
+  }
+
+  @Post('slots/:id/reschedule')
+  @HttpCode(204)
+  async move(@Req() request: IncomingMessage, @Param('id') id: string, @Body() body: unknown) {
+    verifyOrigin(request);
+    await this.training.changeSlot(await this.identity(request), parse(z.uuid(), id), parse(moveSlotSchema, body));
+  }
+
   @Post('bookings/:id/scan')
   @HttpCode(204)
   async scan(@Req() request: IncomingMessage, @Param('id') id: string, @Body() body: unknown) {
@@ -67,6 +105,6 @@ class TrainingController {
 
 @Module({
   imports: [LearningModule, StaffModule], controllers: [TrainingController],
-  providers: [TrainingService], exports: [TrainingService],
+  providers: [TrainingService, PracticalCurriculum], exports: [TrainingService],
 })
 export class TrainingModule {}

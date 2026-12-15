@@ -42,3 +42,20 @@
 .staff-session-heading span { border-radius: 99px; background: #eee7fc; color: #55349b; padding: 4px 9px; font-size: .8rem; font-weight: 700; }
 .staff-session-heading span[data-completed="true"] { color: #215b47; background: #e4f4ee; }
 .staff-session-empty { padding: 20px; border-radius: 13px; background: #f5f2fa; color: var(--muted); }
+.training-slot-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.curriculum-workspace { display: grid; grid-template-columns: minmax(155px,.8fr) minmax(0,2fr); align-items: start; gap: 14px; }
+.curriculum-classes, .curriculum-editor { display: grid; gap: 11px; }
+.curriculum-editor h2, .curriculum-templates button { display: inline-flex; align-items: center; gap: 7px; }
+.curriculum-classes button { display: grid; text-align: left; gap: 3px; }
+.curriculum-classes button[aria-pressed="true"] { border-color: #9870cb; background: #f1e8fc; }
+.curriculum-editor textarea { min-width: 0; resize: vertical; }
+.curriculum-templates { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 6px; }
+@media(max-width: 760px) {
+  .curriculum-workspace { grid-template-columns: minmax(0,1fr); }
+  .curriculum-classes { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .curriculum-classes h2 { grid-column: 1 / -1; }
+}
+.training-confirmation { width:min(100%,30rem); border:0; border-radius:22px; padding:2rem; color:#241b36; text-align:center; }
+.training-confirmation::backdrop { background:#1b1327c9; }
+.training-confirmation p { margin:1rem 0; font-size:1.25rem; }

@@ -1,0 +1,35 @@
+.account-settings {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  align-items: start;
+}
+.account-settings > p, .settings-contact { grid-column: 1 / -1; }
+.settings-card, .settings-card fieldset { display: grid; gap: 12px; min-width: 0; }
+.settings-card { padding: clamp(14px, 3vw, 23px); border-radius: 16px; overflow-wrap: anywhere; }
+.settings-card fieldset { border: 0; margin: 0; padding: 0; }
+.settings-card legend { font-weight: 700; margin-bottom: 6px; }
+.settings-card h2 { display: flex; align-items: center; gap: 9px; }
+.settings-card h3, .settings-card dl, .settings-card dd { margin: 0; }
+.settings-card dl, .settings-contact-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.settings-card dl > div { padding: 9px 11px; border-radius: 10px; background: #f7f2fc; }
+.settings-card dt { color: #5d4c70; font-size: .85rem; }
+.settings-card dd { font-weight: 700; }
+.settings-card .button-primary { justify-self: start; }
+.settings-options { display: flex; flex-wrap: wrap; gap: 7px; }
+.settings-options button {
+  min-height: 44px; padding: 7px 11px; border: 1px solid #ded4ea; border-radius: 10px; background: white;
+  color: #4d357b; font-size: .9rem; font-weight: 700;
+}
+.settings-options button[aria-pressed="true"] { background: #eee3fd; border-color: #9a72cf; }
+.settings-review, .settings-request-list { display: grid; gap: 10px; border-top: 1px solid #ebe2f3; padding-top: 12px; }
+.settings-request-list ul { display: grid; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.settings-request-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 7px; }
+.settings-warning { background: #fff1d8; color: #56370e; padding: 10px; border-radius: 8px; }
+@media (max-width: 760px) {
+  .account-settings { grid-template-columns: 1fr; }
+  .settings-card input, .settings-card select { min-width: 0; font-size: max(16px, 1rem); }
+}
+@media (max-width: 420px) {
+  .settings-card dl, .settings-contact-fields { grid-template-columns: 1fr; }
+}

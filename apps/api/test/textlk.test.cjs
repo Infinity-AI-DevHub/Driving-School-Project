@@ -38,3 +38,33 @@ test('Text.lk rejects definitive failures and treats ambiguous responses as unkn
   const failed = new TextLkGateway('fixture-token', 'Demo', async () => { throw new Error('Timeout'); });
   assert.deepEqual(await failed.send('94770000000', 'Fixture'), { status: 'unknown' });
 });
+
+test('Text.lk balance check preserves numeric units and distinguishes a provider error from zero credit', async () => {
+  let requests = 0;
+  const gateway = new TextLkGateway('fixture-token','Demo', async (url, options) => {
+    requests++;
+    assert.equal(url,'https://app.text.lk/api/v3/balance');
+    assert.equal(options.headers.Authorization,'Bearer fixture-token');
+    return Response.json({ status:'success', data:{ remaining_balance:'100', expired_on:null } });
+  });
+  const results = await Promise.all([gateway.diagnostics(),gateway.diagnostics()]);
+  assert.deepEqual(results[0].balance,{ state:'ready',units:100,expires:null });
+  assert.equal(requests,1);
+  const denied = new TextLkGateway('fixture-token','Demo', async () =>
+    Response.json({ status:'error',message:'These credentials do not match our records.' }));
+  assert.deepEqual((await denied.diagnostics()).balance,{ state:'authentication' });
+  const offline = new TextLkGateway('fixture-token','Demo', async () => { throw new Error('Fixture network failure'); });
+  assert.deepEqual((await offline.diagnostics()).balance,{ state:'connection' });
+});
+
+test('Text.lk classifies a declined send without exposing the provider message', async () => {
+  const gateway = new TextLkGateway('fixture-token','Demo', async (_url,options) => options.method === 'POST'
+    ? Response.json({ status:false,message:'Insufficient credit for fixture' })
+    : Response.json({ status:'success',data:{ remaining_balance:0 } }));
+  assert.deepEqual(await gateway.send('94770000000','Fixture'),{status:'rejected'});
+  const { balance,lastFailure } = await gateway.diagnostics();
+  assert.deepEqual(balance,{state:'ready',units:0,expires:null});
+  assert.equal(lastFailure.issue,'recharge');
+  assert.equal(lastFailure.uncertain,false);
+  assert.equal(lastFailure.message,undefined);
+});

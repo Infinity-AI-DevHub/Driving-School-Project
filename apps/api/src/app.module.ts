@@ -1,4 +1,8 @@
 import { Module } from '@nestjs/common';
+import { OwnerIdentityController } from './auth/owner-identity.controller';
+import { SettingsModule } from './auth/account-settings';
+import { GpsModule } from './gps/gps.module';
+import { SmsCenterModule } from './messaging/sms-center';
 import { FleetModule } from './fleet/fleet.module';
 import { HealthController } from './health/health.controller';
 import { InfrastructureModule } from './infrastructure/infrastructure.module';
@@ -10,8 +14,8 @@ import { StaffModule } from './staff/staff.module';
 import { InfrastructureGateway } from './realtime/infrastructure.gateway';
 
 @Module({
-  imports: [InfrastructureModule, StaffModule, RegistrationModule, PaymentsModule, StudentModule, FleetModule, PricingModule],
-  controllers: [HealthController],
+  imports: [InfrastructureModule, StaffModule, RegistrationModule, PaymentsModule, StudentModule, FleetModule, PricingModule, SettingsModule, GpsModule, SmsCenterModule],
+  controllers: [HealthController, OwnerIdentityController],
   providers: [InfrastructureGateway],
 })
 export class AppModule {}

@@ -90,7 +90,7 @@
 .practical-confirm { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding-top: 2px; }
 .practical-confirm p { color: var(--muted); font-size: .88rem; }
 .practical-confirm button, .practical-session > button { justify-self: start; gap: 7px; }
-.practical-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.practical-switch { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .practical-switch button span { font-size: .78rem; }
 .practical-empty { padding: 13px; border-radius: 14px; background: #f2edf9; color: #523f70; }
 .practical-session-empty { display: grid; place-items: center; gap: 8px; text-align: center; padding: 24px 12px; }
@@ -106,3 +106,10 @@
 .practical-notice { display: flex; align-items: center; gap: 8px; padding: 12px; border-radius: 12px; }
 @media (max-width: 900px) { .practical-columns { grid-template-columns: minmax(0, 1fr); } }
 .detail-layout.practical-layout { max-width: 1060px; }
+.practical-switch button { padding-inline: 4px; gap: 4px; font-size: .84rem; }
+.practical-times button small { color: inherit; font-weight: 500; }
+
+.practical-curriculum { padding: 9px 11px; border: 1px solid #e6def1; border-radius: 10px; }
+.practical-curriculum summary { cursor: pointer; font-weight: 700; color: #543785; }
+.practical-curriculum ol { margin: 8px 0 2px; padding-inline-start: 22px; }
+.practical-curriculum li + li { margin-top: 4px; }

@@ -1,46 +1,12 @@
 .office-header { background: var(--nav); color: #fff; padding-top: env(safe-area-inset-top); }
 .office-header-inner { max-width: 1000px; min-height: 69px; margin: auto; padding: 10px 24px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .office-context { display: flex; align-items: center; gap: 6px; color: #e5dcf4; font-size: .82rem; font-weight: 700; }
-.office-main { max-width: 1000px; margin: auto; padding: 30px 24px 48px; }
-.office-notice { display: flex; flex-wrap: wrap; gap: 5px 12px; padding: 12px 15px; margin-bottom: 18px; background: var(--lavender); border-radius: 11px; color: #4d3586; font-size: .88rem; }
-.office-form { display: grid; gap: 14px; }
-.office-section { padding: 20px; }
-.office-section h2 { display: flex; align-items: center; gap: 11px; margin-bottom: 16px; }
-.office-section .tile-icon { width: 36px; height: 36px; }
-.office-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
-.office-wide { grid-column: 1 / -1; }
-.office-field { display: grid; gap: 6px; align-content: start; min-width: 0; font-size: .89rem; font-weight: 650; }
-.office-field :is(input, select, textarea, output) { display: block; width: 100%; min-width: 0; min-height: 44px; padding: 10px; border: 1px solid #d9d0e6; border-radius: 9px; background: #fff; color: var(--ink); font: inherit; font-weight: 450; }
-.office-field textarea { resize: vertical; }
-.office-field output { background: var(--canvas); color: var(--muted); }
-.office-check { display: flex; gap: 9px; align-items: center; min-height: 44px; font-size: .91rem; }
-.office-check input { flex-shrink: 0; width: 18px; height: 18px; accent-color: var(--primary); }
-.office-declaration, .office-actions { color: var(--muted); font-size: .88rem; }
-.office-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.office-declaration { color: var(--muted); font-size: .88rem; }
 .office-review h2 { display: flex; gap: 8px; align-items: center; }
 @media (max-width: 620px) {
   .office-header-inner { padding-inline: 14px; }
   .office-header .brand strong { font-size: 1rem; }
   .office-header .brand-icon { width: 36px; height: 36px; }
-  .office-main { padding: 22px 14px calc(32px + env(safe-area-inset-bottom)); }
-  .office-section { padding: 15px; }
-  .office-fields { grid-template-columns: minmax(0, 1fr); }
-  .office-field :is(input, select, textarea) { font-size: 1rem; }
-}
-
-.staff-form { display: grid; gap: 14px; align-content: start; }
-.staff-form h2 { margin: 0; }
-.staff-main > .staff-form { max-width: 460px; }
-.staff-error { padding: 12px; background: #fcebf1; color: #81233e; border-radius: 9px; margin-bottom: 14px; }
-.staff-admin-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
-.staff-branches { padding: 5px 12px; border: 1px solid var(--line); border-radius: 9px; }
-.staff-branches legend { font-size: .88rem; font-weight: 700; }
-.staff-list { list-style: none; padding: 0; margin: 0; }
-.staff-list li { display: grid; gap: 4px; padding: 9px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
-.staff-list li:last-child { border-bottom: 0; }
-.staff-list li span { color: var(--muted); font-size: .85rem; }
-@media (max-width: 700px) {
-  .staff-admin-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 .registration-branch { max-width: 320px; margin-bottom: 16px; }
@@ -84,8 +50,6 @@
 .dmt-attempts { min-width: 0; }
 .dmt-attempts > p { margin: 5px 0 9px; color: var(--muted); }
 .dmt-attempt { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; gap: 8px; margin-bottom: 8px; }
-.dmt-secondary { min-height: 44px; padding: 7px 11px; border: 1px solid var(--line); border-radius: 9px; background: white; color: var(--primary-dark); font-weight: 700; }
-.dmt-secondary:hover { background: var(--lavender); }
 @media (max-width: 480px) {
   .dmt-attempt { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dmt-attempt > button { justify-self: start; }

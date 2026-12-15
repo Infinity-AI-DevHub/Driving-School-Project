@@ -1,36 +1,18 @@
 'use client';
 
+import { LocalText, useLocale } from '../localization/locale';
+
 import { Camera, ReceiptText, Upload } from 'lucide-react';
 import Image from 'next/image';
 import { useRef, useState } from 'react';
+import { documentImage } from '../../lib/document-image';
 import { apiRequest } from '../../lib/api';
 import { slotTime } from '../training/training-data';
 
-type Expense = { id: string; kind: string; description: string; amount: string; createdAt: string };
+type Expense = { id: string; kind: string; description: string; amount: string; createdAt: string; fleetRecord?: string };
 
-async function receiptFrame(file: File) {
-  const image = await createImageBitmap(file).catch(() => {
-    throw new Error('Choose a supported image or take the receipt photo again.');
-  });
-  try {
-    const canvas = document.createElement('canvas');
-    const scale = Math.min(1, 900 / Math.max(image.width, image.height));
-    canvas.width = Math.max(1, Math.round(image.width * scale));
-    canvas.height = Math.max(1, Math.round(image.height * scale));
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error('Could not prepare the receipt image.');
-    context.fillStyle = 'white';
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    for (const quality of [0.82, 0.68, 0.54, 0.4, 0.28]) {
-      const uri = canvas.toDataURL('image/jpeg', quality);
-      if (uri.length <= 80_000) return uri.slice('data:image/jpeg;base64,'.length);
-    }
-    throw new Error('This image is too detailed to attach. Retake it with only the receipt in the frame.');
-  } finally { image.close(); }
-}
-
-export function HandoverExpenses({ endpoint }: { endpoint: string }) {
+export function HandoverExpenses({ endpoint, canLink = false }: { endpoint: string; canLink?: boolean }) {
+  const { t: translateInterface } = useLocale();
   const [expenses, setExpenses] = useState<Expense[]>();
   const [open, setOpen] = useState(false);
   const [receipt, setReceipt] = useState('');
@@ -38,6 +20,7 @@ export function HandoverExpenses({ endpoint }: { endpoint: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [links, setLinks] = useState<{ expense: string; options: { id: string; kind: string; recordedOn: string; detail: string }[] }>();
   const requestId = useRef('');
 
   async function run(work: () => Promise<void>) {
@@ -52,12 +35,12 @@ export function HandoverExpenses({ endpoint }: { endpoint: string }) {
     <button className="training-link-button" type="button" aria-expanded={open} onClick={() => {
       setOpen(!open);
       if (!open && !expenses) void run(async () => setExpenses(await apiRequest<Expense[]>(endpoint)));
-    }}><ReceiptText size={18} aria-hidden="true" /> Vehicle expenses</button>
+    }}><ReceiptText size={18} aria-hidden="true" /> <LocalText text={"Vehicle expenses"} /></button>
     {open && <>
-      {error && <p role="alert">{error}</p>}
-      {notice && <p role="status">{notice}</p>}
+      {error && <p role="alert">{translateInterface(error)}</p>}
+      {notice && <p role="status">{translateInterface(notice)}</p>}
       {expenses?.map((expense) => <div className="handover-expense-item handover-stack" key={expense.id}>
-        <strong>{expense.kind} · LKR {expense.amount}</strong>
+        <strong><LocalText text={expense.kind} /> · LKR {expense.amount}</strong>
         <p>{expense.description}</p><small>{slotTime(expense.createdAt)}</small>
         <button type="button" className="training-link-button" disabled={busy} onClick={() => {
           if (viewed?.id === expense.id) { setViewed(undefined); return; }
@@ -65,8 +48,30 @@ export function HandoverExpenses({ endpoint }: { endpoint: string }) {
             const image = await apiRequest<{ jpeg: string }>(`${endpoint}/${expense.id}/receipt`);
             setViewed({ id: expense.id, jpeg: image.jpeg });
           });
-        }}>{viewed?.id === expense.id ? 'Hide receipt' : 'View receipt'}</button>
-        {viewed?.id === expense.id && <Image className="handover-receipt-full" src={`data:image/jpeg;base64,${viewed.jpeg}`} width={450} height={450} alt="Attached expense receipt" unoptimized />}
+        }}>{translateInterface(viewed?.id === expense.id ? 'Hide receipt' : 'View receipt')}</button>
+        {viewed?.id === expense.id && <Image className="handover-receipt-full" src={`data:image/jpeg;base64,${viewed.jpeg}`} width={450} height={450} alt={translateInterface("Attached expense receipt")} unoptimized />}
+        {expense.fleetRecord ? <p><LocalText text={"Linked to a fleet record."} /></p> : canLink && ['Fuel','Maintenance','Repair'].includes(expense.kind) &&
+          <button type="button" className="training-link-button" disabled={busy} onClick={() => void run(async () => {
+            const options = await apiRequest<NonNullable<typeof links>['options']>(`${endpoint}/${expense.id}/fleet-link`);
+            setLinks({ expense: expense.id, options });
+          })}><LocalText text={"Link fleet record"} /></button>}
+        {links?.expense === expense.id && (links.options.length ? <form className="handover-stack" onSubmit={(event) => {
+          event.preventDefault();
+          const selected = new FormData(event.currentTarget).get('record');
+          const match = links.options.find(({ id }) => id === selected);
+          if (!match) return;
+          void run(async () => {
+            await apiRequest(`${endpoint}/${expense.id}/fleet-link`, { body: { kind: match.kind, record: match.id } });
+            setLinks(undefined);
+            setExpenses(await apiRequest<Expense[]>(endpoint));
+          });
+        }}>
+          <label className="office-field"><span><LocalText text={"Matching fleet record"} /></span><select name="record" required defaultValue="">
+            <option value=""><LocalText text={"Choose a record"} /></option>{links.options.map((item) =>
+              <option value={item.id} key={item.id}>{item.recordedOn} · {item.detail}</option>)}
+          </select></label>
+          <button className="button-primary" disabled={busy}><LocalText text={"Confirm link"} /></button>
+        </form> : <p><LocalText text={"No matching entry. Record the fuel or completed maintenance in Fleet first."} /></p>)}
       </div>)}
       <form className="handover-stack" onSubmit={(event) => {
         event.preventDefault();
@@ -83,12 +88,12 @@ export function HandoverExpenses({ endpoint }: { endpoint: string }) {
           setExpenses(await apiRequest<Expense[]>(endpoint));
         });
       }}>
-        <h4>Record an expense</h4>
-        <label className="office-field"><span>Expense type</span><select name="kind" required>
+        <h4><LocalText text={"Record an expense"} /></h4>
+        <label className="office-field"><span><LocalText text={"Expense type"} /></span><select name="kind" required>
           {['Fuel','Maintenance','Repair','Parking','Toll','Other'].map((kind) => <option key={kind}>{kind}</option>)}
         </select></label>
-        <label className="office-field"><span>Amount (LKR)</span><input name="amount" type="number" min="0.01" max="999999999.99" step="0.01" required /></label>
-        <label className="office-field"><span>Description</span><input name="description" maxLength={250} required /></label>
+        <label className="office-field"><span><LocalText text={"Amount (LKR)"} /></span><input name="amount" type="number" min="0.01" max="999999999.99" step="0.01" required /></label>
+        <label className="office-field"><span><LocalText text={"Description"} /></span><input name="description" maxLength={250} required /></label>
         <div className="handover-receipt-actions">
           {([['Take receipt photo', Camera, 'environment'], ['Choose receipt image', Upload, undefined]] as const).map(([label, Icon, capture]) =>
             <label className="handover-receipt-button" key={label}>
@@ -101,14 +106,14 @@ export function HandoverExpenses({ endpoint }: { endpoint: string }) {
                 setNotice('');
                 void run(async () => {
                   if (file.size > 15_000_000) throw new Error('Choose an image smaller than 15 MB.');
-                  setReceipt(await receiptFrame(file));
+                  setReceipt(await documentImage(file));
                 });
               }} />
               <Icon size={17} aria-hidden="true" />{label}
             </label>)}
         </div>
-        {receipt && <Image className="handover-receipt-preview" src={`data:image/jpeg;base64,${receipt}`} width={120} height={120} alt="Receipt ready to attach" unoptimized />}
-        <button className="button-primary" disabled={!receipt || busy}>Save expense</button>
+        {receipt && <Image className="handover-receipt-preview" src={`data:image/jpeg;base64,${receipt}`} width={120} height={120} alt={translateInterface("Receipt ready to attach")} unoptimized />}
+        <button className="button-primary" disabled={!receipt || busy}><LocalText text={"Save expense"} /></button>
       </form>
     </>}
   </div>;

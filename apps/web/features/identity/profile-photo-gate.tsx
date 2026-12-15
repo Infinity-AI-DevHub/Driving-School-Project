@@ -1,5 +1,7 @@
 'use client';
 
+import { LocalText, useLocale } from '../localization/locale';
+
 import { Camera, Check, LogOut, RotateCcw } from 'lucide-react';
 import Image from 'next/image';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -25,19 +27,20 @@ export function ProfilePhotoGate({ kind, signOut, children }: {
   return <main className="portrait-setup">
     <section className="portrait-panel">
       <span className="portrait-mark"><Camera size={25} aria-hidden="true" /></span>
-      <h1>Set up your digital ID</h1>
+      <h1><LocalText text={"Set up your digital ID"} /></h1>
       {status === 'required' && <PortraitCapture endpoint={endpoint} onSaved={() => setStatus('ready')} />}
-      {status === 'loading' && <p role="status">Checking your profile…</p>}
+      {status === 'loading' && <p role="status"><LocalText text={"Checking your profile…"} /></p>}
       {status === 'error' && <>
-        <p role="alert">We couldn’t check your profile photo.</p>
-        <button className="button-primary" type="button" onClick={() => { setStatus('loading'); setAttempt(attempt + 1); }}>Try again</button>
+        <p role="alert"><LocalText text={"We couldn’t check your profile photo."} /></p>
+        <button className="button-primary" type="button" onClick={() => { setStatus('loading'); setAttempt(attempt + 1); }}><LocalText text={"Try again"} /></button>
       </>}
-      <button className="portrait-secondary" type="button" onClick={signOut}><LogOut size={16} aria-hidden="true" />Sign out</button>
+      <button className="portrait-secondary" type="button" onClick={signOut}><LogOut size={16} aria-hidden="true" /><LocalText text={"Sign out"} /></button>
     </section>
   </main>;
 }
 
 function PortraitCapture({ endpoint, onSaved }: { endpoint: string; onSaved: () => void }) {
+  const { t: translateInterface } = useLocale();
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
   const mounted = useRef(false);
@@ -122,21 +125,21 @@ function PortraitCapture({ endpoint, onSaved }: { endpoint: string; onSaved: () 
   }
 
   return <>
-    <p>Take a clear photo of your face with your front camera. This photo appears on your digital ID.</p>
+    <p><LocalText text={"Take a clear photo of your face with your front camera. This photo appears on your digital ID."} /></p>
     <div className="portrait-preview">
-      <video ref={video} playsInline muted hidden={camera === 'idle'} aria-label="Front camera preview" />
-      {preview ? <Image src={preview} width={320} height={320} alt="Your captured profile photo" unoptimized /> :
+      <video ref={video} playsInline muted hidden={camera === 'idle'} aria-label={translateInterface("Front camera preview")} />
+      {preview ? <Image src={preview} width={320} height={320} alt={translateInterface("Your captured profile photo")} unoptimized /> :
         camera !== 'live' && <Camera size={38} aria-hidden="true" />}
     </div>
-    {error && <p role="alert" className="portrait-error">{error}</p>}
+    {error && <p role="alert" className="portrait-error">{translateInterface(error)}</p>}
     <div className="portrait-actions">
       {preview ? <>
-        <button type="button" className="portrait-secondary" disabled={saving} onClick={() => void startCamera()}><RotateCcw size={17} aria-hidden="true" />Retake</button>
-        <button type="button" className="button-primary" disabled={saving} onClick={() => void save()}><Check size={18} aria-hidden="true" />{saving ? 'Saving…' : 'Use this photo'}</button>
+        <button type="button" className="portrait-secondary" disabled={saving} onClick={() => void startCamera()}><RotateCcw size={17} aria-hidden="true" /><LocalText text={"Retake"} /></button>
+        <button type="button" className="button-primary" disabled={saving} onClick={() => void save()}><Check size={18} aria-hidden="true" />{translateInterface(saving ? 'Saving…' : 'Use this photo')}</button>
       </> : camera === 'live' ?
-        <button type="button" className="button-primary" onClick={takePhoto}><Camera size={18} aria-hidden="true" />Take photo</button> :
+        <button type="button" className="button-primary" onClick={takePhoto}><Camera size={18} aria-hidden="true" /><LocalText text={"Take photo"} /></button> :
         <button type="button" className="button-primary" disabled={camera === 'opening'} onClick={() => void startCamera()}>
-          <Camera size={18} aria-hidden="true" />{camera === 'opening' ? 'Opening camera…' : 'Open front camera'}
+          <Camera size={18} aria-hidden="true" />{translateInterface(camera === 'opening' ? 'Opening camera…' : 'Open front camera')}
         </button>}
     </div>
   </>;

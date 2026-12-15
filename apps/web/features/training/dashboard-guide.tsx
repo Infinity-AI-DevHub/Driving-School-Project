@@ -1,5 +1,7 @@
 'use client';
 
+import { LocalText, useLocale } from '../localization/locale';
+
 import { ChevronDown, Gauge, Search } from 'lucide-react';
 import Image from 'next/image';
 import { useId, useState } from 'react';
@@ -10,6 +12,7 @@ type Signal = { image: string; group: string; title: string; meaning: string };
 type Guide = { groups: string[]; signals: Signal[] };
 
 export function DashboardGuide() {
+  const { t: translateInterface } = useLocale();
   const panel = useId();
   const [open, setOpen] = useState(false);
   const [guide, setGuide] = useState<Guide>();
@@ -36,17 +39,17 @@ export function DashboardGuide() {
   return <section className="card detail-card dashboard-guide">
     <button type="button" className="dashboard-guide-toggle" aria-expanded={open} aria-controls={panel} onClick={() => void toggle()}>
       <span className="dashboard-guide-icon"><Gauge size={25} aria-hidden="true" /></span>
-      <span><strong>Dashboard lights</strong><small>Learn what the symbols mean before your next drive.</small></span>
+      <span><strong><LocalText text={"Dashboard lights"} /></strong><small><LocalText text={"Learn what the symbols mean before your next drive."} /></small></span>
       <ChevronDown size={19} aria-hidden="true" />
     </button>
     <div id={panel} hidden={!open}>
-      {error ? <p role="alert">{error} Close and reopen the guide to try again.</p> : !guide ? <p role="status">Loading dashboard lights…</p> : <>
-        <p className="dashboard-guide-note">Symbols and colours can vary by vehicle. Check your vehicle handbook or ask your instructor if a light stays on.</p>
+      {error ? <p role="alert">{translateInterface(error)} <LocalText text={"Close and reopen the guide to try again."} /></p> : !guide ? <p role="status"><LocalText text={"Loading dashboard lights…"} /></p> : <>
+        <p className="dashboard-guide-note"><LocalText text={"Symbols and colours can vary by vehicle. Check your vehicle handbook or ask your instructor if a light stays on."} /></p>
         <label className="dashboard-guide-search">
-          <span>Find a dashboard light</span>
-          <span><Search size={18} aria-hidden="true" /><input type="search" value={query} placeholder="Search all lights, e.g. oil pressure" onChange={(event) => setQuery(event.target.value)} /></span>
+          <span><LocalText text={"Find a dashboard light"} /></span>
+          <span><Search size={18} aria-hidden="true" /><input type="search" value={query} placeholder={translateInterface("Search all lights, e.g. oil pressure")} onChange={(event) => setQuery(event.target.value)} /></span>
         </label>
-        {!search && <div className="dashboard-guide-groups" role="group" aria-label="Dashboard light categories">
+        {!search && <div className="dashboard-guide-groups" role="group" aria-label={translateInterface("Dashboard light categories")}>
           {guide.groups.map((item) => <button key={item} type="button" aria-pressed={group === item} onClick={() => setGroup(item)}>{item}</button>)}
         </div>}
         {matching?.length ? <div className="dashboard-guide-grid">
@@ -54,7 +57,7 @@ export function DashboardGuide() {
             <Image src={`/dashboard-lights/${image}.jpg`} width={66} height={66} alt="" unoptimized />
             <div><h3>{title}</h3><p>{meaning}</p></div>
           </article>)}
-        </div> : <p role="status">No dashboard lights match that search.</p>}
+        </div> : <p role="status"><LocalText text={"No dashboard lights match that search."} /></p>}
       </>}
     </div>
   </section>;

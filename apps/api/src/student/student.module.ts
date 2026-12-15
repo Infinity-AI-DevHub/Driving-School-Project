@@ -1,14 +1,17 @@
 import { randomBytes } from 'node:crypto';
 import {
-  Body, Controller, ForbiddenException, Get, Header, HttpCode, Inject, Injectable, Module, Param, Post, Req, Res, UnauthorizedException,
+  Body, Controller, ForbiddenException, Get, Header, HttpCode, Inject, Injectable, Module, NotFoundException, Param, Post, Req, Res, UnauthorizedException,
 } from '@nestjs/common';
 import { verify } from '@node-rs/argon2';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { RowDataPacket } from 'mysql2/promise';
+import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
+import { studentLoginIdentifier } from '../auth/demo-logins';
 import { captureSchema, profilePhotoStatus, profilePortrait, saveProfileCapture } from '../auth/profile-photo';
 import { accountDigitalId } from '../auth/digital-id';
 import { digest, hashPassword, limitLogin } from '../auth/credentials';
+import { GpsModule } from '../gps/gps.module';
+import { FleetGps } from '../gps/gps.service';
 import { Connections } from '../infrastructure/connections';
 import { answerSchema, bookingSchema as requestSchema, LearningModule, LearningService, lectureSchema, numberSchema } from '../learning/learning';
 import { DmtRepository } from '../registration/dmt-repository';
@@ -19,7 +22,7 @@ import { sriLankanMobile } from '../messaging/textlk';
 import { parse, sessionCookie, sessionToken, studentCookieName, verifyOrigin } from '../staff/http';
 
 import { dashboardGuide } from '../training/dashboard-guide';
-import { bookingSchema } from '../training/contracts';
+import { bookingSchema, moveBookingSchema } from '../training/contracts';
 import { TrainingModule } from '../training/training.module';
 import { TrainingService } from '../training/training.service';
 
@@ -30,7 +33,7 @@ type AccountRow = RowDataPacket & { registrationId: string; passwordHash: string
 type StudentRow = RowDataPacket & { id: string; branchId: string; name: string; branch: string; vehicleClasses: string; registeredOn: string; cardIssued: number };
 
 @Injectable()
-class StudentAuth {
+export class StudentAuth {
   private readonly dummyHash = hashPassword(randomBytes(32).toString('hex'));
 
   constructor(
@@ -52,19 +55,22 @@ class StudentAuth {
     if (!valid || !account) throw new UnauthorizedException('Mobile number or password is incorrect');
     const token = randomBytes(32).toString('base64url');
     await this.connections.mysql.execute('DELETE FROM student_sessions WHERE expires_at <= UTC_TIMESTAMP() LIMIT 100');
-    await this.connections.mysql.execute(
-      'INSERT INTO student_sessions (token_hash, registration_id, expires_at) VALUES (?, CAST(? AS UNSIGNED), TIMESTAMPADD(SECOND, ?, UTC_TIMESTAMP()))',
-      [digest(token), account.registrationId, duration],
+    const [session] = await this.connections.mysql.execute<ResultSetHeader>(
+      `INSERT INTO student_sessions (token_hash, registration_id, expires_at)
+       SELECT ?, registration_id, TIMESTAMPADD(SECOND, ?, UTC_TIMESTAMP())
+       FROM student_accounts WHERE registration_id=? AND mobile=? AND password_hash=?`,
+      [digest(token), duration, account.registrationId, normalized, account.passwordHash],
     );
+    if (session.affectedRows !== 1) throw new UnauthorizedException('Mobile number or password is incorrect');
     return token;
   }
 
   async registration(token?: string) {
     if (!token) throw new UnauthorizedException('Sign in with your student account');
     const [rows] = await this.connections.mysql.execute<StudentRow[]>(
-      `SELECT CAST(r.id AS CHAR) AS id, r.branch_id AS branchId, r.full_name AS name, b.name AS branch, r.vehicle_classes AS vehicleClasses,
+      `SELECT CAST(r.id AS CHAR) AS id, r.branch_id AS branchId, COALESCE(a.display_name,r.full_name) AS name, b.name AS branch, r.vehicle_classes AS vehicleClasses,
        DATE_FORMAT(r.registered_on, '%Y-%m-%d') AS registeredOn, r.card_issued_at IS NOT NULL AS cardIssued
-       FROM student_sessions s JOIN learner_registrations r ON r.id = s.registration_id JOIN branches b ON b.id = r.branch_id
+       FROM student_sessions s JOIN learner_registrations r ON r.id = s.registration_id JOIN student_accounts a ON a.registration_id=r.id JOIN branches b ON b.id = r.branch_id
        WHERE s.token_hash = ? AND s.expires_at > UTC_TIMESTAMP()`, [digest(token)],
     );
     const row = rows[0];
@@ -83,11 +89,21 @@ class StudentAuth {
   }
 
   async digitalId(token?: string) {
-    const { id, name, branch, vehicleClasses } = await this.registration(token);
+    const { id } = await this.registration(token);
+    return this.digitalIdForAccount(id);
+  }
+
+  async digitalIdForAccount(id: string) {
+    const [[record]] = await this.connections.mysql.execute<(RowDataPacket & Pick<StudentRow, 'name' | 'branch' | 'vehicleClasses'>)[]>(
+      `SELECT r.full_name AS name,b.name AS branch,r.vehicle_classes AS vehicleClasses
+       FROM student_accounts a JOIN learner_registrations r ON r.id=a.registration_id
+       JOIN branches b ON b.id=r.branch_id WHERE a.registration_id=?`, [id]);
+    if (!record) throw new NotFoundException('Student ID not found.');
     const qr = await accountDigitalId(this.connections.mysql, 'student', id);
-    if (!qr) throw new UnauthorizedException('Sign in with your student account');
-    const categories = [...new Set(vehicleClasses.split(/[+,;]/).map((category) => category.trim()).filter(Boolean))];
-    return { qr, name, branch, categories, portrait: await profilePortrait(this.connections.mysql, 'student', id), reference: `RS-${id.padStart(6, '0')}` };
+    if (!qr) throw new NotFoundException('Student ID not found.');
+    const categories = [...new Set(record.vehicleClasses.split(/[+,;]/).map((category) => category.trim()).filter(Boolean))];
+    return { qr, name: record.name, branch: record.branch, categories,
+      portrait: await profilePortrait(this.connections.mysql, 'student', id), reference: `RS-${id.padStart(6, '0')}` };
   }
 
   async photoStatus(token?: string) {
@@ -116,6 +132,7 @@ class StudentController {
     @Inject(StudentAuth) private readonly auth: StudentAuth,
     @Inject(LearningService) private readonly learning: LearningService,
     @Inject(TrainingService) private readonly training: TrainingService,
+    @Inject(FleetGps) private readonly gps: FleetGps,
   ) {}
 
   @Post('login')
@@ -124,7 +141,7 @@ class StudentController {
   async login(@Req() request: IncomingMessage, @Res({ passthrough: true }) response: ServerResponse, @Body() body: unknown) {
     verifyOrigin(request);
     const { mobile, password } = parse(credentials, body);
-    const token = await this.auth.signIn(mobile, password, request.socket.remoteAddress ?? 'unknown');
+    const token = await this.auth.signIn(studentLoginIdentifier(mobile), password, request.socket.remoteAddress ?? 'unknown');
     response.setHeader('Set-Cookie', sessionCookie(token, duration, studentCookieName));
   }
 
@@ -218,6 +235,12 @@ class StudentController {
     return this.training.student(await this.registrationId(request));
   }
 
+  @Get('training/bookings/:id/gps')
+  @Header('Cache-Control', 'no-store')
+  async lessonGps(@Req() request: IncomingMessage, @Param('id') id: string) {
+    return this.gps.lessonReport(parse(z.uuid(),id), { student: await this.registrationId(request) });
+  }
+
   @Get('training/dashboard-guide')
   @Header('Cache-Control', 'no-store')
   async practicalDashboardGuide(@Req() request: IncomingMessage) {
@@ -230,6 +253,13 @@ class StudentController {
   async book(@Req() request: IncomingMessage, @Body() body: unknown) {
     verifyOrigin(request);
     return this.training.book(await this.registrationId(request), parse(bookingSchema, body));
+  }
+
+  @Post('training/bookings/:id/reschedule')
+  @HttpCode(204)
+  async reschedule(@Req() request: IncomingMessage, @Param('id') id: string, @Body() body: unknown) {
+    verifyOrigin(request);
+    await this.training.moveBooking(await this.registrationId(request), parse(z.uuid(), id), parse(moveBookingSchema, body).slot);
   }
 
   private async registrationId(request: IncomingMessage) {
@@ -246,5 +276,5 @@ class StudentController {
   }
 }
 
-@Module({ imports: [RegistrationModule, LearningModule, TrainingModule], controllers: [StudentController], providers: [StudentAuth] })
+@Module({ imports: [RegistrationModule, LearningModule, TrainingModule, GpsModule], controllers: [StudentController], providers: [StudentAuth], exports: [StudentAuth] })
 export class StudentModule {}

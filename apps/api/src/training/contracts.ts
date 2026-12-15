@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { topicSelection } from './curriculum';
 import { studentQr } from '../auth/digital-id';
 
 import { registrationIdSchema } from '../registration/contracts';
@@ -9,25 +10,17 @@ export const creditSchema = z.object({
   amount: z.number().positive().max(9999999).multipleOf(.01),
   receipt: z.string().trim().min(1).max(100),
 }).strict();
+const slotTime = { date: z.iso.date(), hour: z.number().int().min(0).max(23) };
 export const slotSchema = z.object({
-  branch: z.uuid(), date: z.iso.date(), hour: z.number().int().min(0).max(23), instructor: z.uuid().optional(),
+  branch: z.uuid(), ...slotTime, instructor: z.uuid().optional(), capacity: z.number().int().min(1).max(30).default(1),
 }).strict();
+export const moveSlotSchema = z.object(slotTime).strict();
+export const moveBookingSchema = z.object({ slot: z.uuid() }).strict();
 export const bookingSchema = z.object({ slot: z.uuid(), classCode }).strict();
-export const topics = [
-  'Dashboard',
-  'Gears, clutch, brake and accelerator',
-  'Start, drive and brake',
-  'Turns',
-  'Drive on the road',
-  'Reverse (straight and turn)',
-  'Road signals',
-] as const;
-
 export const scanSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('start'), qr: studentQr }).strict(),
   z.object({
-    action: z.literal('complete'), qr: studentQr, topics: z.array(z.enum(topics)).min(1).max(topics.length)
-      .refine((items) => new Set(items).size === items.length),
+    action: z.literal('complete'), qr: studentQr, topics: topicSelection,
     score: z.number().int().min(0).max(100), comments: z.string().trim().max(500),
   }).strict(),
 ]);

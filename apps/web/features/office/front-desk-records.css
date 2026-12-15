@@ -1,0 +1,18 @@
+.desk-panel, .desk-form, .desk-checklist { display: grid; gap: 12px; }
+.desk-panel :is(h2,h3,p) { margin: 0; }
+.desk-panel :is(summary,h3) { display: flex; align-items: center; gap: 8px; }
+.desk-panel summary { font-weight: 750; cursor: pointer; }
+.desk-panel[open] summary { margin-bottom: 12px; }
+.desk-form { grid-template-columns: repeat(auto-fit,minmax(min(175px,100%),1fr)); align-items: end; padding: 12px; border-radius: 14px; background: #f6f2fc; }
+.desk-form > button { justify-self: start; align-self: end; }
+.desk-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+.desk-row p { color: var(--muted); overflow-wrap: anywhere; }
+.desk-checklist { grid-template-columns: repeat(auto-fit,minmax(min(210px,100%),1fr)); }
+.desk-checklist label, .desk-file-control { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+.desk-checklist label:has(:checked) { background: #eaf5ee; color: #254f3e; }
+.desk-documents { padding-top: 12px; border-top: 1px solid var(--line); }
+.desk-file-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.desk-file-control { position: relative; cursor: pointer; }
+.desk-file-control:focus-within { outline: 2px solid var(--primary); }
+.desk-file-control input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.desk-page-preview { max-width: 100%; height: auto; }

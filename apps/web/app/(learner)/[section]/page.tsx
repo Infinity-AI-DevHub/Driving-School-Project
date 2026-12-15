@@ -1,3 +1,5 @@
+
+import { LocalText } from '../../../features/localization/locale';
 import { Suspense } from 'react';
 import { notFound } from 'next/navigation';
 import { Lessons } from '../../../features/learner/lessons';
@@ -5,7 +7,7 @@ import { Theory } from '../../../features/learner/theory';
 import { Profile, Progress } from '../../../features/learner/records';
 
 const sections = {
-  lessons: () => <Suspense fallback={<h1>My lessons</h1>}><Lessons /></Suspense>,
+  lessons: () => <Suspense fallback={<h1><LocalText text={"My lessons"} /></h1>}><Lessons /></Suspense>,
   theory: Theory,
   progress: Progress,
   profile: Profile,

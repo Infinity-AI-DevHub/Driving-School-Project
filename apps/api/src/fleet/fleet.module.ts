@@ -1,4 +1,5 @@
 import { Body, Controller, ForbiddenException, Get, Header, Module, Param, Post, Req } from '@nestjs/common';
+import { z } from 'zod';
 import type { IncomingMessage } from 'node:http';
 import { PricingModule } from '../pricing/pricing.module';
 import { PricingRepository } from '../pricing/repository';
@@ -16,6 +17,10 @@ class FleetController {
   @Get()
   @Header('Cache-Control', 'no-store')
   async list(@Req() request: IncomingMessage, @Param('branchId') branchId: string) {
+    if (branchId === 'unassigned') {
+      await this.owner(request);
+      return this.fleet.list(null);
+    }
     await this.access(request, branchId, false);
     return this.fleet.list(branchId);
   }
@@ -24,9 +29,26 @@ class FleetController {
   @Header('Cache-Control', 'no-store')
   async create(@Req() request: IncomingMessage, @Param('branchId') branchId: string, @Body() body: unknown) {
     const actor = await this.access(request, branchId, true);
+    if (actor.role !== 'owner') throw new ForbiddenException('Only the owner can register vehicles.');
     const input = parse(vehicleSchema, body);
     await this.pricing.assertActiveClass(input.vehicleClass);
     return this.fleet.create(branchId, actor.id, input);
+  }
+
+  @Post(':vehicleId/details')
+  async edit(@Req() request: IncomingMessage, @Param('branchId') branchId: string, @Param('vehicleId') vehicleId: string, @Body() body: unknown) {
+    verifyOrigin(request);
+    const actor = await this.owner(request);
+    const { branch, vehicle } = parse(z.object({ branch: fleetId, vehicle: vehicleSchema }).strict(), body);
+    if (vehicle.id !== parse(fleetId,vehicleId)) throw new ForbiddenException('Vehicle does not match the request.');
+    await this.pricing.assertActiveClass(vehicle.vehicleClass);
+    return this.fleet.edit(branchId === 'unassigned' ? null : parse(fleetId,branchId),branch,actor.id,vehicle);
+  }
+
+  private async owner(request: IncomingMessage) {
+    const actor = await this.auth.getIdentity(sessionToken(request));
+    if (actor.role !== 'owner') throw new ForbiddenException('Only the owner can edit vehicle details.');
+    return actor;
   }
 
   @Get(':vehicleId')
@@ -70,5 +92,5 @@ class FleetController {
   }
 }
 
-@Module({ imports: [StaffModule, PricingModule], controllers: [FleetController, VehicleHandoverController], providers: [FleetRepository, VehicleHandover] })
+@Module({ imports: [StaffModule, PricingModule], controllers: [FleetController, VehicleHandoverController], providers: [FleetRepository, VehicleHandover], exports: [FleetRepository] })
 export class FleetModule {}

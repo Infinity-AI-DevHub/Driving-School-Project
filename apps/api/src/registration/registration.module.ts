@@ -5,13 +5,15 @@ import { LearningModule } from '../learning/learning';
 import { PricingModule } from '../pricing/pricing.module';
 import { StaffModule } from '../staff/staff.module';
 import { RegistrationController } from './controller';
+import { FrontDeskController, FrontDeskRecords } from './front-desk';
+import { DmtCases } from './dmt-case';
 import { DmtRepository } from './dmt-repository';
 import { RegistrationRepository } from './repository';
 
 @Module({
   imports: [StaffModule, MessagingModule, PricingModule, LearningModule],
-  controllers: [RegistrationController],
+  controllers: [RegistrationController, FrontDeskController],
   exports: [RegistrationRepository, DmtRepository],
-  providers: [RegistrationRepository, DmtRepository, ExamSms],
+  providers: [RegistrationRepository, DmtRepository, ExamSms, FrontDeskRecords, DmtCases],
 })
 export class RegistrationModule {}

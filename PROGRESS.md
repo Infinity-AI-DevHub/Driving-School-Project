@@ -382,3 +382,413 @@ Append a dated entry for every project prompt, including investigations. Summari
 - Follow-up prompt: Keep administrative operations available to the owner and make them secondary to oversight.
 - Kept the owner’s operational permissions and existing workspace links. Placed those links below the reports and kept branch and staff administration in an expandable section. Verified in Chrome that it starts collapsed and opens to the existing forms.
 - The desktop owner check also passed at 1440 pixels, including the 90-day chart, branch filtering and opening the administration section.
+
+## 2026-12-05 — Remaining portal work review
+
+- Prompt: List what remains in each portal.
+- Compared the current routes and feature code against the project scope and implementation history. Identified outstanding student account lifecycle, document handling, booking exceptions, DMT follow-up, finance, instructor payroll, reporting, notifications and WegaGPS work. Distinguished existing receipt capture and provider placeholders from full integration.
+- Corrected stale README and scope wording about confirmed practical booking and the superseded vehicle-label scan flow. Whitespace check passed. This was a code and documentation review. Live integrations and workflow tests were outside this review.
+
+## 2026-12-05 — Group lesson slots and rescheduling
+
+- Prompt: Allow several students in the same instructor slot, let the instructor choose its booking capacity, let students reschedule their own bookings, and let instructors reschedule or cancel an entire slot.
+- Added migration 015 for slot capacity, soft cancellation and recorded schedule changes. Existing slots remain one-place slots. Instructors and authorized office staff can publish up to 30 places, move an upcoming slot with all its bookings or cancel it and release every reserved lesson credit. Students can move an upcoming unstarted booking to another eligible slot without using a separate credit. Shared vehicles are permitted inside the same group slot. Conflicts across different slots, started bookings and outstanding vehicle handovers are checked.
+- Updated student lesson cards, the availability picker and staff Training. Students see places available and cancelled or rescheduled bookings. Staff see occupancy and controls for each future slot. Updated fleet eligibility, owner metrics and staff access changes to disregard cancelled slots. Updated README, architecture and scope.
+- Applied migration locally. Workspace and whitespace checks passed. Disposable MySQL verified concurrent capacity claims, student ownership, lesson credit preservation, whole-slot move/cancellation, cross-instructor denial and reopening a cancelled time. Signed-in mobile Chrome verified publishing, student rescheduling, instructor move and cancellation and visible returned credit. Corrected browser selectors during testing and cancelled the temporary test slots after validation. No automatic notifications were added.
+
+## 2026-12-05 — Front-desk workflow
+
+- Prompt: Track enquiries through registration, file signed applications and track documents, collect deposits and instalments with receipts and balances, and link eligible handover expenses to fleet or finance.
+- Added migration 016, branch-scoped front-desk endpoints and registration workspace panels. An enquiry prefills a registration and is linked atomically when the registration is saved. Signed applications accept photographed or uploaded page images and are re-encoded into private storage. The payment ledger records collected cash, card and transfer payments against the saved package total, produces stable printable receipts, and prevents overpayment and duplicate submissions.
+- Front desk and owners can link an eligible handover expense to an existing same-vehicle, same-amount fuel or completed maintenance or repair entry. Linking avoids duplicate expense posting. Finance journal posting and online checkout remain pending. Main office has read access to the branch learner records. Updated README, architecture, scope and security.
+- Applied migration 016 locally. The mobile browser test verified the enquiry conversion entry point, conditional checklist, attachment viewing, deposit and instalment recording, receipt issue and balance. The API portion verified registration and payment retries, balance limits, and branch and role isolation. Corrected test navigation and checkbox timing before rerunning successfully. Used fictional local records and retained them for inspection.
+
+## 2026-12-05 — Required registration documents
+
+- Follow-up prompt: Require five black-and-white passport-size photos, the original birth certificate, NIC copy, driving licence copy only if the learner holds a licence, and the medical certificate.
+- Added the exact receipt checklist under Documents & payments, based on the recorded existing-licence field. Signed application images are filed separately. Verified a five-item checklist for an existing licence holder and server rejection of a licence copy check when it does not apply.
+
+## 2026-12-05 — Local demo usernames and passwords
+
+- Follow-up prompt: Make the local demo sign-ins use short role usernames and the same supplied demo password.
+- Added opt-in loopback-only aliases for the six known fictional accounts and configured them in the private local environments. Updated their hashes and private fixture notes and revoked old demo sessions. The feature defaults to disabled and rejects production or non-loopback configuration. Verified sign-in for all six aliases, including the front-desk username from the shared login page. Credentials are omitted from repository history.
+- Final workspace lint, builds, type and whitespace checks passed. Disposable MySQL confirmed that parallel payments cannot overpay, receipt retries preserve the receipt number, an inapplicable licence item is rejected, and matching fleet links are authorized and idempotent.
+
+## 2026-12-05 | Main office DMT paperwork, licence tracking and reminders
+
+- Prompt: let main office users manage DMT paperwork and document follow-up, track learners through licence issuance, and automate exam and retest reminders. Reuse exam dates and results already recorded in the app.
+- Added migration 017 and a branch-authorised DMT case service and controller actions. Main office staff and owners can see missing registration documents and signed-application status, record paperwork status and follow-up dates and notes, and record a confirmed licence number and issue date. A licence save requires accepted paperwork and a recorded practical pass. Changes share the exam record’s registration lock, reject stale case revisions and record the staff actor in the audit log.
+- Added branch queue filters and case summaries to the registration workspace, plus the paperwork, document and reminder panels. Reused the existing official exam editor and front-desk document detail. Updated the migration instructions, scope, architecture, security and example API environment.
+- Added an opt-in reminder worker to the existing Text.lk integration. The chosen window begins at 09:00 Sri Lanka time on the calendar day before the saved exam or retest. The worker reads current official revisions, groups an overlapping exam and retest under the retest notice, and shares the existing unique dispatch record with manual sends. No real SMS was sent. Provider acceptance and uncertain outcomes remain visible in the case. An uncertain send is held for provider review and blocks automatic retries.
+- Verified migration 017 against local MySQL 8.0, lint/build/type checks, and the SMS adapter tests. Local API checks with fictional data covered role and branch isolation, queue filters, stale edits, rejected premature issuance and saved licence issuance. Verified the case and document views in Chrome at 390 px. Exercised the reminder worker on local MySQL with a mocked gateway, including superseded/cancelled dates, same-day exam/retest overlap and concurrent workers. Replaced a query that failed against local MySQL with JSON object matching and reran the worker check successfully.
+- Remaining dependency: enable the automatic reminder setting with approved Text.lk credentials and verify live delivery when authorised. Staff continue to submit paperwork and correspond with DMT directly.
+
+## 2026-12-05 | Registration package picker and fixed front-desk branch
+
+- Prompt: replace the oversized training-package dropdown in the registration screenshot with a more polished, approachable experience. Front-desk officers should open their assigned branch automatically and see only its data.
+- Replaced the dropdown in the trainee application with a responsive, searchable card picker. Cards show vehicle classes, lessons per class and the standard total. Staff can browse single-vehicle packages and bundles, then review the selected package and existing charge and discount breakdown. The form still sends the selected package ID and revision and an explicit discount request for server-side validation. The picker supports keyboard selection, Escape and focus restoration.
+- Replaced branch selectors with a read-only branch label on the front-desk overview, registrations, training, vehicle handover and fleet pages. The overview uses branch-scoped API data and presents its activity chart at full width. The training workspace ignores branch URL overrides for front desk. Owner and other staff branch selection continues through the shared workspace controls.
+- Updated staff-account create and edit forms to present a single branch choice for front desk. The API now requires exactly one branch when creating or editing a front-desk account and blocks staff access if a legacy front-desk account has zero or multiple branches. An owner can correct the assignment. A local read-only check found no such accounts. Updated README, architecture, scope and security documentation.
+- Verified with `npm run check` and `git diff --check`. Chrome at 1440, 390 and 320 px covered package search, no results, bundle selection by keyboard, focus return, discount totals and branch display. Verified that an owner still sees a branch selector, an intercepted registration submission includes the package ID, revision and discount flag, unassigned branch reads return 403, and invalid front-desk branch assignments return 400. No migration or deployment was needed.
+
+## 2026-12-05 | Owner-only vehicle registration
+
+- Prompt: only admin or owner can register new vehicles. Front-desk officers must be unable to register them.
+- Added an owner role check to the fleet registration endpoint and restricted the Register vehicle action to owners in the fleet workspace. Admin sign-in uses the existing owner role. Front-desk maintenance and fuel access stays branch-scoped.
+- Updated the fleet integration suite to check front-desk and main-office denial, owner registration and duplicate plate handling, and front-desk maintenance and fuel operations. Updated README, scope and security documentation.
+- Verified lint, build, type checks, the local fleet integration suite with fictional data, and the visibility of the registration action in Chrome using owner, front-desk and main-office accounts. No migration or deployment was needed.
+
+## 2026-12-05 | Front-desk payment desk
+
+- Prompt: give front-desk officers a polished POS-style workflow to charge students, backed by real operations.
+- Added the Payments workspace and staff navigation and overview links. Front desk automatically opens its assigned branch and owners can choose a branch. Cashiers can search all branch registrations by name or registration number, see package and outstanding amounts, and open a student for checkout.
+- Replaced the payment form with a shared checkout in the desk and learner record. It supports deposits and instalments, quick amounts and full balance, cash tender and change, card-terminal and bank-transfer references, and printable receipt history. An uncertain response retains the same payment details and request ID while checkout stays open. Receipt history is available if an operator leaves the checkout.
+- Added a branch-authorised cashier search and nullable cash tender in migration 018. Reused the existing transactional ledger, balance check, unique receipt and request keys, and cashier audit. Cash change is computed from tender and payment in minor units. Existing receipts retain compatibility. Updated the README and owning scope, security and architecture docs.
+- Applied migration 018 locally. Lint, build, type checks and whitespace checks passed. Chrome at 390 px verified navigation, lookup, checkout, change, print visibility and reopening receipts. Local API/MySQL checks verified cash, card and transfer recording, under-tender and missing-reference rejection, branch and role permissions, one receipt after a committed response was deliberately dropped and retried, and concurrent attempts to settle a balance. Removed fictional QA registrations and payments after verification.
+- Card and bank transfers are confirmed through the terminal or bank before recording them. Gateway settlement remains pending provider configuration.
+
+## 2026-12-05 | Professional payment receipt
+
+- Prompt: redesign the payment receipt so it looks more polished and professional.
+- Replaced the inline receipt with a shared branded document for new and reopened receipts in both the payment desk and learner record. The preview gives the amount and receipt number priority, groups the learner and transaction details, and includes cash tender and change when recorded. Reused payment and receipt formatting across the preview and history.
+- Added a dedicated print surface that uses the same receipt details and excludes payment controls, history, and workspace navigation. It uses outlined sections for readability without background printing. The redesign uses the existing receipt records and requires no migration.
+- Verified lint, build, type checks, and the local MySQL checkout workflow. Checked previews at 390 px and 1440 px. Generated A4 and 80 mm browser print PDFs, confirmed each contained a single receipt on one page, and inspected the narrow print rendering. Removed the fictional QA payments and learner after verification. Physical printer output was not tested.
+
+## 2026-12-05 | Custom instalments and split checkout
+
+- Prompt: improve the POS with custom instalments, split payments and related cashier features.
+- Added an instalment schedule editor for up to twelve dated amounts against the remaining package balance. The POS shows paid, upcoming, due-today and overdue instalments and can prefill the next unpaid amount. Revised plans preserve prior versions. Payments are allocated to the earliest unpaid due amount.
+- Added mixed cash, card and transfer checkout with a live allocated total and cash change. Migration 019 adds the tender breakdown to the existing ledger and stores revisioned instalment plans. A split checkout commits as one ledger entry with one numbered receipt and audit event. The receipt shows the tender breakdown. Existing single-tender receipts remain readable.
+- Verified migration 019, lint, build and type checks. Exercised plan totals, stale revisions, role permissions, retries, duplicate tender rejection and concurrent overpayment protection against local MySQL. Verified a cashier can create a schedule at 320 px and collect mixed cash and card against the next instalment. Cleaned up fictional fixtures. Card and transfer authorisation remains with the external terminal or bank.
+
+## 2026-12-05 | Four-button mobile navigation
+
+- Prompt: keep three important destinations and a More button on the mobile bottom bar. Put other pages in More and keep the selected page visible in the bottom bar.
+- Added a shared mobile bar and More dialog with role-specific pinned pages. Selecting an overflow page promotes it to the third primary slot and moves the displaced destination into More. The sheet closes on selection, Escape, backdrop click or the close button. Desktop sidebars retain their normal destinations.
+- Verified the active page and displaced page behaviour on 320 px and confirmed that the desktop sidebar returns at desktop widths.
+
+## 2026-12-05 | Apply mobile navigation to all roles
+
+- Follow-up prompt: use the same mobile menu pattern for every role.
+- Applied the shared bar to owner, front desk, main office, instructor, and the student portal. Student destinations still follow the current theory or practical access stage. The instructor has three workspace destinations, so More contains digital ID and sign-out actions.
+- Browser checks covered all staff roles and student theory and practical accounts. Confirmed four bottom buttons, active-page promotion where overflow pages exist, and no horizontal page overflow at 320 px. Did not deploy.
+
+## 2026-12-05 | Account settings, mobile text and contact approvals
+
+- Prompt: make mobile text smaller by default and let all users adjust it in a separate settings page. Support display name, password changes and other preferences. Require verification and admin approval for replacement email or phone, preserve prior values privately for admins, and ask for confirmation when reusing a previous contact.
+- Added Settings to staff and student navigation. Device default uses a 15 px root at the standard browser font size on mobile. Added persisted compact, standard and large text presets and reduced motion. Student display name is separate from the registered name on official student IDs. A signed-in password change requires the current password, follows the existing minimum length, stores only an Argon2id hash and revokes sessions.
+- Added migration 020 for preferences, staff mobile and a private contact history/review queue. Owners verify control of the proposed email or number outside the app and attest to that verification before approving. Pending or rejected requests leave the current contact active. Approval updates the contact and linked identifier in one transaction and revokes sessions for changes to sign-in contacts. Direct owner contact edits also preserve prior values. Self-service responses include only current contacts and request status, with a confirmation prompt when the submitted value was previously used.
+- Verified against local MySQL and Chrome at 320 px. Covered owner-only history, pending and rejected requests, approval, confirmation of a prior email, password validation and session revocation, student mobile synchronization, digital ID registered-name preservation, and text-size persistence after reload. Fixed the MySQL review join and added an explicit student Settings route after local testing. Removed fictional QA accounts. Updated README, architecture, scope and security docs. No automated OTP provider or deployment was added.
+
+## 2026-12-05 | Fixed-size printable identity cards
+
+- Prompt: keep employee and student IDs the same width and height across screen sizes, use standard identity card dimensions, follow the supplied landscape design and let users print their own cards.
+- Consolidated the student and employee renderers into one fixed ID-1 card at 85.60 × 53.98 mm. Kept the branded header, portrait, student or employee details, vehicle categories where applicable, stable QR and instructor rank badges. The preview scrolls on narrow screens. The print surface isolates the card and uses the same dimensions. Updated README, architecture and print usage notes.
+- Verified employee and student card sizing in Chromium at 1100, 390 and 320 px, PDF isolation and nominal print dimensions. Decoded QR symbols from 300 DPI PDF renders. Physical printer output remains untested. No migration or deployment was required.
+
+## 2026-12-05 | Owner printing for staff and student IDs
+
+- Follow-up prompt: let the admin print anyone’s ID.
+- Added Print ID actions to both User Management lists and an owner-only, no-store API. Owner requests reuse the personal credential builders and write an access audit event without storing QR values or portraits in the event. Updated security documentation.
+- Verified the admin directory can open staff and student cards, both owner responses match the respective personal credentials, non-owner requests are rejected, unknown accounts return 404, and the owner’s student PDF contains a scannable QR. Lint, build, type checks and whitespace checks passed.
+
+## 2026-12-06 | Admin bulk identity printing
+
+- Prompt: let admins print student and employee IDs in batches, choose how many fit on each sheet and resize the cards while preserving their proportions.
+- Added persistent selection across the staff and student directory tabs, a loaded-results shortcut and an A4 sheet setup with portrait or landscape, width, proportional height, cards per sheet, copies per person and a first-sheet preview. The default is ID-1 size and automatic capacity. The browser splits the selected copies into separate sheets and prints only those cards.
+- Added one owner-only batch credential lookup with origin validation, duplicate checks, no-store responses and an access audit entry per selected account. Reused the existing QR and card renderer. The chosen limits are 50 people and 100 printed cards per job.
+- Verified the mixed staff/student workflow at 390 px, denied non-owner and duplicate requests, and checked individual QR parity. Generated a two-page landscape PDF with three custom-width cards per sheet and a two-page portrait PDF at standard size with one per sheet. Measured both rendered sizes and decoded all six QR codes from the custom batch. Physical printer output was not tested. Updated README, architecture and security docs. No migration or deployment was needed.
+
+## 2026-12-07 | Text.lk Sender ID authorization letter
+
+- Prompt: create a Text.lk request letter in the voice of Ruwansiri Driving School, using the supplied WhatsApp image as a reference for a separate letter.
+- Created an editable Word letter outside the repository. Proposed Ruwansiri as the Sender ID and explained its relationship to the school name. Used transactional exam and retest reminders as the purpose and included an illustrative SMS. Left the school contact details, BR/NIC, date and authorized signatory fields editable.
+- Checked the Text.lk Sender ID guide and rendered and visually reviewed the one-page Word letter. Application checks were unnecessary for this document-only change. The school needs to confirm the proposed Sender ID, complete the letterhead and registration details, sign the letter and submit it to Text.lk for approval.
+
+## 2026-12-07 | Text.lk Sender ID options
+
+- Prompt: suggest suitable Text.lk Sender IDs for Ruwansiri Driving School after drafting the authorization letter.
+- Recommended Ruwansiri and suggested RuwansiriDS, RuwansiriLK and RuwanDrive as alternatives. Checked all four lengths against Text.lk's 11-character limit. No application or letter edits were requested. Final selection and provider approval remain pending.
+
+## 2026-12-07 | Additional Text.lk Sender ID ideas
+
+- Prompt: suggest more SMS Sender IDs for Ruwansiri Driving School beyond the first shortlist.
+- Checked the lengths of additional candidates. Recommended RSDriving as a short alternative that signals driving. The letter and application required no changes. Final choice and Text.lk approval remain pending.
+
+## 2026-12-07 | Formal Text.lk request letter revision
+
+- Prompt: make the existing Text.lk request letter more formal and appropriate.
+- Saved a separate editable Word revision outside the repository. Retained Ruwansiri as the proposed Sender ID and clarified registration authorization, the relationship to the school name, transactional exam and retest use, and the school's responsibility for messages.
+- Rendered and visually reviewed the revised one-page letter. Application checks were unnecessary. The school must complete the letterhead, date, BR/NIC and signatory fields, then sign and submit for provider approval.
+
+## 2026-12-07 | RDS Alerts Sender ID assessment
+
+- Prompt: assess RDS Alerts as a possible Text.lk Sender ID. Verified that it is 10 characters including the space. The initials can be explained in the authorization letter, while the word Alerts is generic and provider acceptance of the full name is unverified. No letter or application changes requested. Final selection and Text.lk approval remain pending.
+
+## 2026-12-07 | RuwansiriDS selected for Text.lk
+
+- Prompt: use RuwansiriDS as the Sender ID. Saved an editable Word revision outside the repository with the ID in the request and table, and explained that DS stands for Driving School.
+- Confirmed the ID is 11 characters and visually reviewed the one-page render. Application checks were unnecessary. Letterhead details, date, BR/NIC and signature remain for the school to complete before submitting for Text.lk approval.
+
+## 2026-12-09 | Practical curriculum by vehicle class
+
+- Prompt: replace the practical-training checklist with the supplied 14 topics, from exterior and interior vehicle inspection through the trial test route. Allow admins to configure which topics apply to each vehicle class.
+- Added migration 021 and an owner-only curriculum editor under Training. It supports adding, renaming, removing and reordering topics per Pricing vehicle class. Normalised the supplied labels for spelling and readability. Chose the full list for CE as the initial default. Other classes start with ten general topics and can add gas filling, trailer attachment and detachment, leveling, and loading and unloading from the supplied list.
+- Instructor completion uses the booked class’s curriculum and keeps its illustrated multi-select. The API checks the submitted topics for that class under a shared catalogue lock. Owner edits create audited revisions and reject stale saves. Students see a checklist for each class in their purchased package. Completed sessions keep their recorded topic labels.
+- Applied migration 021 locally and verified the practical training suite against disposable MySQL, including persistence, stale edits, class-specific validation, and the preservation of completed booking labels after edits. Updated the suite’s fixture setup to apply the existing cashier migrations it depends on. Chrome at 390 px verified the owner editor and student view, and direct API checks confirmed instructors cannot access or update the editor. Updated README, architecture, scope and security docs. No deployment was performed.
+
+## 2026-12-09 | WegaGPS fleet and lesson tracking with placeholders
+
+- Prompt: prepare WegaGPS before the key arrives, use MapLibre with OpenFreeMap, provide owner and branch-scoped live vehicle maps with ignition styling and headings, expose vehicle routes and summaries with tracked odometer, and show lesson routes and speed/distance summaries to authorised owners, instructors and students. Add useful related features after the requested five.
+- Read the supplied WegaGPS API through its published HTML and checked the cookie-based WebSocket approach against Traccar's API documentation. Added the disabled-by-default API token placeholder, bounded server-only provider adapter, reconnecting live feed, and migration 022 for historical vehicle-tracker mappings, latest valid positions and cumulative distance. Mapping changes are owner-only and audited. The fleet registry uses GPS mileage once a counter is available, with the original odometer as the initial baseline.
+- Added the live GPS workspace with MapLibre and OpenFreeMap Liberty tiles, owner branch filtering, branch staff scope, direction markers, engine-on/engine-off/unknown states, stale and moving filters, tracker directory and link editor, vehicle history with date range and provider summary, trips, stops, event and available sensor panels. The lesson archive and session links use recorded attendance timestamps, expose speed and distance and enforce ownership/assignment before any provider lookup. Group lessons can share a vehicle trace. Added stale/offline and no-fix indicators plus trip and stop duration summaries.
+- Applied migration 022 locally. Lint, build, type checks and whitespace checks passed. Four GPS tests covered position normalization, documented report filters and partial failures, mocked cookie-authenticated WebSocket ingestion, role boundaries, odometer progression/relinking and lesson calculations against disposable MySQL. Chromium at 390 px verified local API access, the disabled state, ignition pins and a rendered route over the actual OpenFreeMap basemap using fictional telemetry. No live WegaGPS credentials, installed tracker data, provider permissions or production deployment were verified. Provider-specific sensors and report coverage will be confirmed at activation.
+- Updated README, architecture, scope and security documentation. Added MapLibre GL and direct WebSocket dependencies for their respective workspaces.
+
+## 2026-12-09 | My location on tracking maps
+
+- Prompt: show the signed-in user's current location on the map.
+- Added the MapLibre **My location** control to the shared fleet and route maps. On activation and browser permission, the map shows a blue position marker and accuracy circle. Users can toggle it off. Automatic fleet framing defers to active location tracking. Location is processed in the browser, without app uploads or persistence, and works independently of WegaGPS. Updated the security notes.
+- Verified lint, build and type checks. Chromium at 390 px with a simulated GPS position confirmed that the marker appears only after activation, accuracy is displayed, toggling off clears the marker, and no app API request contains the location. Physical device GPS and production were not tested.
+
+## 2026-12-09 | Suggested GPS enhancements
+
+- Prompt: suggest more features for the current GPS tracking workspace.
+- Reviewed the current tracking implementation and project scope. Suggested a handover exception queue, mileage-based maintenance reminders, lesson-window pickup tracking, branch geofences, route playback and branch utilisation reporting. These are proposals only. Live GPS-dependent features still require provider verification.
+
+## 2026-12-09 | Text.lk SMS centre and operational notices
+
+- Prompt: implement the Text.lk integration with credential placeholders, automated registration, reminders, notifications and alerts, and an admin action for messages to registered students or arbitrary selected phone numbers.
+- Reused the Text.lk Bearer API adapter and DMT reminder workflow. Added migration 023 for audited, idempotent custom sends and a durable operational outbox. Implemented notification hooks for registration, payment receipt, practical booking changes, exam record updates and licence issuance, plus workers for upcoming lessons and due instalments. The opt-in GPS movement alert checks for a recent moving fix without an approved handover or active lesson and targets owners with approved mobiles no more than once per vehicle and day.
+- Added the owner-only SMS centre with student search, other Sri Lankan mobile numbers, templates, deduplicated review, a separate send confirmation and a masked outcome history. Chose a 50-recipient batch cap and explicit automation toggles. Pending notifications expire, changed contacts or schedules can be skipped, and uncertain provider outcomes are held without retry. Kept Text.lk placeholders and disabled live sending in the local environment. Updated README, architecture, security and scope.
+- Applied migration 023 locally. Passed lint, build, type checks and Text.lk adapter tests. Disposable MySQL with a simulated gateway covered recipient confirmation, concurrent retry deduplication, durable notification writes and rollback, provider outcomes and registration, instalment, practical and fleet messages. Chrome at 390 px and the local API verified the owner-only preview/history, rejection of sends while disabled, and manual/registered recipient deduplication. No real SMS was sent. Activation requires a real token, approved sender ID and verification of the enabled notice categories.
+
+## 2026-12-09 | English, Sinhala and Tamil interface preferences
+
+- Prompt: make the whole system available in Sinhala, English and Tamil and let every user change language at any time from Settings.
+- Added migration 024 for both account tables and a validated, session-bound language update in the account settings API. Existing accounts default to English. Appearance responses carry the saved preference so it carries across devices.
+- Added the shared web translation catalogue, document language handling, Sinhala and Tamil font fallbacks, a language switcher in both Settings paths, and a browser-local selector on shared sign-in. Applied translations to shared desktop and mobile navigation, settings, sign-in, and selected headings, labels and actions across learner, staff, registration, fleet, training, pricing, POS, GPS and messaging screens. Kept theory content and mock exams tied to the registered medium. Updated README, architecture, scope and security.
+- Applied migration 024 to local MySQL. Lint, production build, TypeScript checks and whitespace checks passed. Chrome on a 390 px viewport verified Tamil and Sinhala on sign-in and retention on reload. Local browser and API checks verified authenticated Settings switching and reload for owner, front desk, instructor, main office and student accounts, rejected an unsupported locale, and restored each account's original preference. The API returned 401 without a session.
+- English fallback remains in detailed workflows, backend validation, print layouts and outbound delivery templates. Full localization requires a screen-by-screen catalogue and translation pass for these surfaces. No production deployment was performed.
+
+## 2026-12-10 | Local application run
+
+- Prompt: run the application locally.
+- Confirmed the existing local web and API processes on ports 3000 and 3001. Reused the running services. The login, staff and student pages returned HTTP 200, and the protected staff settings endpoint returned HTTP 401 without a session. No application code or environment settings changed.
+- The API readiness check also confirmed MySQL and Redis connectivity. The active web URL is http://localhost:3000/login.
+
+## 2026-12-10 | Expanded Sinhala and Tamil translation coverage
+
+- Prompt: the language selector leaves some text in English. Translate every text surface.
+- Audited UI source and visible local screens. Expanded the shared Sinhala and Tamil catalogue for registration, document checklists, POS, receipts, ID and print screens, fleet and handover, GPS, pricing, DMT, SMS centre, dashboards, settings, and practical training. Connected translated text to form labels, placeholders, accessibility labels, selected status and error messages, role workspaces, and practical lesson topics. Localized practical calendar labels in Sri Lanka time.
+- Kept machine values, original operator-entered data, and the assigned theory medium independent from the displayed language. In particular, translated registration options submit the original API values.
+- Remaining work includes dynamic messages that fall back to English, authored dashboard-light explanations, some seeded data labels and automated outbound templates. No migration, production deployment, or SMS send was part of this change.
+- Lint, production build, TypeScript and diff whitespace checks passed. Local Chromium at 390 px verified English, Sinhala and Tamil labels in the registration form and confirmed that translated sex options retained their original values and custom-field behavior. Opened the payment workspace in all three languages. Also inspected rendered Tamil text across 11 owner and practical student routes and restored the demo account preferences after testing. The browser checks did not exhaust modal, error, print or provider states.
+
+## 2026-12-10 | Complete translation requirement restated
+
+- Prompt: translate every text surface, with nothing left untranslated. Inspected the remaining dashboard guide and registration, booking, exam, instalment and fleet notification paths. The guide still returns English descriptions, and outbound messages still render English templates. No translation code changed in this investigation.
+
+## 2026-12-10 | Free translation options for future entries
+
+- Prompt: identify free translation plugins or services that can translate new entries without requiring an administrator to write every translation.
+- Verified from provider documentation that Azure Translator supports English, Sinhala and Tamil and offers up to 2 million characters per month on F0. Google Cloud Translation offers a monthly credit equivalent to the first 500,000 characters under standard NMT pricing. A free-tier service still requires credentials.
+- Proposed generating and storing translations when an administrator publishes eligible content, retaining the original and allowing corrections. Suggested keeping private student and staff records out of the translation service and using reviewed catalogues for interface and safety-critical material. Provider selection and credentials are pending. No provider was activated, and no app data was sent.
+
+## 2026-12-10 | Open-source translation options
+
+- Prompt: identify open-source translators suitable for generating future English, Sinhala and Tamil content.
+- Verified MADLAD-400 3B MT lists all three languages and uses Apache 2.0. Found Helsinki-NLP OPUS-MT English-to-Sinhala and English-to-Tamil multilingual checkpoints as a two-model alternative. Meta NLLB-200 uses a noncommercial license. The standard LibreTranslate model list did not establish coverage for this language combination.
+- Recommended evaluating a self-hosted MADLAD worker on school terminology and saving its translations once per content revision. Self-hosting has hardware and operating costs even without an API subscription. No model was installed or benchmarked. Selection and representative quality checks remain pending.
+
+## 2026-12-10 | CPU VPS sizing for translation
+
+- Prompt: determine whether the open-source translation options need a GPU VPS or can run on a small CPU VPS.
+- Verified CPU INT8 guidance in CTranslate2, original OPUS-MT weights of about 305 to 308 MB per English-source checkpoint, and a published MADLAD-400 3B INT8 weights file of about 3 GB. Estimated 2 vCPU and 4 GB RAM for a dedicated OPUS-MT trial and 4 vCPU and 8 GB RAM for a dedicated MADLAD trial at low concurrency. These are starting configurations rather than measured requirements. Keep translation outside the admin request and save the outputs to MySQL.
+- No infrastructure purchased or changed. Actual translation quality, latency, and peak memory on the chosen host remain to be measured.
+
+## 2026-12-10 | SMS centre redesign
+
+- Prompt: improve the owner SMS centre shown in the screenshot, including its browser-default inputs and buttons.
+- Reworked the SMS workspace with styled full-width inputs, template buttons, highlighted recipient rows, clearer review and delivery status, and a compact history switcher. The composer uses two columns on desktop and stacks on mobile. It retains the current draft and recipients while viewing history. Added Sinhala and Tamil strings for the delivery flags and unavailable mobile state.
+- Passed lint, production build, TypeScript and whitespace checks. Local Chrome at 390 px and 1440 px verified responsive layout, recipient selection, template use, history switching, draft retention, gateway preview, and disabled confirmation. No live SMS was sent.
+
+## 2026-12-10 | Generate a WegaGPS API token
+
+- Prompt: explain how to obtain the API key from the WegaGPS username and password using the provider documentation.
+- Retrieved the current documentation and checked its authentication table and Session routes. The API key is the plain-text token returned by authenticated POST /session/token. The form accepts an optional expiration. Confirmed the integration uses WEGAGPS_API_KEY as the bearer token and enables the provider through WEGAGPS_ENABLED.
+- Provided a local Terminal command that prompts for the password, plus a read-only device-list verification. No credentials were collected, no authenticated provider request was made, and no environment settings were changed.
+
+## 2026-12-10 | WegaGPS token generation and local activation
+
+- Prompt: generate a WegaGPS API key using the supplied login. Used the documented authenticated token endpoint through macOS curl with certificate verification. Saved the resulting token in a private local file. Verified that it can read seven trackers. No login details or token are recorded here.
+- Follow-up prompt: install the token in the application, activate WegaGPS and test the integration. Enabled the provider in the ignored local API environment file, checked migrations and restarted the local API.
+- Live testing found that the provider sends a null geofence list on otherwise valid fixes. Updated the provider parser to accept null and added a regression check. API build, all four GPS tests and whitespace checks passed. Live calls verified seven trackers, two latest fixes, one reported ignition state, a successful authenticated WebSocket upgrade and a 24-hour report with 734 route points and available summaries, trips, stops and events. Local browser verified owner tracker discovery and the API enforced front desk branch scope and rejected tracker discovery for front desk.
+- The local fleet has two records and no assigned trackers. Neither record matched a provider tracker name by normalized plate. No assignment was guessed. Actual map markers, odometer accumulation and real lesson routes remain dependent on confirmed tracker-to-vehicle assignments and a completed lesson after linking. No production deployment was performed.
+
+## 2026-12-10 | Show unregistered WegaGPS trackers on the live map
+
+- Prompt: diagnose the empty live map, register WegaGPS vehicles where possible and fix any other issue.
+- Confirmed the map previously required a registered vehicle and tracker assignment. The local fleet contained two test records without links. The live provider had seven trackers, two with position fixes, and no exact plate match to the local fleet. The provider lists the same plate label twice and does not provide confirmed branches, vehicle makes, models, licence classes, fuel types or opening odometer readings.
+- Added an owner-only unlinked tracker layer to All branches with selectable markers, tracker IDs, last fix times and a Fleet registration link. The WebSocket stream stores a bounded in-memory snapshot. Branch views exclude unlinked trackers. Kept fleet registrations and tracker assignments untouched pending verified details. Updated architecture and security notes and added Sinhala and Tamil UI copy.
+- Restarted the local API. Verified two actual markers in Chrome and all seven tracker entries in the owner API, with unlinked data excluded for branch staff and branch-filtered owner views. All four GPS tests, lint, build, type checks and whitespace verification passed. Fleet registration and tracker assignment await verified vehicle details and confirmation for the duplicate plate label.
+
+## 2026-12-10 | Link directly from unlinked WegaGPS tracker cards
+
+- Prompt: add a linking action to the unlinked tracker list shown in the screenshot.
+- Added an owner-side **Link tracker** button on each card. The pairing panel identifies the selected tracker by name and provider ID and lets the owner choose a registered vehicle. Successful pairing refreshes the list and selects the resulting vehicle.
+
+## 2026-12-10 | Register-and-link and replace existing tracker
+
+- Follow-up prompt: register a tracker as a new vehicle or use it to replace the tracker on an existing vehicle.
+- Reused the fleet registration form, with a suggested plate from the provider label and an explicit branch selection. The owner enters verified fleet fields. NestJS validates the class and provider tracker and writes the vehicle and first assignment together in a transaction. An existing tracker requires explicit confirmation tied to its ID. The server checks the expected active ID under lock, preserving assignment history and the odometer baseline. Added translations for the new actions and documented the workflow.
+- Local MySQL fixture tests verified owner-only registration, successful combined registration and linking, rollback on duplicate assignment, and rejection of a stale replacement. Real vehicle registrations and pairings await the owner’s selection of the correct vehicle details.
+- Lint, production build, TypeScript checks and diff whitespace checks passed. Chromium at 390 px used live tracker cards with intercepted write requests to verify replacement confirmation, prior tracker ID submission, suggested plate, branch selection and registration form payload. Restarted the local API and confirmed startup. No real pairings were changed by the tests.
+
+## 2026-12-10 | Audit WegaGPS data coverage
+
+- Prompt: identify data exposed by WegaGPS that the application does not yet fetch or show.
+- Compared current provider documentation with the NestJS field parsers and reports and the portal map and telemetry views. Identified geofence shapes and visits, event context, device metadata and health, extra attributes, richer trip replay and multi-device reports, exports, provider-side configuration data and optional camera streams.
+- Read-only live checks confirmed four geofences and 22 supported notification types. The account returned empty groups, drivers, maintenance, calendars, notification rules and computed attributes, and no geofence visits for the one device/day sampled. A latest-position sample exposed additional tracker attributes beyond the app allowlist. No cameras or command operations were tested, and no provider or app data was modified.
+
+## 2026-12-10 | WegaGPS account-specific feature shortlist
+
+- Prompt: compare the missing WegaGPS features against the connected account's actual access and list features it can support.
+- Live read-only checks confirmed seven tracker records, three latest position fixes at the time, four readable geofences, and successful seven-day geofence report reads across all seven devices with no visit rows. A 24-hour multi-device report returned three summary rows and 348 events. Individual event detail returned HTTP 200. Combined reports and CSV, KML and GPX endpoints returned HTTP 200. The summary spreadsheet returned valid ZIP-based output. The notification catalogue listed 22 types, while notification rules, groups, drivers, maintenance, calendars and computed attributes were readable but empty.
+- Proposed geofence maps and visit history, event inspection, replay, fleet reporting and downloads, and device health. Provider-side writes, video and command access were outside verification. No settings, records, or implementation changed beyond this log entry.
+
+## 2026-12-10 | Investigate locations that appear frozen
+
+- Prompt: location is not updating. Checked the provider latest-position feed, timestamp ages and active application tracker assignments. Found no active fleet assignments. The owner map was displaying unlinked provider trackers, including old fixes. A provider sample also included one explicitly invalid fix, which the parser excludes.
+
+## 2026-12-10 | Verify live API communication and expose freshness
+
+- Follow-up prompt: API is not communicating live. Direct live observation received 10 WebSocket frames in 18 seconds, including five reported position rows and four valid normalized rows. The app recorded a live update and the provider and application later agreed on their two valid latest fixes, both stale. A subsequent short app polling window had no newer fixes or coordinate changes.
+- Added the last live receipt time for the owner’s All branches view, per-vehicle and tracker fix times with seconds, a stale label, and an immediate refresh when returning to the tab. Continued rejecting invalid fixes. Updated translations and architecture notes.
+- Restarted local NestJS. Lint, build, TypeScript, whitespace and all four GPS tests passed. Chromium verified that a newer position supplied on the next API refresh updates both the timestamp and marker without a page reload, using a controlled response because no newer coordinates arrived during the browser observation. A valid position from a moving device is needed to witness another real marker movement.
+
+## 2026-12-10 | WegaGPS data parity audit
+
+- Prompt: investigate discrepancies with WegaGPS and correct them individually. Compared the provider's device list, current-position feed, position-by-ID data, and identical-window route, summary, trip, stop and event responses with the application.
+- Fixed offline last-known positions omitted by the provider's general snapshot by looking them up using device position IDs. Four offline trackers regained stale map pins. Separated last contact from fix time. Continued excluding invalid GPS coordinates. Matched vehicle average and maximum speed to provider summary values when available, kept lesson speed sample-based, disclosed truncated report lists, and flagged negative provider trip distance or average speed without fabricating replacements.
+- Identical-window live comparison matched distance, average and maximum speed, engine time, and trip, stop, event and valid route counts across all three reporting trackers. The sampled routes contained 1,184 and 914 valid positions, plus a third dataset with 125 invalid positions and no valid ones. Confirmed live stop duration and engine counter values against timestamp differences.
+
+## 2026-12-10 | Six GPS tracking and reporting features
+
+- Prompt: implement the prior feature shortlist and verify it deeply. Added named geofence boundaries, last-known-position zone filters and visit history. Added a filterable event timeline, route replay and map jumps for events with matched positions and stops with coordinates. Added branch-filtered linked fleet activity, tracker health, owner tracker history and XLSX/CSV/KML/GPX downloads. Existing lesson authorization applies to lesson replay and telemetry. Owner-only provider reads validate account membership and trim the report window. Updated README, architecture and security notes.
+- Local Chrome at 390 px exercised zone selection, tracker history, replay, event filtering, fleet activity and tracker health. Live API returned 7 trackers, 4 offline pins and 4 geofences. A report used over 1,100 actual route samples, and all four downloads were checked. Verified front-desk requests to five owner-only surfaces returned 403. Lint, build, type checks and six GPS tests passed.
+- No local vehicles have tracker links, so live Fleet activity showed its empty state. Linked activity, lesson scope and positive geofence intervals were verified with fixtures. WegaGPS returned zero geofence visits in the live sample, and negative source trip readings cannot be reconciled to a real measured distance. No production deployment or fleet data mutation was performed.
+
+## 2026-12-10 | Import and verify the current WegaGPS fleet
+
+- Prompt: register current WegaGPS vehicles, allow their details to be completed or edited later, and retry live checks previously limited by unlinked vehicles and empty geofence visit data.
+- Added migration 025, an audited owner-only import, and owner vehicle editing for registered and unassigned records. Imported vehicles keep unknown branch, make, model, class, fuel and opening odometer blank. A completed record enters branch workflows only after the owner chooses its branch and saves the verified details. Linked mileage deltas can accumulate pending an opening reading.
+- Applied migration 025 locally and imported the current provider snapshot. The previous duplicate tracker label was absent from that snapshot. Created and linked seven vehicle records, with no ambiguity in the current labels. A repeated import created and linked zero records. Front desk access to unassigned records returned 403, and its GPS results excluded them.
+- Verified six actual map positions, seven linked rows in Fleet insights and provider activity for two in the tested window. Retested tracker reports and all four exports, including a live route with 1,338 samples. Chrome at 390 px verified the registered markers, linked activity and editable unassigned registration with a blank odometer. Six GPS tests verified import idempotency, duplicate-label handling, branch isolation and completing a vehicle with the correct baseline. Lint, build, type checks and whitespace checks passed.
+- Retried geofence visit history across all seven trackers and four provider geofences for 28 days. WegaGPS returned zero visits. Positive visits remain verified with fixtures. Real lesson telemetry still requires branch details and a completed lesson on a linked vehicle. No branch, odometer or lesson data was invented.
+
+## 2026-12-10 | Consistent form styling on direct route loads
+
+- Prompt: fix form fields and other controls with inconsistent styling, in the context of the new fleet and GPS screens.
+- Found common office field, form grid, button and list rules in the registration route stylesheet. Moved shared rules into a stylesheet loaded by the root layout and kept registration-specific rules in their route. Styled compact GPS forms and replay input and improved layout in the pending vehicle list.
+- Chrome verified GPS tracking, pending fleet editing, staff settings and the payment desk at 390 px and 1440 px by opening each route directly. Checked input height, borders, label layout, secondary controls and page overflow. Lint, build, TypeScript and whitespace checks passed. No backend or vehicle data changed.
+
+## 2026-12-10 | WegaGPS coverage comparison, analytics and fleet audit
+
+- Prompt: explain the difference between provider data and app coverage, add analytics in text and graphs, provide an audit model, and suggest useful improvements.
+- Reviewed documented resources against the GPS parser, reports, health and authorization. Retested read access to provider audit and server statistics. Both returned permission-related HTTP 400 for the current account. Provider events remain separate from the authenticated app action trail.
+- Added Fleet Insights totals, reporting coverage, date window and per-vehicle charts for distance, engine time, trips and stops. Missing values are excluded and partial totals are labelled. Added the owner-only Fleet audit tab, cursor pagination and migration 026 for typed change details in existing audit records. New tracker link changes record before and after IDs. New vehicle edits record before and after fields in the same transaction. Existing entries remain visible with their recorded actor, action and time, without fabricated details.
+- Applied migration 026 and restarted the local API. Chrome at 390 px rendered 14 existing audit entries and charted the two vehicles with distance data out of seven linked vehicles. Verified chart metric switching and staff access restrictions. Lint, build, TypeScript, whitespace and six GPS tests passed, including before/after persistence. No live vehicle was edited for testing.
+- Pending enhancements include persistent anomaly review, service due forecasts, branch utilization trends and reconciliations with provider events. Provider server logs, commands, video and raw unscreened I/O are outside current display and/or require separate access checks.
+
+### 2026-12-10 — WegaGPS diagnostics, trends, and scheduled reports
+
+- Request: implement the identified WegaGPS gaps covering raw device and network readings, event details, diagnostics, geofence history, multi-day trends, report delivery and provider administration.
+- GPS adapter, stream, service and staff workspace now expose allowlisted I/O, device and network summaries, additional event fields, owner-only capability checks, and three- and seven-day text and chart trends with coverage. Historical geofence results continue to reflect the provider's available visits. New interface labels include Sinhala and Tamil.
+- Migration 027 and the GPS worker add opt-in daily in-app delivery for the prior complete Sri Lanka day. Delivery is deduplicated and retries incomplete provider responses. Schedule changes are recorded in Fleet Audit. Updated the architecture, security, and operator guidance.
+- Verification: `npm run check` and all six GPS tests passed. The local migrated API returned health for seven trackers and served the trend, schedule and capability endpoints. At 390px the staff tracking page loaded the trend and showed scheduled reports without horizontal overflow. Front desk requests to schedule and capability endpoints returned 403. Scheduling remains disabled on the local account.
+- Provider verification: server audit and statistics were denied, one reporting tracker exposed six command types, and all seven channel-1 playlists contained no video segments. Previous 28-day geofence checks returned no visits. Populated visit and video playback verification depend on provider data. Provider camera playback, command dispatch, and email report delivery were not implemented.
+
+### 2026-12-10 — Stops and events on the per-vehicle live map
+
+- Request: show stops and relevant GPS events on the map with a vehicle-by-vehicle filter.
+- Updated the tracking workspace, map, GPS data formatting, styles, interface translations and README. Selecting a vehicle focuses its current position and maps its recent stops and events with GPS coordinates. Added time and event-type filters, marker details, and counts. Returning to All vehicles clears the history pins. The map reuses the existing authorized vehicle and owner tracker report endpoints, with no changes to access rules or persistence.
+- Verification: project lint, build and type checks passed. A live vehicle report returned one stop and four events. A 390px Chrome smoke check used controlled report data to verify both marker types, exclusion of events without coordinates, event filtering, marker details and returning to the fleet view without horizontal overflow. Historical pin coverage depends on provider coordinates.
+
+### 2026-12-10 — Live stop pins missing from the map
+
+- Request: determine why stops were absent from the selected vehicle map and fix the issue.
+- Confirmed the live provider returned stop coordinates as `latitude` and `longitude`. The GPS adapter expected `lat` and `lon` and discarded the real fields. The adapter now normalizes and validates both coordinate formats and keeps stops without usable coordinates in reports.
+- Updated the GPS report regression fixture for provider coordinates, alternate field names and invalid coordinates. Project checks and all six GPS tests passed. Restarted the local API and confirmed a live stop rendered as a map pin and opened its details at 390px. No migration or provider-side change was needed.
+
+### 2026-12-10 — NA-8252 last-reported location
+
+- Request: reconcile NA-8252 appearing on WegaGPS with its missing location in the local app.
+- Verified that the vehicle was linked, unassigned, and visible to the owner. The provider's explicitly referenced last position had coordinates but was flagged invalid, and the tracker was offline. The stream now keeps an in-memory, map-only fallback for linked vehicles without a verified stored fix. The API suppresses speed, ignition and sensors for the fallback, and the UI labels it unverified in English, Sinhala and Tamil. No assignment was changed.
+- Updated architecture and GPS regression coverage. Project checks and all six GPS tests passed. Restarted the local API and verified NA-8252's pin and unverified label in Chrome. A live location still depends on the tracker sending a valid fix.
+
+### 2026-12-10 — Usability recommendations for users with limited computer experience
+
+- Request: suggest ways to make the platform easier to use across all roles, especially for people with limited computer experience.
+- Reviewed the current workflow documentation and recommended role-specific next actions, plain-language statuses across English, Sinhala and Tamil, guided scanning, clearer payment confirmation, and testing everyday tasks with real users on their own phones.
+- Recommendations only. No application changes or usability sessions were performed.
+
+### 2026-12-10 — Guided daily workflows for all roles
+
+- Request: implement the proposed low-computer-literacy improvements for students, instructors, front desk, main office and owners.
+- Student Home now prioritizes study or booking, shows a direct digital ID action and links the next appointment to its booking. The instructor home links to today's lessons and checkout. Lesson attendance provides start/finish scan labels, camera retry and a named confirmation.
+- Front desk home links to student search, registration, payments and ID scanning. Migration 028 adds one private application draft per staff member and branch, with resume, discard and submission cleanup. Payment checkout presents the outstanding, collection and remaining amounts before recording.
+- Main office has branch-scoped document, exam, result and licence queues with contextual actions and a case or exam update timestamp. Owner Home shows overdue instalments, vehicles out and tracker exceptions with links to filtered views. Payment and handover destination pages retain their branch selectors when launched from the all-branch overview. Added Sinhala and Tamil labels, and updated README, architecture and security guidance.
+- Applied migration locally and restarted the API. Project lint, build, type and whitespace checks passed. Local API exercised all four DMT filters and overdue payment listing. Chrome at 390px checked both student stages and all four staff roles, restored a saved test draft after reopening and removed it, and verified that payment review made no charge request. Hardware QR scan and final live payment were not exercised.
+
+### 2026-12-10 — Employee check-in and check-out without IoT
+
+- Request: recommend a way for employees to record arrival and departure without IoT.
+- Proposed a staffed branch scanner using the existing employee digital ID and a regular phone or computer camera, with a self-service rotating branch QR as an optional later workflow. Keep employee timekeeping distinct from lessons and vehicle handovers. Record server timestamps, employee, branch and recording officer, and use audited corrections for missed scans.
+- Requirements discussion only. No application changes or attendance tests were performed.
+
+### 2026-12-10 — Dedicated branch attendance phone
+
+- Clarification: the owner will provide a dedicated phone at the office. Employees will use that phone to scan their own employee IDs for check-in and check-out.
+- Proposed an owner-paired, branch-bound kiosk with explicit Check in and Check out buttons, short confirmations, duplicate and missing-punch handling, device revocation and private attendance history. The kiosk uses the existing digital or printed QR and exposes only attendance actions. A copied ID can still be presented at an unattended kiosk.
+- Requirements discussion only. No application changes or device tests were performed.
+
+### 2026-12-10 — Employee and student attendance responsibilities
+
+- Clarification: front desk staff, other employees and instructors use the dedicated branch phone to scan their employee ID for work attendance. Instructors scan a student's digital ID to record lesson attendance from their own portal at the vehicle or lesson location.
+- The office phone accepts employee IDs only. Student scans follow the assigned booking and the existing lesson start and completion workflow, with no office-phone or vehicle-location requirement.
+- Requirements clarification only. No application changes or attendance tests were performed.
+
+### 2026-12-10 — Employee access tied to attendance
+
+- Clarification: front desk, other staff and instructors must check in by scanning their employee ID at the branch kiosk before using operational features. Check-out immediately locks operational access, including existing sessions. Admin access is exempt and admins do not clock in or out. Student access and student lesson attendance remain separate.
+- The attendance gate should be enforced by the API, with an attendance status screen and sign-out available while locked. Kiosk authentication remains separate so an employee can always check in to unlock access.
+- Requirements clarification only. No application changes or attendance tests were performed.
+
+### 2026-12-10 — Branch kiosk and attendance-based staff access
+
+- Request: implement employee check-in/check-out and the work-access lock. Create the requested attendance-only login on the local system. The branch phone scans staff IDs, student IDs stay with instructor-led lessons, and the owner is exempt from work attendance.
+- Migration 029 adds branch-bound kiosk credentials, separate sessions and employee shifts. Staff API authorization checks the open shift on every protected request. The lock screen keeps the employee ID and sign-out available so staff can check in. Kiosk scans verify the employee's branch, reject owner and student IDs, and serialize duplicate or simultaneous punches. Owner attendance pages show recent shifts and can sign out configured phones. Staff can see their recent shifts during their shift.
+- Provisioned the local kiosk against Test Branch, the demo front desk account's assigned branch, using the user-supplied credential through standard input. Updated shared login routing, staff and office layouts, attendance UI, Sinhala and Tamil messages, and the project guides. No credential was written to tracked files.
+- Applied migration and restarted the local API. Project checks and the staff access tests passed with a disposable instructor. Chrome at 390px used a simulated camera feed containing the real demo employee QR to check in and out through the kiosk UI, then verified duplicate handling, the same staff session locking again, denied off-shift writes, owner exemption, student isolation and kiosk session revocation. A physical branch phone and HTTPS deployment were outside local verification. Local attendance history now includes completed demo test shifts.
+
+### 2026-12-10 — Attendance kiosk visual redesign
+
+- Request: redesign the attendance interface with a professional appearance and animations.
+- Rebuilt the dedicated phone kiosk with a branch header, live Sri Lanka clock, two oversized shift actions, animated scan framing, clear saving and error states, and a timed success panel. The scanner frame is opt-in so existing lesson and vehicle scanners retain their layouts. Added reduced-motion support and translated the new labels.
+- Project checks passed. Chrome verified the layout at 320, 390 and 1024px, the Tamil controls and reduced-motion behavior. A simulated employee QR camera feed verified both punch actions through the redesigned screen and confirmed the existing staff access lock. No backend or attendance rule changes. Physical phone verification remains pending.
+
+### 2026-12-12 — Activating the approved Text.lk sender
+
+- Request: explain how to connect the approved sender ID to the existing SMS integration.
+- Verified the app's backend settings and Text.lk's Developers token instructions and v3 Bearer API. Provided manual test steps before enabling automatic messages. No configuration changes or SMS sends were requested or performed.
+
+### 2026-12-12 — Local restart after Text.lk configuration
+
+- Restarted the local web app and API after the user supplied Text.lk settings. The login page, API readiness and authenticated SMS centre returned HTTP 200. The running API reports Text.lk sending enabled and automatic notices, exam reminders and fleet alerts disabled. No live message was sent and provider delivery remains unverified.
+
+### 2026-12-14 — Owner-only gateway diagnostics
+
+- Request: show remaining SMS units, warn to top up at 100 or fewer, and give admins actionable Text.lk and WegaGPS errors without showing provider diagnostics to other roles.
+- Added the owner-only Text.lk balance endpoint and SMS centre panel with expiry, a top-up link and classified sending failures. WegaGPS owner tracking now distinguishes live session rejection, connectivity, initial locations and database storage failures. Branch and lesson views retain generic availability messages. Updated localization, operator guidance, security documentation and adapter tests.
+- Project checks, five Text.lk tests and six GPS tests passed. The running API returned five units on a successful live balance read and also encountered intermittent connectivity failures. Chrome verified the failure state, the 100/101 warning boundary and simulated GPS diagnostics. Signed-in, checked-in front desk could not read SMS diagnostics and received no diagnostic fields from the fleet endpoint. No SMS was sent and no provider outage was induced.

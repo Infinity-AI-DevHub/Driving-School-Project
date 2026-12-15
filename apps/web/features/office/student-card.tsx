@@ -1,3 +1,5 @@
+
+import { LocalText } from '../localization/locale';
 export type StudentCardData = {
   reference: string;
   fullName: string;
@@ -25,17 +27,17 @@ export function StudentCard({ card }: { card: StudentCardData }) {
     <div className="student-card-paper">
       <header>
         <strong lang="si">රුවන්සිරි රියදුරු පාසල</strong>
-        <strong>Ruwansiri Driving School</strong>
+        <strong><LocalText text={"Ruwansiri Driving School"} /></strong>
         <span>{card.branchName}</span>
       </header>
       <dl className="student-card-details">
-        <div><dt>Membership no.</dt><dd>{card.reference}</dd></div>
-        <div><dt>Date</dt><dd>{card.registeredOn}</dd></div>
-        <div className="student-card-wide"><dt>Applicant’s full name</dt><dd>{card.fullName}</dd></div>
-        <div className="student-card-wide"><dt>Address</dt><dd>{card.address}</dd></div>
-        <div><dt>Telephone no.</dt><dd>{card.telephone}</dd></div>
-        <div><dt>National ID no.</dt><dd>{card.nic}</dd></div>
-        <div className="student-card-wide"><dt>Vehicle classes applied for</dt><dd>{card.vehicleClasses}</dd></div>
+        <div><dt><LocalText text={"Membership no."} /></dt><dd>{card.reference}</dd></div>
+        <div><dt><LocalText text={"Date"} /></dt><dd>{card.registeredOn}</dd></div>
+        <div className="student-card-wide"><dt><LocalText text={"Applicant’s full name"} /></dt><dd>{card.fullName}</dd></div>
+        <div className="student-card-wide"><dt><LocalText text={"Address"} /></dt><dd>{card.address}</dd></div>
+        <div><dt><LocalText text={"Telephone no."} /></dt><dd>{card.telephone}</dd></div>
+        <div><dt><LocalText text={"National ID no."} /></dt><dd>{card.nic}</dd></div>
+        <div className="student-card-wide"><dt><LocalText text={"Vehicle classes applied for"} /></dt><dd>{card.vehicleClasses}</dd></div>
       </dl>
       <div className="student-card-classes" aria-label="Vehicle class notes">
         {['A', 'B1', 'B', 'D', 'CE'].map((code) => <div key={code}>{code}<span aria-hidden="true" /></div>)}
@@ -43,10 +45,10 @@ export function StudentCard({ card }: { card: StudentCardData }) {
       <Entries label="Advance payments" count={4} />
       <Entries label="Written test dates" count={3} values={card.dmt.writtenDates} />
       <div className="student-card-line"><strong>SM/MT/</strong><span>{card.dmt.reference}</span></div>
-      <p>After receiving the learner’s permit (L permit), attend the practical driving test on the date marked on the back of the permit.</p>
+      <p><LocalText text={"After receiving the learner’s permit (L permit), attend the practical driving test on the date marked on the back of the permit."} /></p>
       <Entries label="Practical test dates" count={3} values={card.dmt.practicalDates} />
-      <div className="student-card-line"><strong>Retest date if unsuccessful</strong><span>{card.dmt.retestOn}</span></div>
-      <div className="student-card-line student-card-signature"><strong>Principal’s signature</strong><span aria-hidden="true" /></div>
+      <div className="student-card-line"><strong><LocalText text={"Retest date if unsuccessful"} /></strong><span>{card.dmt.retestOn}</span></div>
+      <div className="student-card-line student-card-signature"><strong><LocalText text={"Principal’s signature"} /></strong><span aria-hidden="true" /></div>
     </div>
   );
 }

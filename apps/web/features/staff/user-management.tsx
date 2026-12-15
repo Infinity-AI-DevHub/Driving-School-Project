@@ -1,11 +1,15 @@
 'use client';
 
-import { Pencil, Search, UserRound, UsersRound } from 'lucide-react';
+import { LocalText, useLocale } from '../localization/locale';
+
+import { Pencil, Printer, Search, UserRound, UsersRound } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
 import { apiRequest } from '../../lib/api';
 import { instructorTitles } from '../identity/instructor-titles';
+import { BulkIdentities, maxPrintTargets, printTargetKey, type PrintTarget } from '../identity/bulk-identities';
+import { DigitalId } from '../identity/digital-id';
 import { OperationsShell, staffRoleLabels, type WorkspaceAccount, type StaffRole } from '../office/operations-shell';
 import './user-management.css';
 
@@ -20,6 +24,7 @@ const staffTitle = (staff: Staff) => staff.role === 'instructor' ? instructorTit
 const mobile = (value: string) => value.startsWith('94') ? '0' + value.slice(2) : value;
 
 export function UserManagement() {
+  const { t: translateInterface } = useLocale();
   const router = useRouter();
   const [account, setAccount] = useState<Staff>();
   const [directory, setDirectory] = useState<Directory>();
@@ -30,6 +35,8 @@ export function UserManagement() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [selected, setSelected] = useState<PrintTarget[]>([]);
+  const [batch, setBatch] = useState<PrintTarget[]>();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -109,15 +116,35 @@ export function UserManagement() {
 
   const staff = directory?.staff.filter((record) => `${record.displayName} ${record.email} ${staffTitle(record)}`.toLowerCase().includes(staffQuery.trim().toLowerCase())) ?? [];
 
-  return <OperationsShell account={account} title="User Management" description="Find and edit staff and student accounts.">
-    {error && <p className="staff-error" role="alert">{error} {!account && <Link href="/login">Sign in</Link>}</p>}
-    {notice && <p className="office-notice" role="status">{notice}</p>}
-    {account && account.role !== 'owner' ? <p role="alert">User Management requires owner access.</p> :
-      !directory ? !error && <p role="status">Loading accounts…</p> :
+  const selectedKeys = new Set(selected.map(printTargetKey));
+  const visible: PrintTarget[] = section === 'staff'
+    ? staff.map(({ id }) => ({ id, kind: 'staff' }))
+    : (directory?.students.items ?? []).map(({ id }) => ({ id, kind: 'student' }));
+
+  function select(target: PrintTarget, enabled: boolean) {
+    setSelected((current) => enabled ? current.length < maxPrintTargets ? [...current, target] : current :
+      current.filter((item) => printTargetKey(item) !== printTargetKey(target)));
+  }
+
+  return <OperationsShell account={account} title={translateInterface("User Management")} description="Find and edit staff and student accounts.">
+    {error && <p className="staff-error" role="alert">{translateInterface(error)} {!account && <Link href="/login"><LocalText text={"Sign in"} /></Link>}</p>}
+    {notice && <p className="office-notice" role="status">{translateInterface(notice)}</p>}
+    {account && account.role !== 'owner' ? <p role="alert"><LocalText text={"User Management requires owner access."} /></p> :
+      !directory ? !error && <p role="status"><LocalText text={"Loading accounts…"} /></p> :
       <div className="users-workspace">
-        <div className="staff-segments users-tabs" role="group" aria-label="Account directory">
-          <button type="button" aria-pressed={section === 'staff'} disabled={busy} onClick={() => switchSection('staff')}><UsersRound size={18} aria-hidden="true" />Staff accounts</button>
-          <button type="button" aria-pressed={section === 'students'} disabled={busy} onClick={() => switchSection('students')}><UserRound size={18} aria-hidden="true" />Student accounts</button>
+        {batch && <BulkIdentities targets={batch} onClose={() => setBatch(undefined)} />}
+        <section className="card office-section users-bulk-toolbar" aria-label={translateInterface("Bulk ID selection")}>
+          <div><h2><LocalText text={"Bulk ID printing"} /></h2><p role="status">{selected.length} <LocalText text={"of"} /> {maxPrintTargets} <LocalText text={"selected. Selection is shared across both lists."} /></p></div>
+          <div className="users-account-actions">
+            <button type="button" className="dmt-secondary" disabled={Boolean(editor) || !visible.some((target) => !selectedKeys.has(printTargetKey(target))) || selected.length >= maxPrintTargets}
+              onClick={() => setSelected((current) => [...current, ...visible.filter((target) => !selectedKeys.has(printTargetKey(target)))].slice(0, maxPrintTargets))}><LocalText text={"Select loaded results"} /></button>
+            <button type="button" className="dmt-secondary" disabled={!selected.length} onClick={() => setSelected([])}><LocalText text={"Clear selection"} /></button>
+            <button type="button" className="button-primary" disabled={!selected.length} onClick={() => setBatch(selected)}><Printer size={17} aria-hidden="true" /> <LocalText text={"Set up print sheet"} /></button>
+          </div>
+        </section>
+        <div className="staff-segments users-tabs" role="group" aria-label={translateInterface("Account directory")}>
+          <button type="button" aria-pressed={section === 'staff'} disabled={busy} onClick={() => switchSection('staff')}><UsersRound size={18} aria-hidden="true" /><LocalText text={"Staff accounts"} /></button>
+          <button type="button" aria-pressed={section === 'students'} disabled={busy} onClick={() => switchSection('students')}><UserRound size={18} aria-hidden="true" /><LocalText text={"Student accounts"} /></button>
         </div>
         {editor ? editor.kind === 'staff' ?
           <StaffEditor key={editor.record.id} staff={editor.record} branches={directory.branches} own={editor.record.id === directory.owner.id}
@@ -126,10 +153,12 @@ export function UserManagement() {
             onCancel={() => { setEditor(undefined); setError(''); }} onSave={saveStudent} /> :
         <section className="card office-section users-directory">
           {section === 'staff' ? <>
-            <label className="office-field"><span>Search staff</span><input type="search" value={staffQuery}
-              placeholder="Name, email or job title" onChange={(event) => setStaffQuery(event.target.value)} /></label>
-            {!staff.length && <p>No staff accounts match your search.</p>}
-            {staff.map((record) => <AccountRow key={record.id} title={record.displayName} detail={record.email}
+            <label className="office-field"><span><LocalText text={"Search staff"} /></span><input type="search" value={staffQuery}
+              placeholder={translateInterface("Name, email or job title")} onChange={(event) => setStaffQuery(event.target.value)} /></label>
+            {!staff.length && <p><LocalText text={"No staff accounts match your search."} /></p>}
+            {staff.map((record) => <AccountRow key={record.id} id={record.id} kind="staff" title={record.displayName} detail={record.email}
+              selected={selectedKeys.has(`staff:${record.id}`)} limitReached={selected.length >= maxPrintTargets}
+              onSelect={(enabled) => select({ kind: 'staff', id: record.id }, enabled)}
               context={`${staffTitle(record)} · ${record.role === 'owner' ? 'All branches' :
                 directory.branches.filter(({ id }) => record.branchIds.includes(id)).map(({ name }) => name).join(', ')}`}
               onEdit={() => { setEditor({ kind: 'staff', record }); setNotice(''); }} />)}
@@ -139,30 +168,40 @@ export function UserManagement() {
               const values = new FormData(event.currentTarget);
               browseStudents({ search: String(values.get('search') ?? '').trim(), branch: String(values.get('branch') ?? '') });
             }}>
-              <label className="office-field"><span>Search students</span><input name="search" type="search" maxLength={160}
-                placeholder="Name, mobile or registration number" defaultValue={studentFilter.search} /></label>
-              <label className="office-field"><span>Branch</span><select name="branch" defaultValue={studentFilter.branch}>
-                <option value="">All branches</option>{directory.branches.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+              <label className="office-field"><span><LocalText text={"Search students"} /></span><input name="search" type="search" maxLength={160}
+                placeholder={translateInterface("Name, mobile or registration number")} defaultValue={studentFilter.search} /></label>
+              <label className="office-field"><span><LocalText text={"Branch"} /></span><select name="branch" defaultValue={studentFilter.branch}>
+                <option value=""><LocalText text={"All branches"} /></option>{directory.branches.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
               </select></label>
-              <button className="button-primary" disabled={busy}><Search size={17} aria-hidden="true" />Search</button>
+              <button className="button-primary" disabled={busy}><Search size={17} aria-hidden="true" /><LocalText text={"Search"} /></button>
             </form>
-            {!directory.students.items.length && <p>No student accounts match your search.</p>}
-            {directory.students.items.map((record) => <AccountRow key={record.id} title={record.fullName}
+            {!directory.students.items.length && <p><LocalText text={"No student accounts match your search."} /></p>}
+            {directory.students.items.map((record) => <AccountRow key={record.id} id={record.id} kind="student" title={record.fullName}
+              selected={selectedKeys.has(`student:${record.id}`)} limitReached={selected.length >= maxPrintTargets}
+              onSelect={(enabled) => select({ kind: 'student', id: record.id }, enabled)}
               detail={`${record.reference} · ${mobile(record.mobile)}`} context={record.branchName}
               onEdit={() => { setEditor({ kind: 'students', record }); setNotice(''); }} />)}
             {directory.students.nextBefore && <button className="dmt-secondary" type="button" disabled={busy}
-              onClick={() => browseStudents(studentFilter, directory.students.nextBefore)}>Load more students</button>}
+              onClick={() => browseStudents(studentFilter, directory.students.nextBefore)}><LocalText text={"Load more students"} /></button>}
           </>}
         </section>}
       </div>}
   </OperationsShell>;
 }
 
-function AccountRow({ title, detail, context, onEdit }: { title: string; detail: string; context: string; onEdit: () => void }) {
+function AccountRow({ id, kind, title, detail, context, selected, limitReached, onSelect, onEdit }: {
+  id: string; kind: 'staff' | 'student'; title: string; detail: string; context: string; selected: boolean; limitReached: boolean;
+  onSelect: (enabled: boolean) => void; onEdit: () => void;
+}) {
   return <article className="users-account-row">
     <span className="users-avatar"><UserRound size={19} aria-hidden="true" /></span>
     <div><h2>{title}</h2><p>{detail}</p><small>{context}</small></div>
-    <button type="button" className="dmt-secondary" aria-label={`Edit ${title}`} onClick={onEdit}><Pencil size={16} aria-hidden="true" />Edit</button>
+    <div className="users-account-actions">
+      <label className="users-print-check"><input type="checkbox" checked={selected} disabled={limitReached && !selected}
+        aria-label={`Select ${title} for bulk printing`} onChange={(event) => onSelect(event.target.checked)} /> <LocalText text={"Select"} /></label>
+      <DigitalId kind={kind} accountId={id} className="dmt-secondary" label="Print ID" />
+      <button type="button" className="dmt-secondary" aria-label={`Edit ${title}`} onClick={onEdit}><Pencil size={16} aria-hidden="true" /><LocalText text={"Edit"} /></button>
+    </div>
   </article>;
 }
 
@@ -170,6 +209,7 @@ function StaffEditor({ staff, branches, own, busy, onCancel, onSave }: {
   staff: Staff; branches: Branch[]; own: boolean; busy: boolean; onCancel: () => void;
   onSave: (staff: Staff, values: FormData, role: StaffRole) => void;
 }) {
+  const { t: translateInterface } = useLocale();
   const [role, setRole] = useState(staff.role);
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -177,23 +217,24 @@ function StaffEditor({ staff, branches, own, busy, onCancel, onSave }: {
   }
 
   return <form className="card office-section users-editor" onSubmit={submit}>
-    <h2>Edit staff account</h2>
-    <label className="office-field"><span>Full name</span><input name="displayName" defaultValue={staff.displayName} maxLength={120} required /></label>
-    <label className="office-field"><span>Sign-in email</span><input type="email" name="email" defaultValue={staff.email} maxLength={254} required /></label>
-    <label className="office-field"><span>Access role</span><select value={role} disabled={own} onChange={(event) => setRole(event.target.value as StaffRole)}>
+    <h2><LocalText text={"Edit staff account"} /></h2>
+    <label className="office-field"><span><LocalText text={"Full name"} /></span><input name="displayName" defaultValue={staff.displayName} maxLength={120} required /></label>
+    <label className="office-field"><span><LocalText text={"Sign-in email"} /></span><input type="email" name="email" defaultValue={staff.email} maxLength={254} required /></label>
+    <label className="office-field"><span><LocalText text={"Access role"} /></span><select value={role} disabled={own} onChange={(event) => setRole(event.target.value as StaffRole)}>
       {Object.entries(staffRoleLabels).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
     </select></label>
-    {role === 'instructor' && <label className="office-field"><span>Instructor job title</span>
+    {role === 'instructor' && <label className="office-field"><span><LocalText text={"Instructor job title"} /></span>
       <select name="instructorTitle" defaultValue={staff.instructorTitle ?? 'instructor'}>
         {Object.entries(instructorTitles).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
       </select>
     </label>}
-    {role !== 'owner' && <fieldset className="staff-branches"><legend>Assigned branches</legend>
-      {branches.map(({ id, name }) => <label key={id} className="office-check"><input type="checkbox" name="branchIds" value={id}
-        defaultChecked={staff.branchIds.includes(id)} />{name}</label>)}
+    {role !== 'owner' && <fieldset key={role} className="staff-branches"><legend>{translateInterface(role === 'front_desk' ? 'Assigned branch' : 'Assigned branches')}</legend>
+      {branches.map(({ id, name }) => <label key={id} className="office-check"><input type={role === 'front_desk' ? 'radio' : 'checkbox'} name="branchIds" value={id}
+        required={role === 'front_desk'}
+        defaultChecked={staff.branchIds.includes(id) && (role !== 'front_desk' || staff.branchIds.length === 1)} />{name}</label>)}
     </fieldset>}
-    <div className="users-editor-actions"><button type="submit" className="button-primary" disabled={busy}>Save changes</button>
-      <button type="button" className="dmt-secondary" disabled={busy} onClick={onCancel}>Cancel</button></div>
+    <div className="users-editor-actions"><button type="submit" className="button-primary" disabled={busy}><LocalText text={"Save changes"} /></button>
+      <button type="button" className="dmt-secondary" disabled={busy} onClick={onCancel}><LocalText text={"Cancel"} /></button></div>
   </form>;
 }
 
@@ -204,13 +245,13 @@ function StudentEditor({ student, busy, onCancel, onSave }: {
     event.preventDefault();
     onSave(student, new FormData(event.currentTarget));
   }}>
-    <h2>Edit student account</h2>
+    <h2><LocalText text={"Edit student account"} /></h2>
     <p>{student.reference} · {student.branchName}</p>
-    <label className="office-field"><span>Full name</span><input name="fullName" defaultValue={student.fullName} maxLength={160} required /></label>
-    <label className="office-field"><span>Name with initials</span><input name="initialsName" defaultValue={student.initialsName} maxLength={160} required /></label>
-    <label className="office-field"><span>Email address</span><input type="email" name="email" defaultValue={student.email} maxLength={254} required /></label>
-    <label className="office-field"><span>Sign-in mobile number</span><input type="tel" name="mobile" defaultValue={mobile(student.mobile)} maxLength={28} required /></label>
-    <div className="users-editor-actions"><button type="submit" className="button-primary" disabled={busy}>Save changes</button>
-      <button type="button" className="dmt-secondary" disabled={busy} onClick={onCancel}>Cancel</button></div>
+    <label className="office-field"><span><LocalText text={"Full name"} /></span><input name="fullName" defaultValue={student.fullName} maxLength={160} required /></label>
+    <label className="office-field"><span><LocalText text={"Name with initials"} /></span><input name="initialsName" defaultValue={student.initialsName} maxLength={160} required /></label>
+    <label className="office-field"><span><LocalText text={"Email address"} /></span><input type="email" name="email" defaultValue={student.email} maxLength={254} required /></label>
+    <label className="office-field"><span><LocalText text={"Sign-in mobile number"} /></span><input type="tel" name="mobile" defaultValue={mobile(student.mobile)} maxLength={28} required /></label>
+    <div className="users-editor-actions"><button type="submit" className="button-primary" disabled={busy}><LocalText text={"Save changes"} /></button>
+      <button type="button" className="dmt-secondary" disabled={busy} onClick={onCancel}><LocalText text={"Cancel"} /></button></div>
   </form>;
 }

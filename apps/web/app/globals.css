@@ -204,10 +204,7 @@ progress::-moz-progress-bar { background: #825cde; border-radius: 20px; }
   .workspace { margin-left: 0; }
   .sidebar { z-index: 5; inset: auto 0 0; width: auto; padding: 6px 9px max(6px, env(safe-area-inset-bottom)); background: #fffffffa; border-top: 1px solid var(--line); box-shadow: 0 -4px 24px #3018530a; }
   .sidebar .brand, .sidebar-account, .location, .header-avatar { display: none; }
-  .primary-nav { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; }
-  .primary-nav a { flex-direction: column; justify-content: center; gap: 3px; padding: 3px 0; font-size: .68rem; min-height: 52px; color: var(--muted); }
-  .primary-nav a:hover { background: #f7f3ff; }
-  .primary-nav a[aria-current] { background: var(--lavender); color: var(--primary-dark); }
+  .primary-nav { display: none; }
   .topbar { position: sticky; top: 0; z-index: 4; padding-top: env(safe-area-inset-top); }
   .topbar-inner { min-height: 59px; padding-inline: 16px; }
   .mobile-brand { display: inline-flex; }
@@ -251,3 +248,44 @@ progress::-moz-progress-bar { background: #825cde; border-radius: 20px; }
 
 .student-empty { padding: 14px 2px; color: var(--muted); font-size: .9rem; }
 .student-digital-card { max-width: 600px; margin-top: 18px; }
+
+/* Relative to the browser’s preferred font size. */
+@media (max-width: 760px) {
+  html:not([data-text-size]) { font-size: 93.75%; }
+}
+html[data-text-size="compact"] { font-size: 87.5%; }
+html[data-text-size="standard"] { font-size: 100%; }
+html[data-text-size="large"] { font-size: 112.5%; }
+html[data-reduce-motion] *, html[data-reduce-motion] *::before, html[data-reduce-motion] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+.login-language {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .55rem;
+  margin-block-end: 1rem;
+  font-size: .875rem;
+}
+
+.login-language select {
+  min-height: 2.5rem;
+  padding: .35rem .65rem;
+  border: 1px solid #d9d1e7;
+  border-radius: .55rem;
+  background: white;
+  color: inherit;
+  font: inherit;
+}
+
+:root[lang="si"] {
+  font-family: 'Noto Sans Sinhala', 'Sinhala Sangam MN', 'Iskoola Pota', system-ui, sans-serif;
+}
+
+:root[lang="ta"] {
+  font-family: 'Noto Sans Tamil', 'Tamil Sangam MN', Latha, system-ui, sans-serif;
+}

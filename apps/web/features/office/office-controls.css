@@ -1,0 +1,60 @@
+.office-main { max-width: 1000px; margin: auto; padding: 30px 24px 48px; }
+.office-notice { display: flex; flex-wrap: wrap; gap: 5px 12px; padding: 12px 15px; margin-bottom: 18px; background: var(--lavender); border-radius: 11px; color: #4d3586; font-size: .88rem; }
+.office-form { display: grid; gap: 14px; }
+.office-section { padding: 20px; }
+.office-section h2 { display: flex; align-items: center; gap: 11px; margin-bottom: 16px; }
+.office-section .tile-icon { width: 36px; height: 36px; }
+.office-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
+.office-wide { grid-column: 1 / -1; }
+.office-field { display: grid; gap: 6px; align-content: start; min-width: 0; font-size: .89rem; font-weight: 650; }
+.office-field :is(input, select, textarea, output) { display: block; width: 100%; min-width: 0; min-height: 44px; padding: 10px; border: 1px solid #d9d0e6; border-radius: 9px; background: #fff; color: var(--ink); font: inherit; font-weight: 450; }
+.office-field textarea { resize: vertical; }
+.office-field output { background: var(--canvas); color: var(--muted); }
+.office-check { display: flex; gap: 9px; align-items: center; min-height: 44px; font-size: .91rem; }
+.office-check input { flex-shrink: 0; width: 18px; height: 18px; accent-color: var(--primary); }
+.office-actions { color: var(--muted); font-size: .88rem; }
+.office-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+
+.staff-form { display: grid; gap: 14px; align-content: start; }
+.staff-form h2 { margin: 0; }
+.staff-main > .staff-form { max-width: 460px; }
+.staff-error { padding: 12px; background: #fcebf1; color: #81233e; border-radius: 9px; margin-bottom: 14px; }
+.staff-admin-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.staff-branches { padding: 5px 12px; border: 1px solid var(--line); border-radius: 9px; }
+.staff-branches legend { font-size: .88rem; font-weight: 700; }
+.staff-list { list-style: none; padding: 0; margin: 0; }
+.staff-list li { display: grid; gap: 4px; padding: 9px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.staff-list li:last-child { border-bottom: 0; }
+.staff-list li span { color: var(--muted); font-size: .85rem; }
+@media (max-width: 700px) {
+  .staff-admin-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+
+fieldset.office-fields { border: 0; min-width: 0; margin: 0; padding: 0; }
+.office-field input[type="range"] { padding: 0; border: 0; background: transparent; accent-color: var(--primary); cursor: pointer; }
+.office-field :is(input, select, textarea):disabled { opacity: .7; cursor: default; }
+.dmt-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 7px 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: white;
+  color: var(--primary-dark);
+  font-weight: 700;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.dmt-secondary:hover:not(:disabled) { background: var(--lavender); }
+
+@media (max-width: 620px) {
+  .office-main { padding: 22px 14px calc(32px + env(safe-area-inset-bottom)); }
+  .office-section { padding: 15px; }
+  .office-fields { grid-template-columns: minmax(0, 1fr); }
+  .office-field :is(input, select, textarea) { font-size: 1rem; }
+}

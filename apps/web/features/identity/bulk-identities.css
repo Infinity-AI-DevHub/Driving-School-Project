@@ -1,0 +1,30 @@
+.bulk-id-dialog {
+  width: min(900px, calc(100% - 18px)); max-height: calc(100dvh - 24px); padding: clamp(12px, 3vw, 24px);
+  border: 1px solid #e5def1; border-radius: 18px; background: #fff; color: #302247;
+}
+.bulk-id-dialog::backdrop { background: #261939aa; }
+.bulk-id-dialog .section-heading { margin-bottom: 12px; }
+.bulk-id-dialog p { margin: 7px 0; }
+.bulk-id-controls { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(150px,100%),1fr)); gap: 10px; align-items: end; }
+.bulk-id-controls :is(input,select,output) { min-width: 0; }
+.bulk-id-summary { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 13px; }
+.bulk-id-note { color: #655575; font-size: .85rem; }
+.bulk-id-preview { overflow: auto; max-height: 48dvh; padding: 9px; background: #f2edf7; border-radius: 12px; }
+.bulk-id-preview .bulk-id-paper { zoom: .65; margin: 0 auto; }
+.bulk-id-paper {
+  display: grid; grid-template-columns: repeat(var(--print-columns),var(--print-card-width)); align-content: start; justify-content: center;
+  gap: var(--print-gap); width: var(--print-paper-width); height: var(--print-paper-height);
+  padding: var(--print-margin); background: white; box-sizing: border-box;
+}
+.bulk-id-slot { width: var(--print-card-width); height: var(--print-card-height); }
+.bulk-id-slot .digital-id-card { transform-origin: top left; transform: scale(var(--print-card-scale)); margin: 0; }
+@page bulk-id-portrait { size: A4 portrait; margin: 0; }
+@page bulk-id-landscape { size: A4 landscape; margin: 0; }
+@media print {
+  .bulk-id-print-root .bulk-id-paper[data-orientation="portrait"] { page: bulk-id-portrait; }
+  .bulk-id-print-root .bulk-id-paper[data-orientation="landscape"] { page: bulk-id-landscape; }
+  .bulk-id-print-root .bulk-id-paper + .bulk-id-paper { break-before: page; }
+  .bulk-id-print-root .bulk-id-slot { break-inside: avoid; }
+}
+@media (max-width: 600px) { .bulk-id-preview .bulk-id-paper { zoom: .34; } }
+.bulk-id-slot { overflow: hidden; }

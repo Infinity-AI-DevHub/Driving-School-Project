@@ -1,5 +1,7 @@
 'use client';
 
+import { LocalText, useLocale } from '../localization/locale';
+
 import { ArrowRight, BookOpen, CheckCircle2 } from 'lucide-react';
 import { ExamAttempts } from '../student/sections';
 import type { ExamAttempt } from '../student/student-data';
@@ -12,6 +14,7 @@ const questions = [
 ];
 
 export function Theory({ written }: { written?: ExamAttempt[] } = {}) {
+  const { t: translateInterface } = useLocale();
   const [step, setStep] = useState(-1);
   const [selected, setSelected] = useState<number | null>(null);
   const [answers, setAnswers] = useState<number[]>([]);
@@ -20,19 +23,19 @@ export function Theory({ written }: { written?: ExamAttempt[] } = {}) {
 
   return (
     <div className="detail-layout">
-      <div className="page-heading"><h1>Theory</h1><p>Review road safety and the written exam requirements.</p></div>
+      <div className="page-heading"><h1><LocalText text={"Theory"} /></h1><p><LocalText text={"Review road safety and the written exam requirements."} /></p></div>
       {step === -1 && (
         <>
           <section className="card detail-card">
             <span className="tile-icon purple"><BookOpen size={23} /></span>
-            <h2>Road safety practice</h2>
-            <p>Try three sample questions and review the explanations after submitting.</p>
-            <button className="button-primary" onClick={() => setStep(0)}>Start sample quiz <ArrowRight size={16} /></button>
+            <h2><LocalText text={"Road safety practice"} /></h2>
+            <p><LocalText text={"Try three sample questions and review the explanations after submitting."} /></p>
+            <button className="button-primary" onClick={() => setStep(0)}><LocalText text={"Start sample quiz"} /> <ArrowRight size={16} /></button>
           </section>
-          {written ? <ExamAttempts title="Written exam" attempts={written} /> : <section className="card detail-card">
-            <h2>Written exam</h2>
-            <p className="exam-state"><CheckCircle2 size={18} /> Passed in this sample account</p>
-            <p>The full practice exam contains 40 questions with a pass mark of 30. Access closes after the official written exam is passed.</p>
+          {written ? <ExamAttempts title={translateInterface("Written exam")} attempts={written} /> : <section className="card detail-card">
+            <h2><LocalText text={"Written exam"} /></h2>
+            <p className="exam-state"><CheckCircle2 size={18} /> <LocalText text={"Passed in this sample account"} /></p>
+            <p><LocalText text={"The full practice exam contains 40 questions with a pass mark of 30. Access closes after the official written exam is passed."} /></p>
           </section>}
         </>
       )}
@@ -44,7 +47,7 @@ export function Theory({ written }: { written?: ExamAttempt[] } = {}) {
           setSelected(null);
           setStep(step + 1);
         }}>
-          <p className="quiz-count">Question {step + 1} of {questions.length}</p>
+          <p className="quiz-count"><LocalText text={"Question"} /> {step + 1} <LocalText text={"of"} /> {questions.length}</p>
           <fieldset className="quiz-options">
             <legend>{question.prompt}</legend>
             {question.answers.map((answer, index) => (
@@ -56,16 +59,16 @@ export function Theory({ written }: { written?: ExamAttempt[] } = {}) {
       )}
       {step === questions.length && (
         <section className="card detail-card">
-          <h2>Sample score: {score} / {questions.length}</h2>
+          <h2><LocalText text={"Sample score:"} /> {score} / {questions.length}</h2>
           <ol className="quiz-review">
             {questions.map((item, index) => (
               <li key={item.prompt}>
-                <strong>{item.prompt}</strong><p>Your answer: {item.answers[answers[index]]}</p>
+                <strong>{item.prompt}</strong><p><LocalText text={"Your answer:"} /> {item.answers[answers[index]]}</p>
                 <p><strong>{answers[index] === item.correct ? 'Correct.' : `Correct answer: ${item.answers[item.correct]}.`}</strong> {item.explanation}</p>
               </li>
             ))}
           </ol>
-          <button className="button-primary" onClick={() => { setAnswers([]); setStep(0); }}>Try again</button>
+          <button className="button-primary" onClick={() => { setAnswers([]); setStep(0); }}><LocalText text={"Try again"} /></button>
         </section>
       )}
     </div>

@@ -1,12 +1,12 @@
 import type { RowDataPacket } from 'mysql2/promise';
 import { randomBytes } from 'node:crypto';
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { verify } from '@node-rs/argon2';
 import { profilePhotoStatus, profilePortrait, saveProfileCapture } from '../auth/profile-photo';
 import { accountDigitalId } from '../auth/digital-id';
 import { digest, hashPassword, limitLogin } from '../auth/credentials';
 import { Connections } from '../infrastructure/connections';
-import { StaffRepository } from './repository';
+import { StaffRepository, type StaffIdentity } from './repository';
 
 export const staffSessionDuration = 8 * 60 * 60;
 
@@ -24,20 +24,50 @@ export class StaffAuth {
     if (!account || !valid) throw new UnauthorizedException('Email or password is incorrect');
 
     const token = randomBytes(32).toString('base64url');
-    await this.repository.startSession(account.id, digest(token), staffSessionDuration);
+    if (!await this.repository.startSession(account.id, digest(token), staffSessionDuration, email, account.passwordHash)) {
+      throw new UnauthorizedException('Email or password is incorrect');
+    }
     return token;
   }
 
-  async getIdentity(token: string | undefined) {
+  async sessionIdentity(token: string | undefined) {
     const account = token ? await this.repository.findSession(digest(token)) : null;
     if (!account) throw new UnauthorizedException('Sign in with your staff account');
+    if (account.role === 'front_desk' && account.branchIds.length !== 1) {
+      throw new ForbiddenException('Ask the owner to assign exactly one branch to this front-desk account.');
+    }
+    return account;
+  }
+
+  async canWork(account: StaffIdentity) {
+    if (account.role === 'owner') return true;
+    const [[shift]] = await this.connections.mysql.execute<RowDataPacket[]>(
+      'SELECT branch_id AS branchId FROM employee_shifts WHERE active_staff=?',[account.id]);
+    return Boolean(shift && account.branchIds.includes(shift.branchId));
+  }
+
+  async getIdentity(token: string | undefined) {
+    const account = await this.sessionIdentity(token);
+    if (!await this.canWork(account)) {
+      throw new ForbiddenException('Check in at the branch attendance phone to use the staff portal.');
+    }
     return account;
   }
 
   async digitalId(token: string | undefined) {
-    const account = await this.getIdentity(token);
+    return this.identityCard(await this.sessionIdentity(token));
+  }
+
+  async digitalIdForAccount(id: string) {
+    const [[account]] = await this.connections.mysql.execute<(RowDataPacket & StaffIdentity)[]>(
+      'SELECT id,display_name AS displayName,role,instructor_title AS instructorTitle FROM staff_accounts WHERE id=?', [id]);
+    if (!account) throw new NotFoundException('Employee ID not found.');
+    return this.identityCard(account);
+  }
+
+  private async identityCard(account: Pick<StaffIdentity, 'id' | 'displayName' | 'role' | 'instructorTitle'>) {
     const qr = await accountDigitalId(this.connections.mysql, 'employee', account.id);
-    if (!qr) throw new UnauthorizedException('Sign in with your staff account');
+    if (!qr) throw new NotFoundException('Employee ID not found.');
     const [portrait, categories] = await Promise.all([
       profilePortrait(this.connections.mysql, 'staff', account.id),
       account.role === 'instructor' ? this.assignedVehicleCategories(account.id) : undefined,

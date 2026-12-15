@@ -1,5 +1,7 @@
 'use client';
 
+import { LocalText, useLocale } from '../localization/locale';
+
 import { useState } from 'react';
 import { ArrowRight, ClipboardList, Wallet } from 'lucide-react';
 import Link from 'next/link';
@@ -11,9 +13,11 @@ import { DashboardGuide } from '../training/dashboard-guide';
 import { StudentTraining } from '../training/student-training';
 import type { ExamAttempt, StudentProfile } from './student-data';
 
-export function ExamAttempts({ title, attempts, medium = 'en' }: {
+export function ExamAttempts({ title, attempts, medium }: {
   title: string; attempts: ExamAttempt[]; medium?: StudentProfile['learning']['medium'];
 }) {
+  const { language } = useLocale();
+  const examLanguage = medium ?? language;
   const outcomes = {
     en: { Scheduled: 'Scheduled', Passed: 'Passed', Failed: 'Failed', Absent: 'Absent', Cancelled: 'Cancelled' },
     si: { Scheduled: 'නියමිතයි', Passed: 'සමත්', Failed: 'අසමත්', Absent: 'නොපැමිණි', Cancelled: 'අවලංගුයි' },
@@ -26,14 +30,15 @@ export function ExamAttempts({ title, attempts, medium = 'en' }: {
       <h2>{title}</h2>
       {attempts.length ? (
         <ul className="document-list">
-          {attempts.map(({ date, result }) => <li key={date}><time dateTime={date}>{date}</time><strong>{outcomes[medium][result]}</strong></li>)}
+          {attempts.map(({ date, result }) => <li key={date}><time dateTime={date}>{date}</time><strong>{outcomes[examLanguage][result]}</strong></li>)}
         </ul>
-      ) : <p>{empty[medium]}</p>}
+      ) : <p>{empty[examLanguage]}</p>}
     </section>
   );
 }
 
 export function StudentLessons({ student }: { student: StudentProfile }) {
+  const { t: translateInterface } = useLocale();
   return (
     <div className={student.learning.mode === 'passed' ? 'detail-layout practical-layout' : 'detail-layout'}>
       {student.learning.mode === 'passed' ? <>
@@ -41,30 +46,32 @@ export function StudentLessons({ student }: { student: StudentProfile }) {
         <DashboardGuide />
       </> :
         <>
-          <div className="page-heading"><h1>My lessons</h1><p>View practical sessions and test dates for {student.branch}.</p></div>
-          <section className="card detail-card"><h2>Practical lessons</h2><p>Booking opens after the school confirms your DMT written pass.</p>
-            <Link className="text-link" href="/student/theory">Open theory learning <ArrowRight size={16} /></Link></section>
+          <div className="page-heading"><h1><LocalText text={"My lessons"} /></h1><p><LocalText text={"View practical sessions and test dates for"} /> {student.branch}.</p></div>
+          <section className="card detail-card"><h2><LocalText text={"Practical lessons"} /></h2><p><LocalText text={"Booking opens after the school confirms your DMT written pass."} /></p>
+            <Link className="text-link" href="/student/theory"><LocalText text={"Open theory learning"} /> <ArrowRight size={16} /></Link></section>
         </>}
-      <ExamAttempts title="Practical test" attempts={student.exams.practical} />
-      {student.exams.retestOn && <section className="card detail-card"><h2>Next retest</h2><time dateTime={student.exams.retestOn}>{student.exams.retestOn}</time></section>}
+      <ExamAttempts title={translateInterface("Practical test")} attempts={student.exams.practical} />
+      {student.exams.retestOn && <section className="card detail-card"><h2><LocalText text={"Next retest"} /></h2><time dateTime={student.exams.retestOn}>{student.exams.retestOn}</time></section>}
     </div>
   );
 }
 
 export function StudentProgress({ student }: { student: StudentProfile }) {
+  const { t: translateInterface } = useLocale();
   return (
     <>
-      <div className="page-heading"><h1>My progress</h1><p>See your registration and exam milestones.</p></div>
+      <div className="page-heading"><h1><LocalText text={"My progress"} /></h1><p><LocalText text={"See your registration and exam milestones."} /></p></div>
       <div className="records-grid">
-        <section className="card detail-card"><h2>Road to your licence</h2><Journey student={student} /></section>
-        <section className="card detail-card"><h2>Practical training</h2><p>View your lesson allowance, completed sessions and instructor feedback.</p><Link className="text-link" href={student.learning.mode === 'passed' ? '/student/lessons' : '/student/theory'}>
-          {student.learning.mode === 'passed' ? 'View lessons' : 'Open theory learning'} <ArrowRight size={16} /></Link></section>
+        <section className="card detail-card"><h2><LocalText text={"Road to your licence"} /></h2><Journey student={student} /></section>
+        <section className="card detail-card"><h2><LocalText text={"Practical training"} /></h2><p><LocalText text={"View your lesson allowance, completed sessions and instructor feedback."} /></p><Link className="text-link" href={student.learning.mode === 'passed' ? '/student/lessons' : '/student/theory'}>
+          {translateInterface(student.learning.mode === 'passed' ? 'View lessons' : 'Open theory learning')} <ArrowRight size={16} /></Link></section>
       </div>
     </>
   );
 }
 
 export function StudentAccount({ student }: { student: StudentProfile }) {
+  const { t: translateInterface } = useLocale();
   const [card, setCard] = useState<StudentCardData | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -83,34 +90,34 @@ export function StudentAccount({ student }: { student: StudentProfile }) {
 
   return (
     <>
-      <div className="page-heading"><h1>My profile</h1><p>View your enrolment and student card.</p></div>
+      <div className="page-heading"><h1><LocalText text={"My profile"} /></h1><p><LocalText text={"View your enrolment and student card."} /></p></div>
       <div className="records-grid">
         <section className="card detail-card">
           <h2>{student.name}</h2>
           <dl className="detail-facts">
-            <div><dt>Registration</dt><dd>{student.reference}</dd></div>
-            <div><dt>Branch</dt><dd>{student.branch}</dd></div>
-            <div><dt>Vehicle classes</dt><dd>{student.vehicleClasses}</dd></div>
-            <div><dt>Registered on</dt><dd>{student.registeredOn}</dd></div>
+            <div><dt><LocalText text={"Registration"} /></dt><dd>{student.reference}</dd></div>
+            <div><dt><LocalText text={"Branch"} /></dt><dd>{student.branch}</dd></div>
+            <div><dt><LocalText text={"Vehicle classes"} /></dt><dd>{student.vehicleClasses}</dd></div>
+            <div><dt><LocalText text={"Registered on"} /></dt><dd>{student.registeredOn}</dd></div>
           </dl>
         </section>
         <section className="card detail-card">
-          <h2 className="heading-with-icon"><ClipboardList size={22} /> Student card</h2>
-          <p>{student.cardIssued ? 'Issued by your branch.' : 'Your branch has not issued your card yet.'}</p>
-          {student.cardIssued && <button className="button-primary" type="button" disabled={busy} onClick={() => void viewCard()}>View student card</button>}
-          {error && <p role="alert">{error}</p>}
+          <h2 className="heading-with-icon"><ClipboardList size={22} /><LocalText text={"Student card"} /></h2>
+          <p>{translateInterface(student.cardIssued ? 'Issued by your branch.' : 'Your branch has not issued your card yet.')}</p>
+          {student.cardIssued && <button className="button-primary" type="button" disabled={busy} onClick={() => void viewCard()}><LocalText text={"View student card"} /></button>}
+          {error && <p role="alert">{translateInterface(error)}</p>}
         </section>
         <section className="card detail-card">
-          <h2>Digital student ID</h2>
-          <p>Use this ID for attendance scans at your branch.</p>
+          <h2><LocalText text={"Digital student ID"} /></h2>
+          <p><LocalText text={"Use this ID for attendance scans at your branch."} /></p>
           <DigitalId kind="student" label="Show digital student ID" className="button-primary" />
         </section>
         <section className="card detail-card" id="payments">
-          <h2 className="heading-with-icon"><Wallet size={22} /> Payments</h2>
-          <p>Online payments are not available yet.</p>
+          <h2 className="heading-with-icon"><Wallet size={22} /><LocalText text={"Payments"} /></h2>
+          <p><LocalText text={"Online payments are not available yet."} /></p>
         </section>
       </div>
-      {card && <section className="card detail-card student-digital-card" aria-label="Issued student card"><StudentCard card={card} /></section>}
+      {card && <section className="card detail-card student-digital-card" aria-label={translateInterface("Issued student card")}><StudentCard card={card} /></section>}
     </>
   );
 }

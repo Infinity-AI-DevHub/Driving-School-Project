@@ -11,6 +11,7 @@ export const branchIdSchema = z.uuid();
 export const registrationIdSchema = z.string().regex(/^[1-9]\d{0,19}$/).refine((value) => /^\d+$/.test(value) && BigInt(value) <= maxId);
 export const registrationSchema = z.object({
   requestId: z.uuid(),
+  enquiryId: z.uuid().optional(),
   legacyReference: optionalText(64),
   registeredOn: date,
   referredBy: optionalText(160),

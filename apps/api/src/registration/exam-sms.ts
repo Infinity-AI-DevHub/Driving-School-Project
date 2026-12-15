@@ -1,9 +1,12 @@
-import { BadRequestException, HttpException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, HttpException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import type { OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import type { RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
+import { config } from '../infrastructure/config';
 import { Connections } from '../infrastructure/connections';
 import { SmsService } from '../messaging/messaging.module';
 import { sriLankanMobile } from '../messaging/textlk';
+import type { DmtDetails } from './dmt-contracts';
 import { DmtRepository } from './dmt-repository';
 
 const examTypes = ['written', 'practical', 'retest'] as const;
@@ -15,10 +18,21 @@ type DispatchRow = RowDataPacket & { status: DispatchStatus };
 type PhoneRow = RowDataPacket & { telephone: string | null };
 
 const sriLankaDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Colombo', dateStyle: 'short' });
+const sriLankaHour = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Colombo', hour: 'numeric', hourCycle: 'h23' });
 const examLabel = { written: 'written test', practical: 'practical test', retest: 'retest' };
 
+function scheduled(details: DmtDetails, { examType, date }: ExamNotice) {
+  return examType === 'retest' ? details.retestOn === date :
+    details[examType].some((attempt) => attempt.date === date && attempt.result === 'Scheduled');
+}
+
+type DueReminder = RowDataPacket & ExamNotice & { id: string; branch: string; telephone: string };
+
 @Injectable()
-export class ExamSms {
+export class ExamSms implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(ExamSms.name);
+  private timer?: NodeJS.Timeout;
+  private running = false;
   constructor(private readonly sms: SmsService, private readonly dmt: DmtRepository, private readonly connections: Connections) {}
 
   get enabled() {
@@ -28,9 +42,7 @@ export class ExamSms {
   async send(branchId: string, id: string, staffId: string, { examType, date }: ExamNotice) {
     const gateway = this.sms.getGateway();
     const { details } = await this.dmt.get(branchId, id);
-    const scheduled = examType === 'retest' ? details.retestOn === date :
-      details[examType].some((attempt) => attempt.date === date && attempt.result === 'Scheduled');
-    if (!scheduled || date < sriLankaDate.format(new Date())) {
+    if (!scheduled(details, { examType, date }) || date < sriLankaDate.format(new Date())) {
       throw new BadRequestException('Choose a saved exam or retest scheduled for today or later');
     }
 
@@ -72,11 +84,101 @@ export class ExamSms {
       return { status: rows[0]?.status ?? 'unknown' };
     }
 
+    return this.deliver(gateway, recipient, id, { examType, date });
+  }
+
+  get automaticEnabled() {
+    return this.enabled && (config.DMT_AUTO_REMINDERS === 'true' || config.SMS_AUTOMATION_ENABLED === 'true');
+  }
+
+  onModuleInit() {
+    if (!this.automaticEnabled) return;
+    this.timer = setInterval(() => void this.remind(), 60_000).unref();
+    void this.remind();
+  }
+
+  onModuleDestroy() {
+    clearInterval(this.timer);
+  }
+
+  private async remind() {
+    const now = new Date();
+    if (this.running || Number(sriLankaHour.format(now)) < 9) return;
+    this.running = true;
+    try {
+      const date = sriLankaDate.format(new Date(now.getTime() + 86_400_000));
+      const [due] = await this.connections.mysql.execute<DueReminder[]>(
+        `WITH latest AS (
+           SELECT r.id, r.branch_id AS branch, JSON_UNQUOTE(JSON_EXTRACT(r.application,'$.personalPhone')) AS telephone, d.details
+           FROM learner_dmt_revisions d JOIN learner_registrations r ON r.id=d.registration_id
+           WHERE d.revision=(SELECT MAX(revision) FROM learner_dmt_revisions WHERE registration_id=d.registration_id)
+         ), notices AS (
+           SELECT l.id,l.branch,l.telephone, t.examType
+           FROM latest l CROSS JOIN (
+             SELECT 'written' AS examType UNION ALL SELECT 'practical' UNION ALL SELECT 'retest'
+           ) t
+           WHERE (t.examType = 'retest' AND JSON_UNQUOTE(JSON_EXTRACT(l.details,'$.retestOn')) = ?)
+             OR (t.examType <> 'retest' AND JSON_CONTAINS(
+               JSON_EXTRACT(l.details,CONCAT('$.',t.examType)), JSON_OBJECT('date',?,'result','Scheduled')
+             ))
+         )
+         SELECT CAST(n.id AS CHAR) AS id,n.branch,n.telephone,n.examType,? AS date
+         FROM notices n
+         WHERE REGEXP_LIKE(TRIM(n.telephone), '^\\+?[0-9 ()-]+$')
+           AND REGEXP_REPLACE(TRIM(n.telephone), '[ ()+-]', '') REGEXP '^(0|94|0094)?7[0-9]{8}$'
+           AND (n.examType='retest' OR NOT EXISTS (
+             SELECT 1 FROM latest l WHERE l.id=n.id AND JSON_UNQUOTE(JSON_EXTRACT(l.details,'$.retestOn'))=?
+           ))
+           AND NOT EXISTS (
+             SELECT 1 FROM learner_sms_dispatches s WHERE s.registration_id=n.id AND s.exam_date=? AND
+               (s.exam_type=n.examType OR n.examType='retest')
+           )
+         ORDER BY n.id,n.examType LIMIT 40`, [date, date, date, date, date],
+      );
+      for (const notice of due) {
+        if (date !== sriLankaDate.format(new Date(Date.now() + 86_400_000))) break;
+        const recipient = sriLankanMobile(notice.telephone);
+        if (recipient && await this.claimReminder(notice)) {
+          await this.deliver(this.sms.getGateway(), recipient, notice.id, notice);
+        }
+      }
+    } catch {
+      this.logger.error('Could not process DMT reminder batch');
+    } finally {
+      this.running = false;
+    }
+  }
+
+  private async claimReminder(notice: DueReminder) {
+    const db = await this.connections.mysql.getConnection();
+    try {
+      await db.beginTransaction();
+      const { details } = await this.dmt.lockAndGet(db, notice.branch, notice.id);
+      if (!scheduled(details, notice) || (notice.examType !== 'retest' && details.retestOn === notice.date)) {
+        await db.rollback();
+        return false;
+      }
+      await db.execute(
+        `INSERT INTO learner_sms_dispatches (registration_id,exam_type,exam_date,requested_by,requested_at,status)
+         VALUES (?,?,?,NULL,UTC_TIMESTAMP(),'sending')`, [notice.id, notice.examType, notice.date],
+      );
+      await db.commit();
+      return true;
+    } catch (error) {
+      await db.rollback();
+      if ((error as { code?: string } | null)?.code === 'ER_DUP_ENTRY') return false;
+      throw error;
+    } finally {
+      db.release();
+    }
+  }
+
+  private async deliver(gateway: ReturnType<SmsService['getGateway']>, recipient: string, id: string, { examType, date }: ExamNotice) {
     const result = await gateway.send(recipient, `Ruwansiri Driving School: Your DMT ${examLabel[examType]} is scheduled for ${date}. Contact your branch for details.`);
     await this.connections.mysql.execute(
       `UPDATE learner_sms_dispatches SET status = ?, provider_reference = ?, completed_at = UTC_TIMESTAMP()
        WHERE registration_id = CAST(? AS UNSIGNED) AND exam_type = ? AND exam_date = ?`,
-      [result.status, result.status === 'accepted' ? result.providerReference : null, ...key],
+      [result.status, result.status === 'accepted' ? result.providerReference : null, id, examType, date],
     );
     return { status: result.status };
   }

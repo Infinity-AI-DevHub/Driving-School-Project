@@ -16,3 +16,11 @@
   .users-account-row { gap: 8px; }
   .users-avatar { width: 32px; height: 32px; }
 }
+
+.users-account-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.users-account-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+@media (max-width: 560px) { .users-account-actions { justify-content: flex-start; } }
+
+.users-bulk-toolbar { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: 12px; }
+.users-bulk-toolbar p { color: #645576; margin-top: 4px; }
+.users-print-check { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; padding: 0 6px; }

@@ -1,5 +1,7 @@
 'use client';
 
+import { LocalText, useLocale } from '../localization/locale';
+
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
@@ -8,10 +10,13 @@ import { Dashboard } from '../learner/dashboard';
 import { ProfilePhotoGate } from '../identity/profile-photo-gate';
 import { LearnerShell } from '../learner/shell';
 import { LearningUi } from './learning/learning-ui';
+import { AppearancePreferences } from '../settings/appearance';
+import { SettingsPanel } from '../settings/settings-panel';
 import { StudentAccount, StudentLessons, StudentProgress } from './sections';
 import type { StudentProfile } from './student-data';
 
 export function StudentPortal() {
+  const { t: translateInterface } = useLocale();
   const router = useRouter();
   const pathname = usePathname();
   const [profile, setProfile] = useState<StudentProfile | null>(null);
@@ -60,22 +65,25 @@ export function StudentPortal() {
 
   if (!profile) return (
     <main className="office-main">
-      {error ? <p className="staff-error" role="alert">{error} <Link href="/login">Return to sign in</Link></p> :
-        <p role="status">Opening the student portal…</p>}
+      {error ? <p className="staff-error" role="alert">{translateInterface(error)} <Link href="/login"><LocalText text={"Return to sign in"} /></Link></p> :
+        <p role="status"><LocalText text={"Opening the student portal…"} /></p>}
     </main>
   );
 
   const section = pathname.split('/')[2];
-  return (
+  return <>
+    <AppearancePreferences audience="student" />
     <ProfilePhotoGate kind="student" signOut={() => void signOut()}>
       <LearnerShell student={{ name: profile.name, busy, mode: profile.learning.mode, signOut: () => void signOut() }}>
-        {error && <p className="staff-error" role="alert">{error}</p>}
-        {section === 'lessons' ? <StudentLessons student={profile} /> :
+        {error && <p className="staff-error" role="alert">{translateInterface(error)}</p>}
+        {section === 'settings' ? <><div className="operations-page-header"><h1><LocalText text={"Settings"} /></h1></div>
+          <SettingsPanel audience="student" onName={(name) => setProfile({ ...profile, name })} /></> :
+          section === 'lessons' ? <StudentLessons student={profile} /> :
           section === 'theory' ? (profile.learning.mode === 'passed' ? <StudentLessons student={profile} /> :
             <LearningUi student={profile} refreshAccess={refreshAccess} />) :
           section === 'progress' ? <StudentProgress student={profile} /> :
           section === 'profile' ? <StudentAccount student={profile} /> : <Dashboard student={profile} />}
       </LearnerShell>
     </ProfilePhotoGate>
-  );
+  </>;
 }

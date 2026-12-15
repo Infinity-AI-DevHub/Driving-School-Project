@@ -26,6 +26,7 @@ const staffFields = z.object({
 function validAccess({ role, branchIds, instructorTitle }: z.infer<typeof staffFields>) {
   if (instructorTitle && role !== 'instructor') return false;
   if (new Set(branchIds).size !== branchIds.length) return false;
+  if (role === 'front_desk') return branchIds.length === 1;
   return role === 'owner' ? branchIds.length === 0 : branchIds.length > 0;
 }
 

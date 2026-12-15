@@ -26,3 +26,5 @@
 .owner-administration[open] > summary { margin-bottom: 14px; }
 @media(max-width: 850px) { .staff-insights-charts { grid-template-columns: minmax(0,1fr); } }
 @media(max-width: 620px) { .staff-insights-kpis { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+
+.staff-insights-charts[data-single='true'] { grid-template-columns: minmax(0, 1fr); }

@@ -3,7 +3,7 @@ export type Plan = {
   instructor: string | null; vehicle: string | null; instructorId: string | null; vehicleId: string | null;
 };
 export type Booking = {
-  id: string; classCode: string; instructor: string; instructorId: string; student: string; vehicle: string;
+  id: string; slotId: string; cancelled: number; moved: number; canMove: number; classCode: string; instructor: string; instructorId: string; student: string; vehicle: string;
   startsAt: string; started: number; completed: number; canScan: number; topics: string[] | null; score: number | null; comments: string | null;
 };
 

@@ -67,21 +67,23 @@ To run the staff access integration tests against a disposable local database, c
 
 ## Branch registrations and student cards
 
-Apply the migrations before using `/office/registration`. From `/staff`, front-desk officers and owners can choose an accessible branch, open a new application, and save it. MySQL assigns a reference such as `RS-000001`. Use **Issue student card** on a saved registration to record the issuance and open the printable card. Main office employees can review registration summaries and issued cards and manage DMT records for their assigned branches. Owners can manage DMT records in any branch.
+Apply the migrations before using `/office/registration`. From `/staff`, front-desk officers and owners can open a new application and save it. Front desk opens its one assigned branch automatically. In a new application, browse single-vehicle or bundled training packages, search by vehicle or class, and compare the lesson counts and prices. MySQL assigns a reference such as `RS-000001`. Use **Issue student card** on a saved registration to record the issuance and open the printable card. Main office employees can review registration summaries and issued cards and manage DMT records for their assigned branches. Owners can manage DMT records in any branch.
 
-The form records that the learner signed the paper declaration. Uploads, deposits and external DMT submissions remain pending. Students can view their own issued card in the signed-in portal. The printable card follows the photographed form. It prefills the membership number, registration date, name, address, phone, NIC and requested vehicle classes. The card fills its written and practical test slots, SM/MT reference and retest date from the latest DMT record. Payment and signature lines are for manual completion.
+The form records that the learner signed the paper declaration. Signed application images, deposits and instalments can be handled from the branch register. External DMT submissions remain pending. Students can view their own issued card in the signed-in portal. The printable card follows the photographed form. It prefills the membership number, registration date, name, address, phone, NIC and requested vehicle classes. The card fills its written and practical test slots, SM/MT reference and retest date from the latest DMT record. Payment and signature lines are for manual completion.
 
 To run the registration integration tests against a disposable local database, create a front-desk account assigned to one branch and a main office account with access to the same branch. Set `REGISTRATION_TEST_FRONT_DESK` and `REGISTRATION_TEST_MAIN_OFFICE` to their emails and `REGISTRATION_TEST_PASSWORD` to their common fixture password. Run `npm run test:registration -w @ruwansiri/api`. Optional `REGISTRATION_TEST_API` and `STAFF_TEST_WEB_ORIGIN` override the local defaults. This test creates a fictional registration and issues its card.
 
-### DMT exam records
+### Main office DMT operations
 
-From a learner’s row in the branch register, select **DMT record** to enter the SM/MT reference, learner’s permit received date, written and practical attempts and their outcomes, and the next retest date. Save the record and reopen the issued card to print the updated dates. The card has three date slots for each exam type and omits cancelled attempts. The DMT editor retains the full list. Staff enter these records manually.
+From a learner’s row in the branch register, select **Open DMT case** to enter the SM/MT reference, learner’s permit received date, written and practical attempts and their outcomes, and the next retest date. Save the record and reopen the issued card to print the updated dates. The card has three date slots for each exam type and omits cancelled attempts. The DMT editor retains the full list. Staff enter these records manually.
+
+Open the branch DMT queue to find registrations with missing documents, scheduled follow-ups or issued licences. A case shows the branch’s document checklist and signed application, paperwork status, follow-up date and notes. Record the licence number and issue date after the paperwork is accepted and a practical pass is recorded. Main office staff manage their assigned branches, and owners can manage every branch. Staff handle submissions and correspondence directly with DMT.
 
 ## SMS and payment gateway settings
 
 SMS defaults to disabled. To enable Text.lk, set `SMS_PROVIDER=textlk`, `TEXTLK_API_TOKEN` to the real token, and `TEXTLK_SENDER_ID` to an approved sender ID in the API's private environment. Restart the API after applying migrations. The placeholder token cannot enable sending. The backend uses the [Text.lk v3 Bearer-token API](https://text.lk/docs/send-sms/).
 
-Main office staff and owners can open a learner’s **DMT record**, select a saved future or same-day exam or retest, and confirm **Send exam SMS**. The application sends to the learner’s registered Sri Lankan mobile. It records provider acceptance separately from delivery and submits each learner, exam type and date once. For a rejected or uncertain result, review the Text.lk dashboard before contacting the learner. Saving exam dates alone sends no SMS.
+Main office staff and owners can open a learner’s **DMT case**, select a saved future or same-day exam or retest, and confirm **Send exam SMS**. The application sends to the learner’s registered Sri Lankan mobile. It records provider acceptance separately from delivery and submits each learner, exam type and date once. For a rejected or uncertain result, review the Text.lk dashboard before contacting the learner. Set `DMT_AUTO_REMINDERS=true` alongside valid Text.lk settings to enable automatic reminders. The API checks every minute from 9:00 a.m. Sri Lanka time on the calendar day before the exam or retest. A date first saved during that window is eligible at the next check. The worker uses current dates and skips cancelled exams, past dates and invalid learner mobiles. The case lists recorded SMS outcomes. A matching manual or automatic dispatch uses the same record and an uncertain send is held for provider review.
 
 Run `npm run build -w @ruwansiri/api` and `npm run test:sms -w @ruwansiri/api` to verify the adapter with intercepted requests. Run the registration suite with SMS disabled against a disposable local database.
 
@@ -89,15 +91,15 @@ Run `npm run build -w @ruwansiri/api` and `npm run test:sms -w @ruwansiri/api` t
 
 ## Shared sign-in and student portal
 
-Open `/login` for all accounts. Staff sign in with their email and land at `/staff`. Students use their registered mobile number and land at `/student` in the designed learner portal. The student can view their own enrolment, written and practical exam records, licence progress and issued digital student card. The sample dashboard at `/` remains available separately. Instructor allocation, confirmed practical scheduling, online payments and production activation are pending.
+Open `/login` for all accounts. Staff sign in with their email and land at `/staff`. Students use their registered mobile number and land at `/student` in the designed learner portal. The student can view their own enrolment, written and practical exam records, licence progress and issued digital student card. The sample dashboard at `/` remains available separately. Instructor allocation and confirmed practical scheduling are available after a recorded written pass. Online payments and production activation are pending.
 
 For local testing, register a fictional learner using a `.example` email and a Sri Lankan mobile format, and note the numeric part of the registration reference without leading zeroes. Build the API and apply migrations. Pipe a password of 15–128 characters to `npm run student:test-account -w @ruwansiri/api -- <registration-id>` from a trusted terminal. The command requires a loopback web origin. Sign in using the registered mobile number without its leading zero. To run the integration test, set `STUDENT_TEST_MOBILE`, `STUDENT_TEST_PASSWORD` and `STUDENT_TEST_REFERENCE`, then run `npm run test:student -w @ruwansiri/api`.
 
 ## Fleet
 
-Open **Staff portal → Open fleet** to register vehicles, schedule maintenance or repairs, and log fuel against a vehicle. Maintenance jobs can be marked in service, completed or cancelled. The fleet view shows the highest recorded odometer, service due dates and per-vehicle fuel totals. Fleet maintenance and fuel entries support receipt references. Vehicle handover expenses support receipt images. Charging entries and WegaGPS integration remain pending.
+Open **Staff portal → Open fleet** to register vehicles, schedule maintenance or repairs, and log fuel against a vehicle. Maintenance jobs can be marked in service, completed or cancelled. The fleet view shows the highest recorded odometer, service due dates and per-vehicle fuel totals. Fleet maintenance and fuel entries support receipt references. Vehicle handover expenses support receipt images. Charging entries remain pending. Fleet tracking opens the GPS workspace and uses the WegaGPS odometer once a tracker supplies a distance counter.
 
-Owners can manage all branches. Front desk can manage assigned branches, and main office can review assigned branches. Apply migrations before opening the fleet workspace. To test against a disposable database, set `FLEET_TEST_FRONT_DESK` and `FLEET_TEST_MAIN_OFFICE` to test account emails and `FLEET_TEST_PASSWORD` to their shared fixture password. Run `npm run test:fleet -w @ruwansiri/api`. Optional `FLEET_TEST_API` and `STAFF_TEST_WEB_ORIGIN` override local defaults. The test creates fleet records.
+Owners register vehicles and manage all branches. Front-desk staff can record maintenance and fuel for their assigned branch. Main office can review assigned branches. Apply migrations before opening the fleet workspace. To test against a disposable database, set `FLEET_TEST_OWNER`, `FLEET_TEST_FRONT_DESK`, and `FLEET_TEST_MAIN_OFFICE` to test account emails and `FLEET_TEST_PASSWORD` to their shared fixture password. Run `npm run test:fleet -w @ruwansiri/api`. Optional `FLEET_TEST_API` and `STAFF_TEST_WEB_ORIGIN` override local defaults. The test creates fleet records.
 
 ## Training pricing
 
@@ -142,3 +144,82 @@ Apply migration 014 for instructor titles. Owners can choose **Assistant Instruc
 Owners can open **Staff → Users** to search and edit staff or student accounts. Staff edits include access role and assigned branches. Student edits include names, email and sign-in mobile.
 
 The staff overview uses live branch counts. The owner can filter by branch and select a 7-, 30- or 90-day activity window. Select a chart period to inspect its total or a branch bar to filter the dashboard. Workspaces and branch and staff administration remain available below the charts.
+
+Apply migration 015 for group practical training. Instructors choose the maximum number of students when publishing a slot. In **Training → Availability**, instructors can move or cancel an upcoming slot for everyone. In **My Lessons**, students can reschedule their own upcoming bookings or see any cancelled bookings and rebook the returned lesson credit.
+
+
+Apply migration 016 for the front-desk workspace. Open **Learner registrations → Enquiries** to create and convert enquiries. Choose **Documents & payments** on a registration to track the physical checklist, file signed application images, record collected deposits or instalments, and print receipts. In **Vehicle handover**, eligible fuel, maintenance and repair expenses can be linked to matching Fleet records. Accounting posting and online checkout remain separate.
+
+For local fictional fixtures only, enable `DEMO_LOGIN_ENABLED` on the API and `NEXT_PUBLIC_DEMO_LOGIN_ENABLED` on the web. Demo aliases are restricted to the six configured fixture accounts. Use the owner, front desk, main office, instructor, student or practical student demo username. Demo credentials are kept in the private local fixture notes.
+
+
+### Front-desk payment desk
+
+Open **Staff → Payments** and search by student name or registration number. Review the balance, choose a deposit or instalment, and enter a partial amount or use **Full balance**. For cash, enter the tender received to calculate change. Record approved card-terminal payments or confirmed bank transfers with their transaction reference. The app saves the payment and issues a printable receipt with the cashier, method and amount. Previous receipts can be reopened from the learner’s payment history.
+
+Apply migration 018 for cash tender on receipts. Card and bank-transfer settlement takes place through their respective external channels. Online gateway checkout still requires a selected provider.
+
+
+Apply migration 019 for split tenders and instalment schedules. **Create schedule** lets a cashier divide the current outstanding balance across up to twelve due dates. Payments reduce the oldest unpaid instalment first. **Split** lets a cashier allocate one checkout amount among cash, card and bank transfer. The whole checkout receives one receipt with a tender breakdown. Confirm card or transfer settlement through its external channel before recording it.
+
+On mobile the bottom bar shows three destinations and **More**. When a destination opens from More, it appears in the bottom bar until another destination is selected. Available destinations follow each account’s permissions and the student’s theory or practical stage.
+
+### Account settings and contact approvals
+
+Apply migration 020. Staff and students can open **Settings** from their navigation. The page supports a display name, text-size presets, reduced motion, and changing a password with the current password. Mobile uses a more compact initial text size, and **Device default** restores the responsive setting.
+
+Submit a replacement email or mobile number for owner review. Owners open **Contact approvals**, verify control of the new contact with the account holder, then approve or reject. Approval activates the contact. Changing a staff sign-in email or student sign-in mobile signs that account out. Past contact values appear only in the owner’s review history. A request to reuse a previous value requires confirmation before submission.
+
+### Printing identity cards
+
+Open **Digital ID** to view or print your own student or employee card. Owners can also use **User Management → Print ID** next to any staff or student account. Select **Actual size** or **100%** in the print dialog. Both cards use the ID-1 dimensions of 85.60 × 53.98 mm. A narrow screen can scroll the preview horizontally. Printed cards carry the same QR as the account’s digital card.
+
+For multiple cards, select people in either User Management list and choose **Set up print sheet**. The selection carries across the staff and student lists. Choose A4 portrait or landscape, set a width from 60 to 180 mm, and choose cards per sheet and copies per person. Height follows the ID-1 proportions. The layout caps the count at the amount that fits and adds pages as needed. Each job supports up to 50 selected accounts and 100 total cards.
+
+### Practical lesson topics by vehicle class
+
+Apply migration 021. As an owner, open **Training → Configure lesson topics**, select a vehicle class and save its ordered checklist. All 14 supplied topics are available to add. The initial CE checklist includes all 14 topics. Other classes start with the general checklist, and the owner can add gas filling, trailer attachment and detachment, trailer and machine leveling, or loading and unloading wherever applicable.
+
+Instructors see the booked class’s topics when they complete attendance. Students can expand the checklist for each class in their package from **My lessons**. Completed sessions retain the topic names recorded at the time.
+
+### WegaGPS fleet and lesson tracking
+
+Apply migration 022 and open **GPS tracking**. Owners can view every branch or select one. Front desk and main office can see their assigned fleet. The live map shows known ignition state, direction, last fix and speed. The stale and moving filters help identify vehicles needing attention. Use the vehicle list to open the tracker link, odometer, position details, and historical route, summary, trips, stops and events. Date filters use Sri Lanka time and support periods of up to seven days.
+
+In **Lesson archive**, owners can browse completed lessons across branches and instructors can browse sessions they taught. Students open their own route through **My lessons → Completed → View lesson route**. The report covers the recorded attendance interval and shows vehicle distance, minimum recorded speed, average speed and maximum speed where supplied. Group lessons can share the same vehicle trace.
+
+`WEGAGPS_ENABLED=false` and `WEGAGPS_API_KEY=WEGAGPS_API_KEY_PLACEHOLDER` are the defaults in the API environment example. Set the actual account token in the private API environment and enable the feed when WegaGPS grants access. Owners can enter numeric WegaGPS device IDs before activation and browse the provider’s tracker directory after activation. Link trackers once their identities are confirmed. History is matched to effective tracker assignments, and the GPS odometer advances from the registered opening value once a provider distance counter reports. Availability depends on installed sensors, provider permissions and retention. The browser maps use MapLibre with OpenFreeMap Liberty tiles.
+
+Run `npm run build -w @ruwansiri/api` and `GPS_TEST_DATABASE_URL=<local_mysql_url> npm run test:gps -w @ruwansiri/api` against a local MySQL account allowed to create a disposable schema. A live activation check must verify the account’s WebSocket session, device mappings, sensor readings, report availability and counter units.
+
+### Text.lk SMS centre
+
+Apply migration 023 and open **SMS centre** as an owner. Search for registered students or enter other Sri Lankan mobile numbers. Draft an announcement or start from a template, then review the message and deduplicated recipient list before confirming. A send can include up to 50 unique recipients. The history shows queued, accepted, rejected, skipped and uncertain outcomes. DMT exam and retest outcomes continue to appear on the learner’s DMT case.
+
+The example environment uses `SMS_PROVIDER=disabled`, `TEXTLK_API_TOKEN=API_TOKEN_PLACEHOLDER` and `TEXTLK_SENDER_ID=SENDER_ID_PLACEHOLDER`. Once Text.lk approves the sender, set the real token and approved sender ID in the private API environment, then set `SMS_PROVIDER=textlk`. Previewing is available while sending is disabled. Enable `SMS_AUTOMATION_ENABLED=true` for registration confirmations, payment receipts, due-instalment reminders, practical booking confirmations and changes, lesson reminders, DMT exam and retest reminders, exam record updates and licence issuance notices. `DMT_AUTO_REMINDERS=true` can also enable exam reminders independently. Lesson reminders cover bookings approaching 24 hours before their start and skip lessons within an hour of starting.
+
+`SMS_FLEET_ALERTS_ENABLED=true` enables the movement-without-handover alert when GPS and SMS automation are active. It uses recent GPS fixes and sends at most one SMS per vehicle, owner and Sri Lanka calendar day. The owner must have an approved mobile number in Settings. Keep this alert disabled until live GPS, recipients and handover timing are checked. [Text.lk API documentation](https://text.lk/docs/send-sms/)
+
+### Interface language
+
+Users can switch between English, Sinhala and Tamil in **Settings → Interface language**. The preference follows the account across devices. The shared sign-in page also has a browser-local selector. The catalogue covers shared navigation, sign-in, settings and common workflow labels across the portals, including registration, practical training, fleet, billing and identity cards. Some dynamic messages and authored content still fall back to English. The registered theory medium controls theory learning and mock exams.
+
+Owners can use **GPS tracking → Fleet insights** to compare linked-vehicle activity and view tracker health. Select a tracker and open **Tracker history** to load its route, scrub replay, inspect events and geofence visits, or download XLSX, CSV, KML and GPX. On the fleet map, select a geofence to filter last-known vehicle positions by its boundary.
+
+Open **Fleet → Unassigned vehicles** to complete an imported vehicle’s details. Verify the plate and enter the branch, make, model, class, fuel type and opening odometer. Its tracker stays linked when the record moves into the branch.
+
+In **GPS tracking → Fleet insights**, load a three- or seven-day trend. The current day is partial. Under **All branches**, enable daily fleet reports to receive the previous completed Sri Lanka day's report in the same workspace. Tracker health includes raw readings where available and a read-only provider capability check.
+
+On the live vehicle map, select a vehicle to pin its current location, recent stops, and GPS events with known coordinates. Choose the history window or filter by event type. Select a marker for its details, or choose **All vehicles** to return to the fleet view.
+
+The staff home page opens role-specific tasks. Front desk staff can save one incomplete application per branch, then resume or discard it. Payment checkout shows the current balance, collection amount and remaining balance before the final confirmation. Main office staff can choose a DMT work queue. Owner attention links open the overdue instalment, released vehicle, and stale tracker views.
+
+### Employee attendance
+
+Apply migration 029. Provision a dedicated account for the selected branch with `npm run staff:attendance -w @ruwansiri/api -- <branch-uuid> attendance`, passing the password through standard input. Additional kiosk usernames start with `attendance-`. Sign in through the shared login on the branch phone. Choose **Check in** or **Check out**, then scan the employee's digital or printed ID. Allow camera access on the phone and use HTTPS outside localhost.
+
+Employees who are signed in but off shift can open their digital ID from the attendance lock screen. The portal unlocks once the scan is recorded. Active sessions lose staff access after check-out. Owners are exempt and can review recent shifts or sign out a phone from **Staff attendance**. Student lesson attendance remains in Practical training.
+
+The staff access integration test requires a checked-out disposable instructor in the kiosk's branch. Set `STAFF_TEST_KIOSK_USERNAME` and `STAFF_TEST_KIOSK_PASSWORD` alongside the existing test credentials. Other operational HTTP tests using employees require those test employees to be checked in beforehand.
+
+Owners can review the live Text.lk balance in **SMS centre**. A balance of 100 units or less shows a top-up warning. If the balance cannot be checked, the panel reports the issue without treating it as zero credit. The latest send issue gives a safe next step. Owner **GPS tracking** shows WegaGPS session, connection, snapshot and storage warnings above the map.

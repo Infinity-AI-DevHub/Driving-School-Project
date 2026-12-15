@@ -1,5 +1,7 @@
 'use client';
 
+import { LocalText, useLocale } from '../localization/locale';
+
 import { ArrowRight, BookOpen, CalendarDays, CarFront, ChartNoAxesColumnIncreasing, ChevronRight, Wallet } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -7,6 +9,7 @@ import { useEffect, useState } from 'react';
 import { apiRequest } from '../../lib/api';
 import { slotTime, type Booking, type Plan } from '../training/training-data';
 import type { StudentProfile } from '../student/student-data';
+import { DigitalId } from '../identity/digital-id';
 import { learner, lessons } from './demo';
 import { Journey, LessonSummary } from './widgets';
 
@@ -18,6 +21,7 @@ const shortcuts = [
 ];
 
 export function Dashboard({ student }: { student?: StudentProfile } = {}) {
+  const { t: translateInterface } = useLocale();
   const prefix = student ? '/student' : '';
   const hasPassed = student?.learning.mode === 'passed';
   const [training, setTraining] = useState<{ plan: Plan[]; bookings: Booking[]; asOf: string }>();
@@ -30,8 +34,8 @@ export function Dashboard({ student }: { student?: StudentProfile } = {}) {
       .catch(() => { if (!controller.signal.aborted) setTrainingUnavailable(true); });
     return () => controller.abort();
   }, [hasPassed]);
-  const nextBooking = training?.bookings.filter(({ completed, started, canScan, startsAt }) =>
-    !completed && (started || canScan || startsAt > training.asOf)).at(-1);
+  const nextBooking = training?.bookings.filter(({ completed, cancelled, started, canScan, startsAt }) =>
+    !completed && !cancelled && (started || canScan || startsAt > training.asOf)).sort((a,b) => Number(Boolean(b.started))-Number(Boolean(a.started)) || a.startsAt.localeCompare(b.startsAt))[0];
   const completedCount = training?.bookings.filter(({ completed }) => completed).length ?? 0;
   const remaining = training?.plan.reduce((sum, item) => sum + item.remaining, 0) ?? 0;
   const allowance = training?.plan.reduce((sum, item) => sum + item.lessons + item.paid, 0) ?? 0;
@@ -41,9 +45,9 @@ export function Dashboard({ student }: { student?: StudentProfile } = {}) {
   return (
     <>
       <div className="page-heading">
-        <h1>Hi, {firstName}! <span className="wave" aria-hidden="true">✦</span></h1>
-        <p>Here’s what’s next on your way to a driving licence.</p>
-        {!student && <Link className="text-link" href="/login">Sign in <ArrowRight size={16} /></Link>}
+        <h1>{translateInterface('Hello, {name}!').replace('{name}', () => firstName)} <span className="wave" aria-hidden="true">✦</span></h1>
+        <p><LocalText text={"Here’s what’s next on your way to a driving licence."} /></p>
+        {!student && <Link className="text-link" href="/login"><LocalText text={"Sign in"} /> <ArrowRight size={16} /></Link>}
       </div>
 
       <div className="dashboard-grid">
@@ -53,41 +57,43 @@ export function Dashboard({ student }: { student?: StudentProfile } = {}) {
             <Image className="hero-car" src="/learner-car.webp" alt="" width={900} height={467} sizes="(max-width: 700px) 220px, 410px" preload />
             <div className="hero-content">
               {student ? <>
-                <span className="hero-label"><CarFront size={15} /> Learner account</span>
-                <h2 id="next-lesson">{hasPassed ? 'Practical training' : 'Your written exam'}</h2>
+                <span className="hero-label"><CarFront size={15} /> <LocalText text={"Learner account"} /></span>
+                <h2 id="next-lesson">{translateInterface(hasPassed ? 'Practical training' : 'Your written exam')}</h2>
                 <p>{student.branch} · {student.reference}</p>
                 <Link href={hasPassed ? '/student/lessons' : '/student/theory'} className="button-primary">
-                  {hasPassed ? 'Practical lessons' : 'Open theory learning'} <ArrowRight size={17} />
+                  {translateInterface(hasPassed ? nextBooking ? 'View appointment' : 'Book a lesson' : 'Practise for the written exam')} <ArrowRight size={17} />
                 </Link>
+                {!hasPassed && <p><LocalText text="Contact your branch if your written exam result is missing." /></p>}
               </> : <>
-              <span className="hero-label"><CarFront size={15} /> Next lesson</span>
+              <span className="hero-label"><CarFront size={15} /> <LocalText text={"Next lesson"} /></span>
               <h2 id="next-lesson">{lessons[0].title}</h2>
               <p><CalendarDays size={16} /> {lessons[0].date}<br className="mobile-break" /><span className="hero-time"><span aria-hidden="true">·</span> {lessons[0].time}</span></p>
-              <Link href={`/lessons?lesson=${lessons[0].id}`} className="button-primary">Lesson details <ArrowRight size={17} /></Link>
+              <Link href={`/lessons?lesson=${lessons[0].id}`} className="button-primary"><LocalText text={"Lesson details"} /> <ArrowRight size={17} /></Link>
               </>}
             </div>
           </section>
 
+          {student && <DigitalId kind="student" label="Show digital student ID" className="dmt-secondary" />}
           <section className="dashboard-section" aria-labelledby="quick-heading">
-            <h2 id="quick-heading">Quick access</h2>
+            <h2 id="quick-heading"><LocalText text={"Quick access"} /></h2>
             <div className="shortcut-grid">
               {shortcuts.filter(({ href }) => !student || (hasPassed ? href !== '/theory' : href !== '/lessons')).map(({ href, title, detail, icon: Icon, color }) => (
                 <Link key={href} href={prefix + href} className="shortcut card">
                   <span className={`tile-icon ${color}`}><Icon size={22} /></span>
-                  <strong>{title}</strong><small>{detail}</small>
+                  <strong>{translateInterface(title)}</strong><small>{translateInterface(detail)}</small>
                 </Link>
               ))}
             </div>
           </section>
 
           {(!student || hasPassed) && <section className="dashboard-section" aria-labelledby="upcoming-heading">
-            <div className="section-heading"><h2 id="upcoming-heading">Upcoming lessons</h2><Link href={prefix + "/lessons"} className="text-link">View schedule <ArrowRight size={16} /></Link></div>
+            <div className="section-heading"><h2 id="upcoming-heading"><LocalText text={"Upcoming lessons"} /></h2><Link href={prefix + "/lessons"} className="text-link"><LocalText text={"View schedule"} /> <ArrowRight size={16} /></Link></div>
             <div className="card lesson-list">
-              {student ? nextBooking ? <Link href="/student/lessons" className="lesson-row">
+              {student ? nextBooking ? <div className="lesson-row">
                 <span className="tile-icon purple"><CalendarDays size={21} aria-hidden="true" /></span>
-                <div><strong>{slotTime(nextBooking.startsAt)}</strong><p>{nextBooking.instructor} · Class {nextBooking.classCode}</p></div>
-                <ChevronRight className="row-chevron" size={18} aria-hidden="true" />
-              </Link> : <p className="student-empty">{trainingUnavailable ? 'Schedule temporarily unavailable.' : training ? 'No upcoming lessons booked.' : 'Loading your schedule…'}</p> : lessons.filter((lesson) => lesson.upcoming).map((lesson) => (
+                <div><strong>{slotTime(nextBooking.startsAt)}</strong><p>{student.branch} · {nextBooking.instructor} <LocalText text={"· Class"} /> {nextBooking.classCode}</p></div>
+                <Link className="text-link" href={`/student/lessons#booking-${nextBooking.id}`}><LocalText text={nextBooking.canMove ? "Change booking" : "View appointment"} /></Link>
+              </div> : <p className="student-empty">{translateInterface(trainingUnavailable ? 'Schedule temporarily unavailable.' : training ? 'No upcoming lessons booked.' : 'Loading your schedule…')}</p> : lessons.filter((lesson) => lesson.upcoming).map((lesson) => (
                 <Link key={lesson.id} className="lesson-row" href={`/lessons?lesson=${lesson.id}`}>
                   <LessonSummary lesson={lesson} /><span className="lesson-status">{lesson.status}</span><ChevronRight className="row-chevron" size={18} />
                 </Link>
@@ -97,21 +103,21 @@ export function Dashboard({ student }: { student?: StudentProfile } = {}) {
         </div>
         <div className="dashboard-column dashboard-side">
           <section className="card progress-card" aria-labelledby="training-heading">
-            <div className="section-heading"><h2 id="training-heading">Training progress</h2><span className="tile-icon purple"><ChartNoAxesColumnIncreasing size={19} /></span></div>
+            <div className="section-heading"><h2 id="training-heading"><LocalText text={"Training progress"} /></h2><span className="tile-icon purple"><ChartNoAxesColumnIncreasing size={19} /></span></div>
             {student ? hasPassed && training ? <>
-              <div className="training-count"><strong>{completedCount}</strong><span> / {allowance} lessons completed</span></div>
-              {allowance > 0 && <progress value={completedCount} max={allowance} aria-label="Completed lessons" />}
-              <div className="training-meta"><span>{remaining} available to book</span></div>
+              <div className="training-count"><strong>{completedCount}</strong><span> / {allowance} <LocalText text={"lessons completed"} /></span></div>
+              {allowance > 0 && <progress value={completedCount} max={allowance} aria-label={translateInterface("Completed lessons")} />}
+              <div className="training-meta"><span>{remaining} <LocalText text={"available to book"} /></span></div>
             </> : <p className="student-empty">{hasPassed ? trainingUnavailable ? 'Training progress temporarily unavailable.' : 'Loading training progress…' :
               'Practical training opens after the school confirms your written exam pass.'}</p> : <>
-            <div className="training-count"><strong>{learner.completedLessons}</strong><span> / {learner.lessonAllowance} lessons</span></div>
-            <progress value={learner.completedLessons} max={learner.lessonAllowance} aria-label="Completed lessons" />
-            <div className="training-meta"><span>{learner.lessonAllowance - learner.completedLessons} lessons remaining</span><strong>{progress}% complete</strong></div>
+            <div className="training-count"><strong>{learner.completedLessons}</strong><span> / {learner.lessonAllowance} <LocalText text={"lessons"} /></span></div>
+            <progress value={learner.completedLessons} max={learner.lessonAllowance} aria-label={translateInterface("Completed lessons")} />
+            <div className="training-meta"><span>{learner.lessonAllowance - learner.completedLessons} <LocalText text={"lessons remaining"} /></span><strong>{progress}<LocalText text={"% complete"} /></strong></div>
             </>}
-            <Link className="text-link progress-link" href={prefix + "/progress"}>See my progress <ArrowRight size={16} /></Link>
+            <Link className="text-link progress-link" href={prefix + "/progress"}><LocalText text={"See my progress"} /> <ArrowRight size={16} /></Link>
           </section>
           <section className="card journey-card" aria-labelledby="journey-heading">
-            <h2 id="journey-heading">Road to your licence</h2>
+            <h2 id="journey-heading"><LocalText text={"Road to your licence"} /></h2>
             <Journey student={student} />
           </section>
         </div>

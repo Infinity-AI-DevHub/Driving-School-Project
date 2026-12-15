@@ -3,6 +3,7 @@ import {
 } from '@nestjs/common';
 import { z } from 'zod';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { staffLoginIdentifier } from '../auth/demo-logins';
 import { captureSchema } from '../auth/profile-photo';
 import { hashPassword } from '../auth/credentials';
 import { StaffAuth, staffSessionDuration } from './auth';
@@ -28,7 +29,8 @@ export class StaffController {
   @Header('Cache-Control', 'no-store')
   async login(@Req() request: IncomingMessage, @Res({ passthrough: true }) response: ServerResponse, @Body() body: unknown) {
     verifyOrigin(request);
-    const { email, password } = parse(loginSchema, body);
+    const raw = parse(z.object({ email: z.string().min(1).max(254), password: z.string().min(1).max(128) }).strict(), body);
+    const { email, password } = parse(loginSchema, { ...raw, email: staffLoginIdentifier(raw.email) });
     const token = await this.auth.signIn(email, password, request.socket.remoteAddress ?? 'unknown');
     response.setHeader('Set-Cookie', sessionCookie(token, staffSessionDuration));
   }

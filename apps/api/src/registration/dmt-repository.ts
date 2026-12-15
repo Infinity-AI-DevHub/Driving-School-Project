@@ -1,3 +1,4 @@
+import { learnerNotice } from '../messaging/learner-notices';
 import { isDeepStrictEqual } from 'node:util';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
@@ -22,12 +23,7 @@ export class DmtRepository {
     const db = await this.connections.mysql.getConnection();
     try {
       await db.beginTransaction();
-      const [registrations] = await db.execute<RowDataPacket[]>(
-        'SELECT id FROM learner_registrations WHERE branch_id = ? AND id = CAST(? AS UNSIGNED) FOR UPDATE', [branchId, id],
-      );
-      if (!registrations.length) throw new NotFoundException('Registration not found');
-
-      const current = await this.latest(db, branchId, id);
+      const current = await this.lockAndGet(db, branchId, id);
       const isSame = isDeepStrictEqual(current.details ?? emptyDmtDetails, update.details);
       if (current.revision !== update.revision) {
         if (current.revision === update.revision + 1 && current.recordedBy === actorId && isSame) {
@@ -43,6 +39,14 @@ export class DmtRepository {
            VALUES (CAST(? AS UNSIGNED), ?, ?, ?, UTC_TIMESTAMP())`,
           [id, current.revision + 1, JSON.stringify(update.details), actorId],
         );
+        const previous = current.details ?? emptyDmtDetails;
+        for (const type of ['written','practical'] as const) {
+          if (update.details[type].some((item) => ['Passed','Failed','Absent'].includes(item.result) &&
+            !previous[type].some((old) => old.date === item.date && old.result === item.result))) {
+            await learnerNotice(db,id,'exam_result',`exam-result:${id}:${type}:${current.revision+1}`,
+              `Your DMT ${type} exam record was updated. Check your student portal or contact your branch.`);
+          }
+        }
       }
       const saved = isSame ? current : await this.latest(db, branchId, id);
       await db.commit();
@@ -53,6 +57,15 @@ export class DmtRepository {
     } finally {
       db.release();
     }
+  }
+
+  async lockAndGet(db: PoolConnection, branchId: string, id: string) {
+    const [registrations] = await db.execute<RowDataPacket[]>(
+      'SELECT id FROM learner_registrations WHERE branch_id = ? AND id = CAST(? AS UNSIGNED) FOR UPDATE', [branchId, id],
+    );
+    if (!registrations.length) throw new NotFoundException('Registration not found');
+    const current = await this.latest(db, branchId, id);
+    return { ...current, details: current.details ?? emptyDmtDetails };
   }
 
   private async latest(db: Pick<PoolConnection, 'execute'>, branchId: string, id: string) {

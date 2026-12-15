@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Header, HttpCode, Injectable, Param, Post, Req } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Header, HttpCode, Injectable, NotFoundException, Param, Post, Req } from '@nestjs/common';
 import type { IncomingMessage } from 'node:http';
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
@@ -26,7 +26,7 @@ const instructorEligibility = `(
   EXISTS(SELECT 1 FROM training_assignments ta JOIN learner_registrations r ON r.id=ta.registration_id
     WHERE ta.instructor_id=? AND r.branch_id=v.branch_id AND ta.class_code=v.vehicle_class)
   OR EXISTS(SELECT 1 FROM training_bookings b JOIN training_slots s ON s.id=b.slot_id
-    WHERE b.vehicle_id=v.id AND s.instructor_id=? AND s.branch_id=v.branch_id AND b.completed_at IS NULL
+    WHERE b.vehicle_id=v.id AND s.instructor_id=? AND s.branch_id=v.branch_id AND b.completed_at IS NULL AND s.cancelled_at IS NULL
       AND s.starts_at BETWEEN UTC_TIMESTAMP()-INTERVAL 1 HOUR AND UTC_TIMESTAMP()+INTERVAL 1 DAY)
 )`;
 
@@ -74,7 +74,7 @@ export class VehicleHandover {
     const [bookings] = driver || actor.role === 'owner' ? await db.execute<RowDataPacket[]>(`
       SELECT b.id, b.vehicle_id AS vehicleId, r.full_name AS learner, DATE_FORMAT(s.starts_at,'%Y-%m-%dT%H:%i:%sZ') AS startsAt
       FROM training_bookings b JOIN training_slots s ON s.id=b.slot_id JOIN learner_registrations r ON r.id=b.registration_id
-      WHERE s.branch_id=? AND (s.instructor_id=? OR ?=1) AND b.completed_at IS NULL
+      WHERE s.branch_id=? AND (s.instructor_id=? OR ?=1) AND b.completed_at IS NULL AND s.cancelled_at IS NULL
         AND s.starts_at BETWEEN UTC_TIMESTAMP()-INTERVAL 1 HOUR AND UTC_TIMESTAMP()+INTERVAL 1 DAY ORDER BY s.starts_at`,
     [branch, actor.id, actor.role === 'owner' ? 1 : 0]) : [[]];
     const [vehicles] = await db.execute<RowDataPacket[]>(`
@@ -99,7 +99,7 @@ export class VehicleHandover {
       if (input.booking) {
         const [lesson] = await db.execute<RowDataPacket[]>(`
           SELECT b.id FROM training_bookings b JOIN training_slots s ON s.id=b.slot_id
-          WHERE b.id=? AND b.vehicle_id=? AND s.branch_id=? AND (s.instructor_id=? OR ?=1) AND b.completed_at IS NULL
+          WHERE b.id=? AND b.vehicle_id=? AND s.branch_id=? AND (s.instructor_id=? OR ?=1) AND b.completed_at IS NULL AND s.cancelled_at IS NULL
             AND s.starts_at BETWEEN UTC_TIMESTAMP()-INTERVAL 1 HOUR AND UTC_TIMESTAMP()+INTERVAL 1 DAY`,
         [input.booking, vehicle, branch, actor.id, actor.role === 'owner' ? 1 : 0]);
         if (!lesson.length) throw new ConflictException('Select an upcoming lesson for this vehicle.');
@@ -128,7 +128,7 @@ export class VehicleHandover {
       const [rows] = await db.execute<RowDataPacket[]>(`
         SELECT h.driver_id AS driver,h.vehicle_id AS vehicle,h.purpose,
           EXISTS(SELECT 1 FROM training_bookings b JOIN training_slots s ON s.id=b.slot_id
-            WHERE b.id=h.booking_id AND b.completed_at IS NULL
+            WHERE b.id=h.booking_id AND b.completed_at IS NULL AND s.cancelled_at IS NULL
               AND s.starts_at BETWEEN UTC_TIMESTAMP()-INTERVAL 1 HOUR AND UTC_TIMESTAMP()+INTERVAL 1 DAY) AS lessonActive,
           EXISTS(SELECT 1 FROM staff_accounts a WHERE a.id=h.driver_id AND a.digital_id=?) AS valid
         FROM vehicle_handovers h WHERE h.id=? AND h.branch_id=? AND h.released_at IS NULL
@@ -172,9 +172,62 @@ export class VehicleHandover {
   async expenses(actor: StaffIdentity, branch: string, id: string) {
     await this.expenseAccess(actor, branch, id);
     const [rows] = await this.connections.mysql.execute<RowDataPacket[]>(`
-      SELECT id,kind,description,amount_lkr AS amount,DATE_FORMAT(created_at,'%Y-%m-%dT%H:%i:%sZ') AS createdAt
-      FROM vehicle_handover_expenses WHERE handover_id=? ORDER BY created_at DESC,id DESC`, [id]);
+      SELECT e.id,e.kind,e.description,e.amount_lkr AS amount,DATE_FORMAT(e.created_at,'%Y-%m-%dT%H:%i:%sZ') AS createdAt,
+        COALESCE(l.fuel_id,l.maintenance_id) AS fleetRecord
+      FROM vehicle_handover_expenses e LEFT JOIN vehicle_handover_fleet_links l ON l.expense_id=e.id
+      WHERE e.handover_id=? ORDER BY e.created_at DESC,e.id DESC`, [id]);
     return rows;
+  }
+
+  async fleetLinks(actor: StaffIdentity, branch: string, id: string, expense: string) {
+    await this.expenseAccess(actor, branch, id);
+    if (actor.role !== 'front_desk' && actor.role !== 'owner') throw new ForbiddenException('Front desk access is required.');
+    const [rows] = await this.connections.mysql.execute<RowDataPacket[]>(`
+      SELECT 'fuel' AS kind,f.id,DATE_FORMAT(f.filled_on,'%Y-%m-%d') AS recordedOn,CONCAT(f.litres,' L') AS detail
+      FROM vehicle_handover_expenses e JOIN vehicle_handovers h ON h.id=e.handover_id
+      JOIN fleet_fuel f ON f.vehicle_id=h.vehicle_id AND f.total_cost=e.amount_lkr
+      LEFT JOIN vehicle_handover_fleet_links l ON l.fuel_id=f.id
+      WHERE e.id=? AND e.handover_id=? AND e.kind='Fuel' AND (l.expense_id IS NULL OR l.expense_id=e.id)
+      UNION ALL
+      SELECT 'maintenance',m.id,DATE_FORMAT(m.completed_on,'%Y-%m-%d'),m.description
+      FROM vehicle_handover_expenses e JOIN vehicle_handovers h ON h.id=e.handover_id
+      JOIN fleet_maintenance m ON m.vehicle_id=h.vehicle_id AND m.kind=e.kind AND m.cost=e.amount_lkr
+      LEFT JOIN vehicle_handover_fleet_links l ON l.maintenance_id=m.id
+      WHERE e.id=? AND e.handover_id=? AND m.status='Completed' AND (l.expense_id IS NULL OR l.expense_id=e.id)
+      ORDER BY recordedOn DESC LIMIT 100`, [expense,id,expense,id]);
+    return rows;
+  }
+
+  async linkFleet(actor: StaffIdentity, branch: string, id: string, expense: string, input: { kind: 'fuel' | 'maintenance'; record: string }) {
+    const options = await this.fleetLinks(actor, branch, id, expense);
+    if (!options.some(({ kind, id }) => kind === input.kind && id === input.record)) {
+      throw new ConflictException('Choose a matching fleet record for this expense.');
+    }
+    try {
+      await this.transaction(async (db) => {
+        const [[row]] = await db.execute<RowDataPacket[]>(`
+          SELECT h.vehicle_id AS vehicle,e.amount_lkr AS amount,e.kind FROM vehicle_handover_expenses e
+          JOIN vehicle_handovers h ON h.id=e.handover_id WHERE h.id=? AND h.branch_id=? AND e.id=? FOR UPDATE`,
+        [id,branch,expense]);
+        if (!row) throw new NotFoundException('Vehicle expense not found.');
+        const [[linked]] = await db.execute<RowDataPacket[]>(
+          'SELECT fuel_id AS fuel,maintenance_id AS maintenance FROM vehicle_handover_fleet_links WHERE expense_id=?', [expense]);
+        if (linked) {
+          if (linked[input.kind] === input.record) return;
+          throw new ConflictException('This expense already has a fleet link.');
+        }
+        const [records] = await db.execute<RowDataPacket[]>(input.kind === 'fuel' ?
+          "SELECT id FROM fleet_fuel WHERE id=? AND vehicle_id=? AND total_cost=? AND ?='Fuel' FOR SHARE" :
+          "SELECT id FROM fleet_maintenance WHERE id=? AND vehicle_id=? AND cost=? AND kind=? AND status='Completed' FOR SHARE",
+        [input.record,row.vehicle,row.amount,row.kind]);
+        if (!records.length) throw new ConflictException('The fleet record no longer matches.');
+        await db.execute('INSERT INTO vehicle_handover_fleet_links (expense_id,fuel_id,maintenance_id,linked_by,linked_at) VALUES (?,?,?,?,UTC_TIMESTAMP())',
+          [expense,input.kind === 'fuel' ? input.record : null,input.kind === 'maintenance' ? input.record : null,actor.id]);
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code === 'ER_DUP_ENTRY') throw new ConflictException('This fleet record is already linked.');
+      throw error;
+    }
   }
 
   async receipt(actor: StaffIdentity, branch: string, id: string, expense: string) {
@@ -257,6 +310,20 @@ export class VehicleHandoverController {
   @HttpCode(204)
   async recordExpense(@Req() request: IncomingMessage, @Param('branch') branch: string, @Param('id') id: string, @Body() body: unknown) {
     await this.handovers.recordExpense(await this.actor(request, true), parse(z.uuid(), branch), parse(z.uuid(), id), parse(expenseSchema, body));
+  }
+
+  @Get(':id/expenses/:expense/fleet-link')
+  @Header('Cache-Control', 'no-store')
+  async fleetLinks(@Req() request: IncomingMessage, @Param('branch') branch: string, @Param('id') id: string, @Param('expense') expense: string) {
+    return this.handovers.fleetLinks(await this.actor(request), parse(z.uuid(), branch), parse(z.uuid(), id), parse(z.uuid(), expense));
+  }
+
+  @Post(':id/expenses/:expense/fleet-link')
+  @HttpCode(204)
+  async linkFleet(@Req() request: IncomingMessage, @Param('branch') branch: string, @Param('id') id: string, @Param('expense') expense: string,
+    @Body() body: unknown) {
+    await this.handovers.linkFleet(await this.actor(request,true), parse(z.uuid(), branch), parse(z.uuid(), id), parse(z.uuid(), expense),
+      parse(z.object({ kind: z.enum(['fuel','maintenance']), record: z.uuid() }).strict(), body));
   }
 
   @Get(':id/expenses/:expense/receipt')

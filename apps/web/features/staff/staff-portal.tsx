@@ -1,6 +1,8 @@
 'use client';
 
-import { ArrowUpRight, CalendarDays, CarFront, ClipboardList, KeyRound, UsersRound } from 'lucide-react';
+import { LocalText, useLocale } from '../localization/locale';
+
+import { ArrowUpRight, CalendarDays, CarFront, ClipboardList, KeyRound, ReceiptText, UsersRound } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ApiError, apiRequest } from '../../lib/api';
@@ -31,6 +33,8 @@ async function loadSession(signal?: AbortSignal) {
 }
 
 export function StaffPortal() {
+  const { t: translateInterface } = useLocale();
+  const { t } = useLocale();
   const router = useRouter();
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
@@ -108,75 +112,80 @@ export function StaffPortal() {
   return (
     <OperationsShell account={session?.account} title={session?.account.role === 'instructor' ? instructorTitles[session.account.instructorTitle ?? 'instructor'] :
       session ? workspaceTitle[session.account.role] : 'Staff portal'}
-      description={session ? `Signed in as ${session.account.displayName}` : 'Manage your driving school operations.'}>
-      {loading ? <p role="status">Checking your session…</p> : (
+      description={session ? t('Signed in as {name}').replace('{name}', () => session.account.displayName) : 'Manage your driving school operations.'}>
+      {loading ? <p role="status"><LocalText text={"Checking your session…"} /></p> : (
         <>
-          {error && <p className="staff-error" role="alert">{error}</p>}
-          {notice && <p className="office-notice" role="status">{notice}</p>}
-          {!session ? <Link href="/login" className="text-link">Go to sign in</Link> : (
+          {error && <p className="staff-error" role="alert">{translateInterface(error)}</p>}
+          {notice && <p className="office-notice" role="status">{translateInterface(notice)}</p>}
+          {!session ? <Link href="/login" className="text-link"><LocalText text={"Go to sign in"} /></Link> : (
             <div className="office-form">
               <StaffOverview role={session.account.role} name={session.account.displayName} branches={session.branches} />
-              <h2 className="operations-admin-heading">Workspaces</h2>
+              <h2 className="operations-admin-heading"><LocalText text={"Workspaces"} /></h2>
               <div className="operations-quick-links">
                 <Link className="operations-quick-link staff-primary-link" href="/staff/training">
-                  <div className="operations-quick-title"><span className="tile-icon purple"><CalendarDays size={21} /></span><strong>Practical training</strong><ArrowUpRight size={17} aria-hidden="true" /></div>
-                  <p>Check bookings, publish availability and record lesson attendance.</p>
+                  <div className="operations-quick-title"><span className="tile-icon purple"><CalendarDays size={21} /></span><strong><LocalText text={"Practical training"} /></strong><ArrowUpRight size={17} aria-hidden="true" /></div>
+                  <p><LocalText text={"Check bookings, publish availability and record lesson attendance."} /></p>
                 </Link>
                 <Link className="operations-quick-link staff-primary-link" href="/staff/vehicles">
-                  <div className="operations-quick-title"><span className="tile-icon blue"><KeyRound size={21} /></span><strong>Vehicle handover</strong><ArrowUpRight size={17} aria-hidden="true" /></div>
-                  <p>{session.account.role === 'instructor' ? 'Request an eligible vehicle and show your digital employee ID.' : 'Scan employee IDs, release keys and record returns.'}</p>
+                  <div className="operations-quick-title"><span className="tile-icon blue"><KeyRound size={21} /></span><strong><LocalText text={"Vehicle handover"} /></strong><ArrowUpRight size={17} aria-hidden="true" /></div>
+                  <p>{t(session.account.role === 'instructor' ? 'Request an eligible vehicle and show your digital employee ID.' : 'Scan employee IDs, release keys and record returns.')}</p>
                 </Link>
               </div>
               {session.account.role === 'owner' && <Link className="operations-quick-link staff-primary-link" href="/staff/users">
-                <div className="operations-quick-title"><span className="tile-icon purple"><UsersRound size={21} /></span><strong>User Management</strong><ArrowUpRight size={17} aria-hidden="true" /></div>
-                <p>Search and edit staff and student accounts.</p>
+                <div className="operations-quick-title"><span className="tile-icon purple"><UsersRound size={21} /></span><strong><LocalText text={"User Management"} /></strong><ArrowUpRight size={17} aria-hidden="true" /></div>
+                <p><LocalText text={"Search and edit staff and student accounts."} /></p>
               </Link>}
               {session.account.role !== 'instructor' && <div className="operations-quick-links">
                 <Link className="operations-quick-link" href="/office/registration">
-                  <div className="operations-quick-title"><span className="tile-icon purple"><ClipboardList size={19} /></span><strong>{session.account.role === 'main_office' ? 'Learners and exams' : 'Learner registrations'}</strong><ArrowUpRight size={17} aria-hidden="true" /></div>
-                  <p>{session.account.role === 'main_office' ? 'Review branch records and manage DMT exams.' : 'Open branch applications and student cards.'}</p>
+                  <div className="operations-quick-title"><span className="tile-icon purple"><ClipboardList size={19} /></span><strong>{translateInterface(session.account.role === 'main_office' ? 'Learners and exams' : 'Learner registrations')}</strong><ArrowUpRight size={17} aria-hidden="true" /></div>
+                  <p>{t(session.account.role === 'main_office' ? 'Review branch records and manage DMT exams.' : 'Open branch applications and student cards.')}</p>
                 </Link>
+                {session.account.role !== 'main_office' && <Link className="operations-quick-link" href="/office/payments">
+                  <div className="operations-quick-title"><span className="tile-icon purple"><ReceiptText size={19} /></span><strong><LocalText text={"Payment desk"} /></strong><ArrowUpRight size={17} aria-hidden="true" /></div>
+                  <p><LocalText text={"Collect student payments and print receipts."} /></p>
+                </Link>}
                 <Link className="operations-quick-link" href="/office/fleet">
-                  <div className="operations-quick-title"><span className="tile-icon blue"><CarFront size={19} /></span><strong>Fleet</strong><ArrowUpRight size={17} aria-hidden="true" /></div>
-                  <p>View vehicles, upcoming service and fuel history.</p>
+                  <div className="operations-quick-title"><span className="tile-icon blue"><CarFront size={19} /></span><strong><LocalText text={"Fleet"} /></strong><ArrowUpRight size={17} aria-hidden="true" /></div>
+                  <p><LocalText text={"View vehicles, upcoming service and fuel history."} /></p>
                 </Link>
               </div>}
               {session.account.role === 'owner' && <details className="card office-section owner-administration">
-                <summary>Branch and staff administration</summary>
+                <summary><LocalText text={"Branch and staff administration"} /></summary>
                 <div className="staff-admin-grid">
                   <form className="card office-section staff-form" onSubmit={createBranch} method="post">
-                    <h2>Create branch</h2>
-                    <label className="office-field"><span>Branch name</span><input name="name" required maxLength={120} /></label>
-                    <button type="submit" className="button-primary" disabled={busy}>Create branch</button>
+                    <h2><LocalText text={"Create branch"} /></h2>
+                    <label className="office-field"><span><LocalText text={"Branch name"} /></span><input name="name" required maxLength={120} /></label>
+                    <button type="submit" className="button-primary" disabled={busy}><LocalText text={"Create branch"} /></button>
                     {!!session.branches.length && <ul className="staff-list">{session.branches.map(({ id, name }) => <li key={id}>{name}</li>)}</ul>}
                   </form>
                   <form className="card office-section staff-form" onSubmit={createAccount} method="post">
-                    <h2>Create staff account</h2>
-                    <label className="office-field"><span>Full name</span><input name="displayName" maxLength={120} required /></label>
-                    <label className="office-field"><span>Email</span><input name="email" type="email" maxLength={254} required /></label>
-                    <label className="office-field"><span>Initial password (15 characters or more)</span><input name="password" type="password" autoComplete="new-password" minLength={15} maxLength={128} required /></label>
-                    <label className="office-field"><span>Role</span><select value={role} onChange={(event) => setRole(event.target.value as Role)}>
+                    <h2><LocalText text={"Create staff account"} /></h2>
+                    <label className="office-field"><span><LocalText text={"Full name"} /></span><input name="displayName" maxLength={120} required /></label>
+                    <label className="office-field"><span><LocalText text={"Email"} /></span><input name="email" type="email" maxLength={254} required /></label>
+                    <label className="office-field"><span><LocalText text={"Initial password (15 characters or more)"} /></span><input name="password" type="password" autoComplete="new-password" minLength={15} maxLength={128} required /></label>
+                    <label className="office-field"><span><LocalText text={"Role"} /></span><select value={role} onChange={(event) => setRole(event.target.value as Role)}>
                       {Object.entries(labels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                     </select></label>
-                    {role === 'instructor' && <label className="office-field"><span>Instructor job title</span>
+                    {role === 'instructor' && <label className="office-field"><span><LocalText text={"Instructor job title"} /></span>
                       <select name="instructorTitle" defaultValue="instructor">
                         {Object.entries(instructorTitles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                       </select>
                     </label>}
-                    {role !== 'owner' && <fieldset className="staff-branches">
-                      <legend>Assigned branches</legend>
+                    {role !== 'owner' && <fieldset key={role} className="staff-branches">
+                      <legend>{translateInterface(role === 'front_desk' ? 'Assigned branch' : 'Assigned branches')}</legend>
                       {session.branches.length ? session.branches.map(({ id, name }) => (
-                        <label key={id} className="office-check"><input type="checkbox" name="branchIds" value={id} />{name}</label>
-                      )) : <p>Create a branch first.</p>}
+                        <label key={id} className="office-check"><input type={role === 'front_desk' ? 'radio' : 'checkbox'} name="branchIds" value={id}
+                          required={role === 'front_desk'} defaultChecked={role === 'front_desk' && session.branches.length === 1} />{name}</label>
+                      )) : <p><LocalText text={"Create a branch first."} /></p>}
                     </fieldset>}
-                    <button type="submit" className="button-primary" disabled={busy || (role !== 'owner' && !session.branches.length)}>Create account</button>
+                    <button type="submit" className="button-primary" disabled={busy || (role !== 'owner' && !session.branches.length)}><LocalText text={"Create account"} /></button>
                   </form>
                 </div>
                 <section className="card office-section">
-                  <h2><span className="tile-icon purple"><UsersRound size={19} /></span>Staff accounts</h2>
+                  <h2><span className="tile-icon purple"><UsersRound size={19} /></span><LocalText text={"Staff accounts"} /></h2>
                   <div className="operations-directory-scroll">
                     <table className="operations-directory">
-                      <thead><tr><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Branch</th></tr></thead>
+                      <thead><tr><th scope="col"><LocalText text={"Name"} /></th><th scope="col"><LocalText text={"Role"} /></th><th scope="col"><LocalText text={"Branch"} /></th></tr></thead>
                       <tbody>
                         {session.staff.map((member) => <tr key={member.id}>
                           <td><strong>{member.displayName}</strong><small>{member.email}</small></td>
@@ -186,9 +195,9 @@ export function StaffPortal() {
                                 aria-label={`Job title for ${member.displayName}`} disabled={busy}>
                                 {Object.entries(instructorTitles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                               </select>
-                              <button type="submit" className="dmt-secondary" disabled={busy}>Save title</button>
+                              <button type="submit" className="dmt-secondary" disabled={busy}><LocalText text={"Save title"} /></button>
                             </form> : labels[member.role]}</td>
-                          <td data-label="Branch">{member.role === 'owner' ? 'All branches' : session.branches.filter(({ id }) => member.branchIds.includes(id)).map(({ name }) => name).join(', ')}</td>
+                          <td data-label="Branch">{translateInterface(member.role === 'owner' ? 'All branches' : session.branches.filter(({ id }) => member.branchIds.includes(id)).map(({ name }) => name).join(', '))}</td>
                         </tr>)}
                       </tbody>
                     </table>

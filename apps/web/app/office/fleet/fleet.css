@@ -1,4 +1,3 @@
-.fleet-fields { border: 0; min-width: 0; margin: 0; padding: 0; }
 .fleet-history li { padding-block: 12px; }
 .fleet-history .section-heading { flex-wrap: wrap; }
 .fleet-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 7px; }
@@ -6,3 +5,11 @@
 .fleet-metrics div { display: grid; gap: 5px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
 .fleet-metrics small { color: var(--muted); }
 @media (max-width: 600px) { .fleet-metrics { grid-template-columns: 1fr; } }
+
+.fleet-pending-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+}

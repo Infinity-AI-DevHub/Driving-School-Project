@@ -1,14 +1,16 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Header, Param, Post, Query, Req } from '@nestjs/common';
+import { z } from 'zod';
 import type { IncomingMessage } from 'node:http';
 import { LearningService } from '../learning/learning';
 import { StaffAuth } from '../staff/auth';
 import { parse, sessionToken, verifyOrigin } from '../staff/http';
 import { branchIdSchema, registrationIdSchema, registrationSchema } from './contracts';
+import { DmtCases, dmtCaseSchema } from './dmt-case';
 import { dmtUpdateSchema } from './dmt-contracts';
 import { DmtRepository } from './dmt-repository';
 import { ExamSms, examSmsSchema } from './exam-sms';
 import { issuedCard } from './issued-card';
-import { RegistrationRepository } from './repository';
+import { dmtQueueSchema, registrationDraftSchema, RegistrationRepository } from './repository';
 
 @Controller('branches/:branchId/registrations')
 export class RegistrationController {
@@ -17,14 +19,32 @@ export class RegistrationController {
     private readonly registrations: RegistrationRepository,
     private readonly dmt: DmtRepository,
     private readonly examSms: ExamSms,
+    private readonly cases: DmtCases,
     private readonly learning: LearningService,
   ) {}
 
   @Get()
   @Header('Cache-Control', 'no-store')
-  async recent(@Req() request: IncomingMessage, @Param('branchId') branchId: string, @Query('before') before: unknown) {
-    await this.authorize(request, branchId);
-    return this.registrations.recent(branchId, before === undefined ? undefined : parse(registrationIdSchema, before));
+  async recent(@Req() request: IncomingMessage, @Param('branchId') branchId: string, @Query('before') before: unknown, @Query('dmtQueue') queue: unknown) {
+    const actor = await this.authorize(request, branchId);
+    if (queue !== undefined && actor.role === 'front_desk') throw new ForbiddenException('The DMT queue is for main office staff.');
+    return this.registrations.recent(branchId, before === undefined ? undefined : parse(registrationIdSchema, before),
+      actor.role !== 'front_desk', queue === undefined ? 'all' : parse(dmtQueueSchema, queue));
+  }
+
+  @Get('draft')
+  @Header('Cache-Control', 'no-store')
+  async draft(@Req() request: IncomingMessage, @Param('branchId') branchId: string) {
+    const actor = await this.authorize(request, branchId, 'front_desk');
+    return { draft: await this.registrations.draft(branchId,actor.id) };
+  }
+
+  @Post('draft')
+  @Header('Cache-Control', 'no-store')
+  async saveDraft(@Req() request: IncomingMessage, @Param('branchId') branchId: string, @Body() body: unknown) {
+    verifyOrigin(request);
+    const actor = await this.authorize(request, branchId, 'front_desk');
+    return this.registrations.saveDraft(branchId,actor.id, z.object({ discard:z.literal(true) }).strict().safeParse(body).success ? null : parse(registrationDraftSchema,body));
   }
 
   @Post()
@@ -72,6 +92,21 @@ export class RegistrationController {
       throw new BadRequestException(parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`));
     }
     return this.dmt.save(branchId, parse(registrationIdSchema, id), actor.id, parsed.data);
+  }
+
+  @Get(':id/dmt/case')
+  @Header('Cache-Control', 'no-store')
+  async getCase(@Req() request: IncomingMessage, @Param('branchId') branch: string, @Param('id') id: string) {
+    await this.authorize(request, branch, 'main_office');
+    return { ...await this.cases.get(branch, parse(registrationIdSchema, id)), smsEnabled: this.examSms.automaticEnabled };
+  }
+
+  @Post(':id/dmt/case')
+  @Header('Cache-Control', 'no-store')
+  async saveCase(@Req() request: IncomingMessage, @Param('branchId') branch: string, @Param('id') id: string, @Body() body: unknown) {
+    verifyOrigin(request);
+    const actor = await this.authorize(request, branch, 'main_office');
+    return this.cases.save(branch, parse(registrationIdSchema, id), actor.id, parse(dmtCaseSchema, body));
   }
 
   @Post(':id/dmt/sms')

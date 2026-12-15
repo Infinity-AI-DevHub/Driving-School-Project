@@ -1,3 +1,4 @@
+import { hasOverdueInstalment } from '../registration/payment-due';
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import type { RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
@@ -12,7 +13,7 @@ export const overviewQuery = z.object({
 type Activity = RowDataPacket & { branch: string; day: string; metric: 'registrations' | 'completed'; count: number };
 type Summary = RowDataPacket & {
   bookingsToday: number; inProgress: number; upcoming: number; handoversWaiting: number; vehiclesOut: number;
-  vehicles: number; cardsPending: number; writtenScheduled: number; practicalScheduled: number;
+  overduePayments: number; vehicles: number; cardsPending: number; writtenScheduled: number; practicalScheduled: number;
 };
 
 const colombo = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Colombo', year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -55,7 +56,7 @@ export class StaffOverview {
         bookings AS (
           SELECT s.starts_at, b.started_at, b.completed_at FROM training_slots s
           JOIN training_bookings b ON b.slot_id=s.id JOIN allowed a ON a.id=s.branch_id
-          WHERE (? IS NULL OR s.instructor_id=?)
+          WHERE s.cancelled_at IS NULL AND (? IS NULL OR s.instructor_id=?)
         ), handovers AS (
           SELECT h.released_at,h.requested_at FROM vehicle_handovers h JOIN allowed a ON a.id=h.branch_id
           WHERE h.returned_at IS NULL AND (? IS NULL OR h.driver_id=?)
@@ -75,11 +76,12 @@ export class StaffOverview {
           (SELECT COUNT(*) FROM bookings WHERE starts_at>=UTC_TIMESTAMP() AND starts_at<UTC_TIMESTAMP()+INTERVAL 7 DAY AND completed_at IS NULL) AS upcoming,
           (SELECT COUNT(*) FROM handovers WHERE released_at IS NULL AND requested_at>UTC_TIMESTAMP()-INTERVAL 1 HOUR) AS handoversWaiting,
           (SELECT COUNT(*) FROM handovers WHERE released_at IS NOT NULL) AS vehiclesOut,
+          (SELECT COUNT(*) FROM learner_registrations r JOIN allowed a ON a.id=r.branch_id WHERE ?=1 AND ${hasOverdueInstalment}) AS overduePayments,
           (SELECT COUNT(*) FROM fleet_vehicles v JOIN allowed a ON a.id=v.branch_id WHERE ?=1) AS vehicles,
           (SELECT COUNT(*) FROM learner_registrations r JOIN allowed a ON a.id=r.branch_id WHERE ?=1 AND r.card_issued_at IS NULL) AS cardsPending,
           (SELECT COUNT(*) FROM exams WHERE kind=1 AND result='Scheduled' AND examDate BETWEEN ? AND DATE_ADD(?, INTERVAL 6 DAY)) AS writtenScheduled,
           (SELECT COUNT(*) FROM exams WHERE kind=2 AND result='Scheduled' AND examDate BETWEEN ? AND DATE_ADD(?, INTERVAL 6 DAY)) AS practicalScheduled`,
-      [branches === null, allowed, instructor, instructor, instructor, instructor, canViewExams, start, start, canViewLearners,
+      [branches === null, allowed, instructor, instructor, instructor, instructor, canViewExams, start, start, actor.role === 'owner', canViewLearners,
         canViewLearners, today, today, today, today]),
     ]);
     return { first, today, days, activity, summary: rows[0] };

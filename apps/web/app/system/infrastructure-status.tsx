@@ -1,5 +1,7 @@
 'use client';
 
+import { LocalText } from '../../features/localization/locale';
+
 import { useEffect, useState } from 'react';
 import { io } from 'socket.io-client';
 
@@ -44,13 +46,13 @@ export function InfrastructureStatus() {
 
   return (
     <section aria-labelledby="infrastructure" aria-live="polite">
-      <h2 id="infrastructure">Infrastructure status</h2>
+      <h2 id="infrastructure"><LocalText text={"Infrastructure status"} /></h2>
       {apiOrigin ? (
         <dl>
-          <div><dt>API and data services</dt><dd>{apiStatus}</dd></div>
-          <div><dt>Realtime connection</dt><dd>{realtimeStatus}</dd></div>
+          <div><dt><LocalText text={"API and data services"} /></dt><dd>{apiStatus}</dd></div>
+          <div><dt><LocalText text={"Realtime connection"} /></dt><dd>{realtimeStatus}</dd></div>
         </dl>
-      ) : <p>Set the API origin to monitor infrastructure.</p>}
+      ) : <p><LocalText text={"Set the API origin to monitor infrastructure."} /></p>}
     </section>
   );
 }
