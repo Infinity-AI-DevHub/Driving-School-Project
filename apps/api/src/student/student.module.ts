@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import {
-  Body, Controller, ForbiddenException, Get, Header, HttpCode, Inject, Injectable, Module, NotFoundException, Param, Post, Req, Res, UnauthorizedException,
+  BadRequestException, Body, Controller, ForbiddenException, Get, Header, HttpCode, Inject, Injectable, Module, NotFoundException, Param, Post, Req, Res, UnauthorizedException,
 } from '@nestjs/common';
 import { verify } from '@node-rs/argon2';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -19,9 +19,9 @@ import { issuedCard } from '../registration/issued-card';
 import { RegistrationModule } from '../registration/registration.module';
 import { RegistrationRepository } from '../registration/repository';
 import { sriLankanMobile } from '../messaging/textlk';
+import { passwordSchema } from '../staff/contracts';
 import { parse, sessionCookie, sessionToken, studentCookieName, verifyOrigin } from '../staff/http';
 
-import { dashboardGuide } from '../training/dashboard-guide';
 import { bookingSchema, moveBookingSchema } from '../training/contracts';
 import { TrainingModule } from '../training/training.module';
 import { TrainingService } from '../training/training.service';
@@ -30,7 +30,7 @@ const duration = 8 * 60 * 60;
 const credentials = z.object({ mobile: z.string().min(1).max(28), password: z.string().min(1).max(128) }).strict();
 
 type AccountRow = RowDataPacket & { registrationId: string; passwordHash: string };
-type StudentRow = RowDataPacket & { id: string; branchId: string; name: string; branch: string; vehicleClasses: string; registeredOn: string; cardIssued: number };
+type StudentRow = RowDataPacket & { id: string; branchId: string; name: string; branch: string; vehicleClasses: string; registeredOn: string; cardIssued: number; mustChangePassword: number };
 
 @Injectable()
 export class StudentAuth {
@@ -65,24 +65,57 @@ export class StudentAuth {
     return token;
   }
 
+  private async sessionAccount(token?: string) {
+    if (!token) throw new UnauthorizedException('Sign in with your student account');
+    const [[account]] = await this.connections.mysql.execute<(AccountRow & { mustChangePassword:number })[]>(
+      `SELECT CAST(a.registration_id AS CHAR) AS registrationId, a.password_hash AS passwordHash,
+        a.must_change_password AS mustChangePassword FROM student_sessions s
+       JOIN student_accounts a ON a.registration_id=s.registration_id WHERE s.token_hash=? AND s.expires_at>UTC_TIMESTAMP()`,[digest(token)]);
+    if (!account) throw new UnauthorizedException('Sign in with your student account');
+    return account;
+  }
+
+  async passwordStatus(token?: string) {
+    return { mustChangePassword:Boolean((await this.sessionAccount(token)).mustChangePassword) };
+  }
+
+  async changeFirstPassword(token: string | undefined, password: string) {
+    const account = await this.sessionAccount(token);
+    if (!account.mustChangePassword) throw new ForbiddenException('First-time password change is not required.');
+    if (await verify(account.passwordHash,password)) throw new BadRequestException('Choose a different password from your temporary password.');
+    const passwordHash = await hashPassword(password);
+    const db = await this.connections.mysql.getConnection();
+    try {
+      await db.beginTransaction();
+      const [result] = await db.execute<ResultSetHeader>(
+        `UPDATE student_accounts SET password_hash=?,must_change_password=FALSE
+         WHERE registration_id=? AND must_change_password=TRUE AND password_hash=?`,[passwordHash,account.registrationId,account.passwordHash]);
+      if (result.affectedRows !== 1) throw new UnauthorizedException('Sign in again with your student account.');
+      await db.execute('DELETE FROM student_sessions WHERE registration_id=?',[account.registrationId]);
+      await db.commit();
+    } catch (error) { await db.rollback(); throw error; }
+    finally { db.release(); }
+  }
+
   async registration(token?: string) {
     if (!token) throw new UnauthorizedException('Sign in with your student account');
     const [rows] = await this.connections.mysql.execute<StudentRow[]>(
       `SELECT CAST(r.id AS CHAR) AS id, r.branch_id AS branchId, COALESCE(a.display_name,r.full_name) AS name, b.name AS branch, r.vehicle_classes AS vehicleClasses,
-       DATE_FORMAT(r.registered_on, '%Y-%m-%d') AS registeredOn, r.card_issued_at IS NOT NULL AS cardIssued
+       DATE_FORMAT(r.registered_on, '%Y-%m-%d') AS registeredOn, r.card_issued_at IS NOT NULL AS cardIssued, a.must_change_password AS mustChangePassword
        FROM student_sessions s JOIN learner_registrations r ON r.id = s.registration_id JOIN student_accounts a ON a.registration_id=r.id JOIN branches b ON b.id = r.branch_id
        WHERE s.token_hash = ? AND s.expires_at > UTC_TIMESTAMP()`, [digest(token)],
     );
     const row = rows[0];
     if (!row) throw new UnauthorizedException('Sign in with your student account');
+    if (row.mustChangePassword) throw new ForbiddenException('Change your temporary password before using the student portal.');
     return row;
   }
 
   async profile(token?: string) {
-    const { id, branchId, ...record } = await this.registration(token);
+    const { id, branchId, mustChangePassword, ...record } = await this.registration(token);
     const { details } = await this.dmt.get(branchId, id);
     return {
-      ...record, reference: `RS-${id.padStart(6, '0')}`, cardIssued: Boolean(record.cardIssued),
+      ...record, mustChangePassword: Boolean(mustChangePassword), reference: `RS-${id.padStart(6, '0')}`, cardIssued: Boolean(record.cardIssued),
       learning: await this.learning.access(id),
       exams: { written: details.written, practical: details.practical, retestOn: details.retestOn },
     };
@@ -145,6 +178,22 @@ class StudentController {
     response.setHeader('Set-Cookie', sessionCookie(token, duration, studentCookieName));
   }
 
+  @Get('password-status')
+  @Header('Cache-Control', 'no-store')
+  passwordStatus(@Req() request: IncomingMessage) {
+    return this.auth.passwordStatus(sessionToken(request,studentCookieName));
+  }
+
+  @Post('first-password')
+  @HttpCode(204)
+  @Header('Cache-Control', 'no-store')
+  async changeFirstPassword(@Req() request: IncomingMessage, @Res({ passthrough: true }) response: ServerResponse, @Body() body: unknown) {
+    verifyOrigin(request);
+    const { password } = parse(z.object({ password:passwordSchema }).strict(),body);
+    await this.auth.changeFirstPassword(sessionToken(request,studentCookieName),password);
+    response.setHeader('Set-Cookie',sessionCookie('',0,studentCookieName));
+  }
+
   @Get('me')
   @Header('Cache-Control', 'no-store')
   profile(@Req() request: IncomingMessage) {
@@ -181,6 +230,39 @@ class StudentController {
   @Header('Cache-Control', 'no-store')
   async materials(@Req() request: IncomingMessage) {
     return this.learning.overview(await this.registrationId(request));
+  }
+
+  @Get('learning/practical')
+  @Header('Cache-Control','no-store')
+  async practicalMaterials(@Req() request: IncomingMessage) {
+    return this.learning.practical(await this.registrationId(request));
+  }
+
+  @Get('learning/media/:id')
+  async learningMedia(@Req() request: IncomingMessage, @Param('id') id:string, @Res() response:ServerResponse) {
+    const asset = await this.learning.attachment(await this.registrationId(request),parse(z.uuid(),id));
+    response.setHeader('Content-Type',asset.mime);
+    response.setHeader('Cache-Control','private, no-store');
+    response.setHeader('Cross-Origin-Resource-Policy','same-site');
+    response.setHeader('Accept-Ranges','bytes');
+    const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range ?? '');
+    if (range && (range[1] || range[2])) {
+      const start = range[1] ? Number(range[1]) : Math.max(0,asset.bytes.length-Number(range[2]));
+      const end = range[1] && range[2] ? Math.min(Number(range[2]),asset.bytes.length-1) : asset.bytes.length-1;
+      if (start > end || !Number.isSafeInteger(start)) {
+        response.statusCode = 416;
+        response.setHeader('Content-Range',`bytes */${asset.bytes.length}`);
+        response.end();
+        return;
+      }
+      response.statusCode = 206;
+      response.setHeader('Content-Range',`bytes ${start}-${end}/${asset.bytes.length}`);
+      response.setHeader('Content-Length',end-start+1);
+      response.end(asset.bytes.subarray(start,end+1));
+      return;
+    }
+    response.setHeader('Content-Length',asset.bytes.length);
+    response.end(asset.bytes);
   }
 
   @Post('learning/read')
@@ -244,9 +326,7 @@ class StudentController {
   @Get('training/dashboard-guide')
   @Header('Cache-Control', 'no-store')
   async practicalDashboardGuide(@Req() request: IncomingMessage) {
-    const id = await this.registrationId(request);
-    if ((await this.learning.access(id)).mode !== 'passed') throw new ForbiddenException('The school must confirm your DMT written pass first.');
-    return dashboardGuide;
+    return { guide:await this.learning.dashboardGuide(await this.registrationId(request)) };
   }
 
   @Post('training/bookings')

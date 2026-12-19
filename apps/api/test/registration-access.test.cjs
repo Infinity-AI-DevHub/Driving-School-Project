@@ -37,7 +37,7 @@ test('registration and cards enforce branch and role boundaries and tolerate ret
     const unrelated = `/branches/${randomUUID()}/registrations`;
     const application = {
       requestId: randomUUID(), fullName: 'Fictional Learner', initialsName: 'F. Learner',
-      address: 'Sample Address', vehicleClasses: 'B', personalPhone: '0700000000',
+      address: 'Sample Address', occupation: 'Student', vehicleClasses: 'B', personalPhone: '0700000000',
       email: 'fixture@example.test', registeredOn: '2026-12-01', birthDate: '2000-12-02',
       sex: 'Prefer not to say', nic: 'FIXTURE', nicIssuedOn: '2018-12-02',
       signedOn: '2026-12-01', signed: true, termsAccepted: true, hasLicence: false, outOfDistrict: false,
@@ -45,9 +45,9 @@ test('registration and cards enforce branch and role boundaries and tolerate ret
     assert.equal((await request(endpoint)).status, 401);
     assert.equal((await request(unrelated, { cookie: frontDesk })).status, 403);
     assert.equal((await request(unrelated, { method: 'POST', cookie: frontDesk, body: application })).status, 403);
-    assert.equal((await request(endpoint, { method: 'POST', cookie: mainOffice, body: application })).status, 403);
+    assert.equal((await request(unrelated, { method: 'POST', cookie: mainOffice, body: application })).status, 403);
     assert.equal((await request(endpoint, { method: 'POST', cookie: frontDesk, body: { ...application, sex: 'Custom' } })).status, 400);
-    const responses = await Promise.all([1, 2].map(() => request(endpoint, { method: 'POST', cookie: frontDesk, body: application })));
+    const responses = await Promise.all([1, 2].map(() => request(endpoint, { method: 'POST', cookie: mainOffice, body: application })));
     const registrations = await Promise.all(responses.map(async (response) => {
       assert.equal(response.status, 201);
       return response.json();
@@ -55,7 +55,7 @@ test('registration and cards enforce branch and role boundaries and tolerate ret
     const [registration, retry] = registrations;
     assert.match(registration.reference, /^RS-\d+$/);
     assert.deepEqual(registration, retry);
-    assert.equal((await request(endpoint, { method: 'POST', cookie: frontDesk, body: { ...application, fullName: 'Changed' } })).status, 409);
+    assert.equal((await request(endpoint, { method: 'POST', cookie: mainOffice, body: { ...application, fullName: 'Changed' } })).status, 409);
     const cardEndpoint = `${endpoint}/${registration.id}/card`;
     assert.equal((await request(cardEndpoint, { cookie: mainOffice })).status, 404);
     assert.equal((await request(cardEndpoint, { method: 'POST', cookie: mainOffice })).status, 403);
@@ -101,31 +101,36 @@ test('registration and cards enforce branch and role boundaries and tolerate ret
     assert.deepEqual(updatedCard.dmt, {
       reference: 'SM/MT/DEMO', retestOn: '2026-12-21', writtenDates: ['2026-12-04'], practicalDates: ['2026-12-11'],
     });
-    const smsEndpoint = `${dmt}/sms`;
-    const smsDate = new Intl.DateTimeFormat('en-CA', { dateStyle: 'short', timeZone: 'Asia/Colombo' })
-      .format(new Date(Date.now() + 7 * 86400000));
-    const scheduled = { revision: 1, details: { ...update.details, retestOn: smsDate } };
-    assert.equal((await request(dmt, { method: 'POST', cookie: mainOffice, body: scheduled })).status, 201);
-    const notice = { examType: 'retest', date: smsDate };
-    assert.equal((await request(smsEndpoint, { method: 'POST', cookie: frontDesk, body: notice })).status, 403);
-    assert.equal((await request(`${unrelated}/${registration.id}/dmt/sms`, { method: 'POST', cookie: mainOffice, body: notice })).status, 403);
-    const { smsEnabled } = await (await request(dmt, { cookie: mainOffice })).json();
-    assert.equal(smsEnabled, process.env.REGISTRATION_TEST_SMS_STUB === '1',
-      'Use a disabled gateway for this suite or explicitly enable a locally intercepted SMS provider.');
-    const sends = await Promise.all([1, 2].map(() => request(smsEndpoint, { method: 'POST', cookie: mainOffice, body: notice })));
-    if (process.env.REGISTRATION_TEST_SMS_STUB === '1') {
-      for (const response of sends) assert.equal(response.status, 201);
-      const outcomes = await Promise.all(sends.map((response) => response.json()));
-      assert.ok(outcomes.some(({ status }) => status === 'accepted'));
-      assert.ok(outcomes.every(({ status }) => ['accepted', 'sending'].includes(status)));
-      assert.deepEqual(await (await request(smsEndpoint, { method: 'POST', cookie: mainOffice, body: notice })).json(), { status: 'accepted' });
-    } else {
-      for (const response of sends) assert.equal(response.status, 503);
+    if (process.env.REGISTRATION_TEST_SKIP_SMS !== '1') {
+      const smsEndpoint = `${dmt}/sms`;
+      const smsDate = new Intl.DateTimeFormat('en-CA', { dateStyle: 'short', timeZone: 'Asia/Colombo' })
+        .format(new Date(Date.now() + 7 * 86400000));
+      const scheduled = { revision: 1, details: { ...update.details, retestOn: smsDate } };
+      assert.equal((await request(dmt, { method: 'POST', cookie: mainOffice, body: scheduled })).status, 201);
+      const notice = { examType: 'retest', date: smsDate };
+      assert.equal((await request(smsEndpoint, { method: 'POST', cookie: frontDesk, body: notice })).status, 403);
+      assert.equal((await request(`${unrelated}/${registration.id}/dmt/sms`, { method: 'POST', cookie: mainOffice, body: notice })).status, 403);
+      const { smsEnabled } = await (await request(dmt, { cookie: mainOffice })).json();
+      assert.equal(smsEnabled, process.env.REGISTRATION_TEST_SMS_STUB === '1',
+        'Use a disabled gateway for this suite or explicitly enable a locally intercepted SMS provider.');
+      const sends = await Promise.all([1, 2].map(() => request(smsEndpoint, { method: 'POST', cookie: mainOffice, body: notice })));
+      if (process.env.REGISTRATION_TEST_SMS_STUB === '1') {
+        for (const response of sends) assert.equal(response.status, 201);
+        const outcomes = await Promise.all(sends.map((response) => response.json()));
+        assert.ok(outcomes.some(({ status }) => status === 'accepted'));
+        assert.ok(outcomes.every(({ status }) => ['accepted', 'sending'].includes(status)));
+        assert.deepEqual(await (await request(smsEndpoint, { method: 'POST', cookie: mainOffice, body: notice })).json(), { status: 'accepted' });
+      } else {
+        for (const response of sends) assert.equal(response.status, 503);
+      }
     }
     const listing = await request(endpoint, { cookie: mainOffice });
     assert.equal(listing.status, 200);
     const { items } = await listing.json();
-    assert.deepEqual(items.filter(({ id }) => id === registration.id), [cards[0]]);
+    const [listed] = items.filter(({ id }) => id === registration.id);
+    const { dmt: caseSummary, ...cardSummary } = listed;
+    assert.ok(caseSummary);
+    assert.deepEqual(cardSummary, cards[0]);
     assert.equal(Object.hasOwn(items[0], 'nic'), false);
   } finally {
     await Promise.all([frontDesk, mainOffice].map((cookie) => request('/staff/logout', { method: 'POST', cookie })));

@@ -10,6 +10,7 @@ import { Journey } from '../learner/widgets';
 import { StudentCard, type StudentCardData } from '../office/student-card';
 import { DigitalId } from '../identity/digital-id';
 import { DashboardGuide } from '../training/dashboard-guide';
+import { PracticalMaterials } from './learning/learning-material';
 import { StudentTraining } from '../training/student-training';
 import type { ExamAttempt, StudentProfile } from './student-data';
 
@@ -43,6 +44,7 @@ export function StudentLessons({ student }: { student: StudentProfile }) {
     <div className={student.learning.mode === 'passed' ? 'detail-layout practical-layout' : 'detail-layout'}>
       {student.learning.mode === 'passed' ? <>
         <StudentTraining branch={student.branch} />
+        <PracticalMaterials />
         <DashboardGuide />
       </> :
         <>

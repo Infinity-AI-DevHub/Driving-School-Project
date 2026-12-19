@@ -133,12 +133,15 @@ export function StaffOverview({ role, name, branches }: { role: StaffRole; name:
         </> : role === 'instructor' ? <>
           <Link className="button-primary" href={`/staff/training?today=1${branchParam}#practical-sessions`}><LocalText text="Lessons today" /></Link>
           <Link className="dmt-secondary" href="/staff/vehicles"><LocalText text="Vehicle checkout" /></Link>
-        </> : [
+        </> : <>
+          <Link className="button-primary" href={`/office/registration?new${branchParam}`}><LocalText text="Register student" /></Link>
+          {[
           ['missing', 'Missing documents'], ['arrange', 'Exams to arrange'],
           ['results', 'Results to enter'], ['ready', 'Licences ready'],
         ].map(([queue,label]) => <Link key={queue} className="dmt-secondary" href={`/office/registration?queue=${queue}${branchParam}`}>
           <LocalText text={label} />
         </Link>)}
+        </>}
       </div>
     </section>
     <div className="staff-insights-filters">

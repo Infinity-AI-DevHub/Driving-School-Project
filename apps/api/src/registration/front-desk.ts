@@ -1,5 +1,9 @@
+import { SmsService } from '../messaging/messaging.module';
+import { config } from '../infrastructure/config';
+import { hashPassword } from '../auth/credentials';
+import { sriLankanMobile } from '../messaging/textlk';
 import { hasOverdueInstalment } from './payment-due';
-import { learnerNotice } from '../messaging/learner-notices';
+import { learnerNotice, paymentConfirmation } from '../messaging/learner-notices';
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Header, HttpCode, Injectable, NotFoundException, Param, Post, Query, Req } from '@nestjs/common';
 import type { IncomingMessage } from 'node:http';
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
@@ -9,18 +13,21 @@ import { Connections } from '../infrastructure/connections';
 import { StaffAuth } from '../staff/auth';
 import { parse, sessionToken, verifyOrigin } from '../staff/http';
 import { registrationIdSchema } from './contracts';
+import { documentType, requiredDocuments, type DocumentType } from './document-requirements';
 
 const text = (max: number) => z.string().trim().min(1).max(max);
 const enquiryInput = z.object({
   id: z.uuid(), fullName: text(160), mobile: z.string().trim().max(28).regex(/^(?=(?:\D*\d){7,15}\D*$)\+?[\d ()-]+$/),
   channel: z.enum(['Walk-in', 'Phone', 'Web', 'Other']), notes: z.string().trim().max(500),
 }).strict();
-const documentType = z.enum(['photos', 'birth_certificate', 'nic_copy', 'licence_copy', 'medical_certificate']);
+const studentAccountInput = z.object({ password:z.string().min(6).max(128).refine((value) => value.trim().length >= 6 && !/[\r\n]/.test(value)), replaceTemporary:z.boolean().optional() }).strict();
+
 const checklistInput = z.object({ type: documentType, received: z.boolean() }).strict();
 const signedInput = z.object({
   page: z.number().int().min(1).max(12),
   jpeg: z.string().min(4).max(80_000).regex(/^[A-Za-z0-9+/]+={0,2}$/),
 }).strict();
+const evidenceInput = signedInput.extend({ type:documentType });
 const paymentAmount = z.string().regex(/^(?:0|[1-9]\d{0,6})(?:\.\d{1,2})?$/).refine((amount) => Number(amount) > 0);
 function cents(value: string) {
   const [whole, fraction = ''] = value.split('.');
@@ -61,7 +68,7 @@ const receiptFields = `CAST(p.receipt_number AS CHAR) AS receipt, p.kind, p.meth
 
 @Injectable()
 export class FrontDeskRecords {
-  constructor(private readonly connections: Connections) {}
+  constructor(private readonly connections: Connections, private readonly sms: SmsService) {}
 
   private async transaction<T>(work: (db: PoolConnection) => Promise<T>) {
     const db = await this.connections.mysql.getConnection();
@@ -79,8 +86,11 @@ export class FrontDeskRecords {
   }
 
   private async learner(branch: string, id: string, db = this.connections.mysql as PoolConnection | Connections['mysql'], lock = false) {
-    const [[row]] = await db.execute<(RowDataPacket & { name: string; hasLicence: number; fee: string | null })[]>(`
+    const [[row]] = await db.execute<(RowDataPacket & { name: string; hasLicence: number; requiresGs:number; requiresServiceLetter:number; fee: string | null; personalPhone: string | null })[]>(`
       SELECT full_name AS name, JSON_UNQUOTE(JSON_EXTRACT(application,'$.hasLicence'))='true' AS hasLicence,
+        COALESCE(JSON_EXTRACT(application,'$.requiresGs')=TRUE,0) AS requiresGs,
+        COALESCE(JSON_EXTRACT(application,'$.requiresServiceLetter')=TRUE,0) AS requiresServiceLetter,
+        JSON_UNQUOTE(JSON_EXTRACT(application,'$.personalPhone')) AS personalPhone,
         JSON_UNQUOTE(JSON_EXTRACT(application,'$.pricing.total')) AS fee
       FROM learner_registrations WHERE id=? AND branch_id=? ${lock ? 'FOR UPDATE' : ''}`, [id, branch]);
     if (!row) throw new NotFoundException('Registration not found at this branch.');
@@ -113,25 +123,27 @@ export class FrontDeskRecords {
 
   async documents(branch: string, id: string) {
     const learner = await this.learner(branch, id);
-    return this.documentStatus(id, Boolean(learner.hasLicence));
+    return this.documentStatus(id, learner);
   }
 
-  private async documentStatus(id: string, hasLicence: boolean) {
+  private async documentStatus(id: string, learner: { hasLicence:number; requiresGs:number; requiresServiceLetter:number }) {
     const db = this.connections.mysql;
-    const [[checklist], [pages]] = await Promise.all([
+    const [[checklist], [pages], [evidence]] = await Promise.all([
       db.execute<RowDataPacket[]>('SELECT document_type AS type FROM learner_document_checklist WHERE registration_id=?', [id]),
       db.execute<RowDataPacket[]>('SELECT page FROM learner_signed_applications WHERE registration_id=? ORDER BY page', [id]),
+      db.execute<(RowDataPacket & { type:DocumentType; page:number })[]>('SELECT document_type AS type,page FROM learner_document_evidence WHERE registration_id=? ORDER BY document_type,page',[id]),
     ]);
-    return { hasLicence, checklist: checklist.map(({ type }) => type), pages: pages.map(({ page }) => page) };
+    return { hasLicence:Boolean(learner.hasLicence), requiredDocuments:requiredDocuments(learner), evidence: evidence.map(({type,page}) => ({type,page})), checklist: checklist.map(({ type }) => type), pages: pages.map(({ page }) => page) };
   }
 
   async record(branch: string, id: string) {
     const learner = await this.learner(branch, id);
-    const [documents, [payments], plan] = await Promise.all([
-      this.documentStatus(id, Boolean(learner.hasLicence)),
+    const [documents, [payments], plan, [[account]]] = await Promise.all([
+      this.documentStatus(id, learner),
       this.connections.mysql.execute<RowDataPacket[]>(`SELECT ${receiptFields} FROM learner_payments p JOIN staff_accounts a ON a.id=p.recorded_by
         WHERE p.registration_id=? ORDER BY p.receipt_number DESC`, [id]),
       this.latestPlan(this.connections.mysql, id),
+      this.connections.mysql.execute<RowDataPacket[]>('SELECT mobile,must_change_password AS pending FROM student_accounts WHERE registration_id=?',[id]),
     ]);
     const paid = payments.reduce((total, payment) => total + Number(payment.amount), 0);
     const total = learner.fee === null ? null : Number(learner.fee) * 100;
@@ -141,14 +153,69 @@ export class FrontDeskRecords {
       available -= applied;
       return { ...item, remaining: item.amount - applied };
     });
-    return { name: learner.name, ...documents, payments, total, paid, balance: total === null ? null : total - paid,
+    return { name: learner.name, studentAccount: { created:Boolean(account), pendingPasswordChange:Boolean(account?.pending), registeredPhone:learner.personalPhone, mobile:account?.mobile ?? sriLankanMobile(learner.personalPhone ?? '') }, ...documents, payments, total, paid, balance: total === null ? null : total - paid,
       plan: plan && { revision: plan.revision, items: schedule }, today: colomboDate.format(new Date()) };
+  }
+
+  async correctStudentMobile(branch: string, id: string, actor: string, input: string) {
+    const mobile = sriLankanMobile(input);
+    if (!mobile) throw new BadRequestException('Enter a 10-digit Sri Lankan mobile number starting with 07.');
+    await this.transaction(async (db) => {
+      const learner = await this.learner(branch,id,db,true);
+      const [[account]] = await db.execute<RowDataPacket[]>('SELECT registration_id FROM student_accounts WHERE registration_id=?',[id]);
+      if (account) throw new ConflictException('This student already has an account.');
+      if (sriLankanMobile(learner.personalPhone ?? '') === mobile) return;
+      await db.execute("UPDATE learner_registrations SET application=JSON_SET(application,'$.personalPhone',?) WHERE id=?",
+        ['0'+mobile.slice(2),id]);
+      await this.audit(db,actor,'student.mobile_corrected',id);
+    });
+  }
+
+  async createStudentAccount(branch: string, id: string, actor: string, password: string, replaceTemporary = false) {
+    const passwordHash = await hashPassword(password);
+    let recipient: string;
+    try {
+      recipient = await this.transaction(async (db) => {
+        const learner = await this.learner(branch,id,db,true);
+        if (await this.paid(db,id) <= 0) throw new ConflictException('Record a payment before creating the student account.');
+        const mobile = sriLankanMobile(learner.personalPhone ?? '');
+        if (!mobile) throw new BadRequestException('The registration needs a valid Sri Lankan personal mobile number.');
+        const [[existing]] = await db.execute<RowDataPacket[]>(
+          'SELECT mobile,must_change_password AS pending FROM student_accounts WHERE registration_id=? FOR UPDATE',[id]);
+        if (replaceTemporary) {
+          if (!existing?.pending || existing.mobile !== mobile) throw new ConflictException('This account is not awaiting a temporary password change.');
+          await db.execute('UPDATE student_accounts SET password_hash=? WHERE registration_id=?',[passwordHash,id]);
+          await db.execute('DELETE FROM student_sessions WHERE registration_id=?',[id]);
+        } else {
+          if (existing) throw new ConflictException('This student already has an account.');
+          await db.execute(
+            'INSERT INTO student_accounts (registration_id,mobile,password_hash,created_at,must_change_password) VALUES (?,?,?,UTC_TIMESTAMP(),TRUE)',
+            [id,mobile,passwordHash]);
+        }
+        await this.audit(db,actor,replaceTemporary ? 'student.temporary_password_replaced' : 'student.account_created',id);
+        return mobile;
+      });
+    } catch (error) {
+      if ((error as { code?: string })?.code === 'ER_DUP_ENTRY') throw new ConflictException('This mobile number already belongs to a student account.');
+      throw error;
+    }
+    if (!this.sms.enabled) return { smsStatus:'disabled' as const };
+    const loginUrl = config.STUDENT_LOGIN_URL ?? new URL('/login',config.WEB_ORIGIN).href;
+    const message = [
+      'Ruwansiri Driving School student login',
+      loginUrl,
+      `Username: 0${recipient.slice(2)}`,
+      `Temporary password: ${password}`,
+      'Sign in, change your password, then sign in again with your new password.',
+    ].join('\n');
+    const outcome = await this.sms.getGateway().send(recipient,message);
+    return { smsStatus:outcome.status };
   }
 
   updateChecklist(branch: string, id: string, actor: string, input: z.infer<typeof checklistInput>) {
     return this.transaction(async (db) => {
       const learner = await this.learner(branch, id, db, true);
-      if (input.type === 'licence_copy' && !learner.hasLicence) throw new ConflictException('This learner did not declare an existing licence.');
+      if (!requiredDocuments(learner).includes(input.type)) throw new ConflictException('This document is not required for this learner.');
       if (input.received) {
         await db.execute(`INSERT INTO learner_document_checklist (registration_id,document_type,received_by,received_at) VALUES (?,?,?,UTC_TIMESTAMP())
           ON DUPLICATE KEY UPDATE document_type=learner_document_checklist.document_type`, [id, input.type, actor]);
@@ -159,17 +226,7 @@ export class FrontDeskRecords {
 
   async saveSignedPage(branch: string, id: string, actor: string, input: z.infer<typeof signedInput>) {
     await this.learner(branch, id);
-    let jpeg: Buffer;
-    try {
-      const bytes = Buffer.from(input.jpeg, 'base64');
-      if (bytes.toString('base64') !== input.jpeg) throw new Error('Invalid image encoding');
-      const image = sharp(bytes, { limitInputPixels: 2_000_000, failOn: 'warning' });
-      if ((await image.metadata()).format !== 'jpeg') throw new Error('Invalid image');
-      jpeg = await image.jpeg({ quality: 75 }).toBuffer();
-      if (jpeg.length > 65_000) throw new Error('Image too large');
-    } catch {
-      throw new BadRequestException('Attach a clear scan or photo of the signed application.');
-    }
+    const jpeg = await this.normalizeDocument(input.jpeg);
     await this.transaction(async (db) => {
       await this.learner(branch, id, db, true);
       const [[existing]] = await db.execute<(RowDataPacket & { jpeg: Buffer })[]>(
@@ -181,6 +238,46 @@ export class FrontDeskRecords {
       await db.execute('INSERT INTO learner_signed_applications (registration_id,page,jpeg,recorded_by,recorded_at) VALUES (?,?,?,?,UTC_TIMESTAMP())', [id, input.page, jpeg, actor]);
       await this.audit(db, actor, 'learner_doc.application', id);
     });
+  }
+
+  private async normalizeDocument(encoded:string) {
+    try {
+      const bytes = Buffer.from(encoded, 'base64');
+      if (bytes.toString('base64') !== encoded) throw new Error('Invalid image encoding');
+      const image = sharp(bytes, { limitInputPixels: 2_000_000, failOn: 'warning' });
+      if ((await image.metadata()).format !== 'jpeg') throw new Error('Invalid image');
+      const jpeg = await image.jpeg({ quality: 75 }).toBuffer();
+      if (jpeg.length > 65_000) throw new Error('Image too large');
+      return jpeg;
+    } catch {
+      throw new BadRequestException('Attach a clear scan or photo of the document.');
+    }
+  }
+
+  async saveEvidence(branch:string,id:string,actor:string,input:z.infer<typeof evidenceInput>) {
+    await this.learner(branch,id);
+    const jpeg = await this.normalizeDocument(input.jpeg);
+    await this.transaction(async (db) => {
+      const learner = await this.learner(branch,id,db,true);
+      if (!requiredDocuments(learner).includes(input.type)) throw new ConflictException('This document is not required for this learner.');
+      const [[existing]] = await db.execute<(RowDataPacket & { jpeg:Buffer })[]>(
+        'SELECT jpeg FROM learner_document_evidence WHERE registration_id=? AND document_type=? AND page=?',[id,input.type,input.page]);
+      if (existing) {
+        if (existing.jpeg.equals(jpeg)) return;
+        throw new ConflictException('This evidence page is already filed. Use a different page number.');
+      }
+      await db.execute(`INSERT INTO learner_document_evidence (registration_id,document_type,page,jpeg,recorded_by,recorded_at)
+        VALUES (?,?,?,?,?,UTC_TIMESTAMP())`,[id,input.type,input.page,jpeg,actor]);
+      await this.audit(db,actor,'learner_doc.evidence',id);
+    });
+  }
+
+  async evidencePage(branch:string,id:string,type:DocumentType,page:number) {
+    await this.learner(branch,id);
+    const [[row]] = await this.connections.mysql.execute<(RowDataPacket & { jpeg:Buffer })[]>(
+      'SELECT jpeg FROM learner_document_evidence WHERE registration_id=? AND document_type=? AND page=?',[id,type,page]);
+    if (!row) throw new NotFoundException('Evidence page not found.');
+    return { jpeg:row.jpeg.toString('base64') };
   }
 
   async signedPage(branch: string, id: string, page: number) {
@@ -241,6 +338,8 @@ export class FrontDeskRecords {
         'INSERT INTO learner_payment_plans (registration_id,revision,baseline_paid_cents,schedule,recorded_by,recorded_at) VALUES (?,?,?,?,?,UTC_TIMESTAMP())',
         [id, input.revision + 1, paid, JSON.stringify(schedule), actor]);
       await this.audit(db, actor, 'learner_payment.plan_saved', id);
+      await learnerNotice(db,id,'payment_plan',`payment-plan:${id}:${input.revision+1}`,
+        `Your training payment schedule has been updated. Your next instalment is due on ${schedule[0].dueOn}. Contact your branch for the full schedule.`);
     });
   }
 
@@ -283,8 +382,11 @@ export class FrontDeskRecords {
       }
       const [[receipt]] = await db.execute<RowDataPacket[]>(
         `SELECT ${receiptFields} FROM learner_payments p JOIN staff_accounts a ON a.id=p.recorded_by WHERE p.request_id=?`, [input.id]);
-      if (!prior) await learnerNotice(db,id,'payment_receipt',`receipt:${receipt.receipt}`,
-        `Payment received. Receipt RC-${String(receipt.receipt).padStart(6,'0')} was issued. Contact your branch for a copy.`);
+      if (!prior) {
+        const paid = await this.paid(db,id);
+        await learnerNotice(db,id,'payment_receipt',`receipt:${receipt.receipt}`,
+          paymentConfirmation(String(receipt.receipt), amount, paid, Number(learner.fee) * 100 - paid));
+      }
       return receipt;
     });
   }
@@ -294,12 +396,12 @@ export class FrontDeskRecords {
 export class FrontDeskController {
   constructor(private readonly auth: StaffAuth, private readonly records: FrontDeskRecords) {}
 
-  private async access(request: IncomingMessage, branch: string, operation: boolean | 'cashier' = false) {
-    if (operation === true) verifyOrigin(request);
+  private async access(request: IncomingMessage, branch: string, operation: boolean | 'cashier' | 'documents' = false) {
+    if (operation === true || operation === 'documents') verifyOrigin(request);
     parse(z.uuid(), branch);
     const actor = await this.auth.getIdentity(sessionToken(request));
     if (actor.role !== 'owner' && (!actor.branchIds.includes(branch) ||
-      (actor.role !== 'front_desk' && (actor.role !== 'main_office' || operation)))) {
+      (actor.role !== 'front_desk' && (actor.role !== 'main_office' || (operation && operation !== 'documents'))))) {
       throw new ForbiddenException('This branch operation is outside your access.');
     }
     return actor.id;
@@ -332,16 +434,34 @@ export class FrontDeskController {
     return this.records.record(branch,parse(registrationIdSchema,id));
   }
 
+  @Post('learners/:id/student-mobile')
+  @HttpCode(204)
+  @Header('Cache-Control', 'no-store')
+  async correctStudentMobile(@Req() request: IncomingMessage, @Param('branch') branch: string, @Param('id') id: string, @Body() body: unknown) {
+    const actor = await this.access(request,branch,true);
+    const { mobile } = parse(z.object({ mobile:z.string().min(1).max(28) }).strict(),body);
+    return this.records.correctStudentMobile(branch,parse(registrationIdSchema,id),actor,mobile);
+  }
+
+  @Post('learners/:id/student-account')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  async createStudentAccount(@Req() request: IncomingMessage, @Param('branch') branch: string, @Param('id') id: string, @Body() body: unknown) {
+    const actor = await this.access(request,branch,true);
+    const { password, replaceTemporary } = parse(studentAccountInput,body);
+    return this.records.createStudentAccount(branch,parse(registrationIdSchema,id),actor,password,replaceTemporary);
+  }
+
   @Post('learners/:id/checklist')
   @HttpCode(204)
   async checklist(@Req() request: IncomingMessage, @Param('branch') branch: string, @Param('id') id: string, @Body() body: unknown) {
-    await this.records.updateChecklist(branch,parse(registrationIdSchema,id),await this.access(request,branch,true),parse(checklistInput,body));
+    await this.records.updateChecklist(branch,parse(registrationIdSchema,id),await this.access(request,branch,'documents'),parse(checklistInput,body));
   }
 
   @Post('learners/:id/application')
   @HttpCode(204)
   async upload(@Req() request: IncomingMessage, @Param('branch') branch: string, @Param('id') id: string, @Body() body: unknown) {
-    await this.records.saveSignedPage(branch,parse(registrationIdSchema,id),await this.access(request,branch,true),parse(signedInput,body));
+    await this.records.saveSignedPage(branch,parse(registrationIdSchema,id),await this.access(request,branch,'documents'),parse(signedInput,body));
   }
 
   @Get('learners/:id/application/:page')
@@ -349,6 +469,19 @@ export class FrontDeskController {
   async application(@Req() request: IncomingMessage, @Param('branch') branch: string, @Param('id') id: string, @Param('page') page: string) {
     await this.access(request,branch);
     return this.records.signedPage(branch,parse(registrationIdSchema,id),parse(z.coerce.number().int().min(1).max(12),page));
+  }
+
+  @Post('learners/:id/evidence')
+  @HttpCode(204)
+  async saveEvidence(@Req() request: IncomingMessage, @Param('branch') branch:string,@Param('id') id:string,@Body() body:unknown) {
+    await this.records.saveEvidence(branch,parse(registrationIdSchema,id),await this.access(request,branch,'documents'),parse(evidenceInput,body));
+  }
+
+  @Get('learners/:id/evidence/:type/:page')
+  @Header('Cache-Control','no-store')
+  async evidence(@Req() request:IncomingMessage,@Param('branch') branch:string,@Param('id') id:string,@Param('type') type:string,@Param('page') page:string) {
+    await this.access(request,branch);
+    return this.records.evidencePage(branch,parse(registrationIdSchema,id),parse(documentType,type),parse(z.coerce.number().int().min(1).max(12),page));
   }
 
   @Post('learners/:id/payment-plan')

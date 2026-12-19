@@ -26,15 +26,17 @@ export class FleetRepository {
           WHERE m.vehicle_id = v.id AND m.status IN ('Scheduled', 'In service')) AS nextServiceOn
        FROM fleet_vehicles v LEFT JOIN fleet_gps_assignments g ON g.id=(
          SELECT MAX(id) FROM fleet_gps_assignments WHERE vehicle_id=v.id AND counter_fix IS NOT NULL
-       ) WHERE v.branch_id <=> ? ORDER BY v.registration_plate, v.id`,
+       ) WHERE v.branch_id <=> ? AND v.archived_at IS NULL ORDER BY v.registration_plate, v.id`,
       [branchId],
     );
     return rows.map((row) => ({ ...row, currentOdometer: row.currentOdometer == null ? null : Number(row.currentOdometer) }));
   }
 
-  async create(branchId: string, actor: string, input: VehicleInput, db: Pick<PoolConnection, 'execute'> = this.connections.mysql) {
-    const [branches] = await db.execute<RowDataPacket[]>('SELECT id FROM branches WHERE id = ?', [branchId]);
-    if (!branches.length) throw new NotFoundException('Branch not found');
+  async create(branchId: string | null, actor: string, input: VehicleInput, db: Pick<PoolConnection, 'execute'> = this.connections.mysql) {
+    if (branchId !== null) {
+      const [branches] = await db.execute<RowDataPacket[]>('SELECT id FROM branches WHERE id = ?', [branchId]);
+      if (!branches.length) throw new NotFoundException('Branch not found');
+    }
     try {
       await db.execute(
         `INSERT INTO fleet_vehicles
@@ -48,15 +50,27 @@ export class FleetRepository {
     return { id: input.id };
   }
 
-  async edit(currentBranch: string | null, branch: string, actor: string, input: VehicleInput) {
+  async edit(currentBranch: string | null, branch: string | null, actor: string, input: VehicleInput) {
     const db = await this.connections.mysql.getConnection();
     try {
       await db.beginTransaction();
       const [[current]] = await db.execute<RowDataPacket[]>(
-        'SELECT branch_id AS branch,registration_plate AS plate,make,model,vehicle_class AS vehicleClass,fuel_type AS fuelType,starting_odometer AS startingOdometer FROM fleet_vehicles WHERE id=? AND branch_id <=> ? FOR UPDATE', [input.id,currentBranch]);
+        'SELECT branch_id AS branch,registration_plate AS plate,make,model,vehicle_class AS vehicleClass,fuel_type AS fuelType,starting_odometer AS startingOdometer FROM fleet_vehicles WHERE id=? AND branch_id <=> ? AND archived_at IS NULL FOR UPDATE', [input.id,currentBranch]);
       if (!current) throw new NotFoundException('Vehicle not found');
-      const [[target]] = await db.execute<RowDataPacket[]>('SELECT id FROM branches WHERE id=?', [branch]);
-      if (!target) throw new NotFoundException('Branch not found');
+      if (branch !== null) {
+        const [[target]] = await db.execute<RowDataPacket[]>('SELECT id FROM branches WHERE id=?', [branch]);
+        if (!target) throw new NotFoundException('Branch not found');
+      }
+      if (current.branch !== branch || current.vehicleClass !== input.vehicleClass) {
+        const [[active]] = await db.execute<RowDataPacket[]>(`SELECT id FROM vehicle_handovers WHERE vehicle_id=? AND returned_at IS NULL
+          AND (released_at IS NOT NULL OR requested_at>UTC_TIMESTAMP()-INTERVAL 1 HOUR) LIMIT 1`, [input.id]);
+        if (active) throw new ConflictException('Return the vehicle before changing its branch or class.');
+        const [[incompatible]]=await db.execute<RowDataPacket[]>(`SELECT b.id FROM training_bookings b JOIN training_slots s ON s.id=b.slot_id
+          WHERE b.vehicle_id=? AND b.completed_at IS NULL AND s.cancelled_at IS NULL
+          AND (b.started_at IS NOT NULL OR s.starts_at>=UTC_TIMESTAMP()) AND ((? IS NOT NULL AND s.branch_id<>?) OR b.class_code<>?) LIMIT 1`,
+          [input.id,branch,branch,input.vehicleClass]);
+        if(incompatible) throw new ConflictException('Resolve the incompatible active or upcoming lesson before changing this vehicle.');
+      }
       await db.execute(`UPDATE fleet_vehicles SET branch_id=?, registration_plate=?, plate_key=?, make=?, model=?,
         vehicle_class=?, fuel_type=?, starting_odometer=? WHERE id=?`,
       [branch,input.plate,input.plate.replace(/[ -]/g,''),input.make,input.model,input.vehicleClass,input.fuelType,input.startingOdometer,input.id]);
@@ -70,6 +84,37 @@ export class FleetRepository {
     } catch (error) {
       await db.rollback();
       this.rethrowDuplicate(error,'A vehicle with this plate is already registered.');
+    } finally { db.release(); }
+  }
+
+  async remove(branchId: string | null, vehicleId: string, actor: string) {
+    const db = await this.connections.mysql.getConnection();
+    try {
+      await db.beginTransaction();
+      const [[vehicle]] = await db.execute<RowDataPacket[]>(
+        'SELECT registration_plate AS plate, archived_at AS archivedAt FROM fleet_vehicles WHERE id=? AND branch_id <=> ? FOR UPDATE',
+        [vehicleId, branchId]);
+      if (!vehicle) throw new NotFoundException('Vehicle not found');
+      if (vehicle.archivedAt) { await db.commit(); return { id: vehicleId }; }
+      const [[handover]] = await db.execute<RowDataPacket[]>(`SELECT id FROM vehicle_handovers WHERE vehicle_id=? AND returned_at IS NULL
+        AND (released_at IS NOT NULL OR requested_at>UTC_TIMESTAMP()-INTERVAL 1 HOUR) LIMIT 1`, [vehicleId]);
+      if (handover) throw new ConflictException('Resolve the active vehicle handover before deleting this vehicle.');
+      const [[booking]] = await db.execute<RowDataPacket[]>(`SELECT b.id FROM training_bookings b JOIN training_slots s ON s.id=b.slot_id
+        WHERE b.vehicle_id=? AND b.completed_at IS NULL AND s.cancelled_at IS NULL
+        AND (b.started_at IS NOT NULL OR s.starts_at>=UTC_TIMESTAMP()-INTERVAL 1 HOUR) LIMIT 1`, [vehicleId]);
+      if (booking) throw new ConflictException('Resolve active or upcoming lessons before deleting this vehicle.');
+      const [[maintenance]] = await db.execute<RowDataPacket[]>(`SELECT id FROM fleet_maintenance WHERE vehicle_id=? AND status IN ('Scheduled','In service') LIMIT 1`, [vehicleId]);
+      if (maintenance) throw new ConflictException('Complete or cancel outstanding maintenance before deleting this vehicle.');
+      const [[tracker]] = await db.execute<RowDataPacket[]>('SELECT device_id AS device FROM fleet_gps_assignments WHERE active_vehicle=? FOR UPDATE', [vehicleId]);
+      await db.execute('UPDATE fleet_gps_assignments SET unlinked_at=UTC_TIMESTAMP(3) WHERE active_vehicle=?', [vehicleId]);
+      await db.execute('UPDATE fleet_vehicles SET archived_at=UTC_TIMESTAMP(3) WHERE id=?', [vehicleId]);
+      await db.execute(`INSERT INTO staff_audit (actor_id,action,target_id,occurred_at,details) VALUES (?,'fleet.vehicle_deleted',?,UTC_TIMESTAMP(),?)`,
+        [actor,vehicleId,JSON.stringify({plate:vehicle.plate,branch:branchId,previousTracker:tracker?.device??null})]);
+      await db.commit();
+      return { id: vehicleId };
+    } catch (error) {
+      await db.rollback();
+      throw error;
     } finally { db.release(); }
   }
 
@@ -124,10 +169,10 @@ export class FleetRepository {
         throw new BadRequestException('Odometer cannot be below the vehicle’s opening reading');
       }
       await db.execute(
-        `UPDATE fleet_maintenance SET status = ?, completed_on = ?, odometer = ?, cost = ?, receipt_reference = ?
+        `UPDATE fleet_maintenance SET status = ?, completed_on = ?, odometer = ?, cost = ?, receipt_reference = ?, finance_branch_id = ?
          WHERE id = ? AND vehicle_id = ?`,
         [update.status, completion?.completedOn ?? null, completion?.odometer ?? null, completion?.cost ?? null,
-          completion?.receiptReference ?? null, entryId, vehicleId],
+          completion?.receiptReference ?? null, completion ? branchId : null, entryId, vehicleId],
       );
       await db.execute(
         `INSERT INTO staff_audit (actor_id, action, target_id, occurred_at) VALUES (?, ?, ?, UTC_TIMESTAMP())`,
@@ -143,10 +188,10 @@ export class FleetRepository {
       if (input.odometer < vehicle.startingOdometer) throw new BadRequestException('Odometer cannot be below the vehicle’s opening reading');
       try {
         await db.execute(
-          `INSERT INTO fleet_fuel (id, vehicle_id, filled_on, odometer, litres, total_cost, notes, receipt_reference, created_by, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())`,
+          `INSERT INTO fleet_fuel (id, vehicle_id, filled_on, odometer, litres, total_cost, notes, receipt_reference, created_by, created_at, finance_branch_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?)`,
           [input.id, vehicleId, input.filledOn, input.odometer, input.litres, input.totalCost,
-            input.notes ?? null, input.receiptReference ?? null, actor],
+            input.notes ?? null, input.receiptReference ?? null, actor, branchId],
         );
       } catch (error) {
         this.rethrowDuplicate(error, 'This fuel entry was already saved.');
@@ -157,7 +202,7 @@ export class FleetRepository {
 
   private async vehicle(db: Pick<PoolConnection, 'execute'>, branchId: string, vehicleId: string, lock: boolean) {
     const [rows] = await db.execute<VehicleRow[]>(
-      `SELECT ${vehicleColumns} FROM fleet_vehicles v WHERE v.branch_id = ? AND v.id = ? ${lock ? 'FOR UPDATE' : ''}`,
+      `SELECT ${vehicleColumns} FROM fleet_vehicles v WHERE v.branch_id = ? AND v.id = ? AND v.archived_at IS NULL ${lock ? 'FOR UPDATE' : ''}`,
       [branchId, vehicleId],
     );
     const vehicle = rows[0];

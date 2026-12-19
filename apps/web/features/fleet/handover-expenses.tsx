@@ -2,13 +2,18 @@
 
 import { LocalText, useLocale } from '../localization/locale';
 
-import { Camera, ReceiptText, Upload } from 'lucide-react';
+import { Camera, ReceiptText, Upload, Fuel, Wrench, CircleDot, Truck, ParkingCircle, Sparkles, MoreHorizontal } from 'lucide-react';
 import Image from 'next/image';
 import { useRef, useState } from 'react';
 import { documentImage } from '../../lib/document-image';
 import { apiRequest } from '../../lib/api';
 import { slotTime } from '../training/training-data';
 
+const expenseTypes = [
+  {kind:'Fuel',Icon:Fuel},{kind:'Repair',Icon:Wrench},{kind:'Tyre inflation',Icon:CircleDot},{kind:'Tyre puncture repair',Icon:CircleDot},
+  {kind:'Maintenance',Icon:Wrench},{kind:'Towing',Icon:Truck},{kind:'Parking',Icon:ParkingCircle},{kind:'Toll',Icon:ReceiptText},
+  {kind:'Vehicle cleaning',Icon:Sparkles},{kind:'Other',Icon:MoreHorizontal},
+];
 type Expense = { id: string; kind: string; description: string; amount: string; createdAt: string; fleetRecord?: string };
 
 export function HandoverExpenses({ endpoint, canLink = false }: { endpoint: string; canLink?: boolean }) {
@@ -16,6 +21,7 @@ export function HandoverExpenses({ endpoint, canLink = false }: { endpoint: stri
   const [expenses, setExpenses] = useState<Expense[]>();
   const [open, setOpen] = useState(false);
   const [receipt, setReceipt] = useState('');
+  const [kind, setKind] = useState('Fuel');
   const [viewed, setViewed] = useState<{ id: string; jpeg: string }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -50,7 +56,7 @@ export function HandoverExpenses({ endpoint, canLink = false }: { endpoint: stri
           });
         }}>{translateInterface(viewed?.id === expense.id ? 'Hide receipt' : 'View receipt')}</button>
         {viewed?.id === expense.id && <Image className="handover-receipt-full" src={`data:image/jpeg;base64,${viewed.jpeg}`} width={450} height={450} alt={translateInterface("Attached expense receipt")} unoptimized />}
-        {expense.fleetRecord ? <p><LocalText text={"Linked to a fleet record."} /></p> : canLink && ['Fuel','Maintenance','Repair'].includes(expense.kind) &&
+        {expense.fleetRecord ? <p><LocalText text={"Linked to a fleet record."} /></p> : canLink && ['Fuel','Maintenance','Repair','Tyre inflation','Tyre puncture repair'].includes(expense.kind) &&
           <button type="button" className="training-link-button" disabled={busy} onClick={() => void run(async () => {
             const options = await apiRequest<NonNullable<typeof links>['options']>(`${endpoint}/${expense.id}/fleet-link`);
             setLinks({ expense: expense.id, options });
@@ -80,24 +86,24 @@ export function HandoverExpenses({ endpoint, canLink = false }: { endpoint: stri
         const values = new FormData(form);
         requestId.current ||= crypto.randomUUID();
         void run(async () => {
-          await apiRequest(endpoint, { body: { id: requestId.current, kind: values.get('kind'), description: values.get('description'), amount: values.get('amount'), receipt } });
+          await apiRequest(endpoint, { body: { id: requestId.current, kind, description: values.get('description'), amount: values.get('amount'), receipt } });
           requestId.current = '';
           form.reset();
-          setReceipt('');
+          setReceipt(''); setKind('Fuel');
           setNotice('Expense and receipt recorded.');
           setExpenses(await apiRequest<Expense[]>(endpoint));
         });
       }}>
         <h4><LocalText text={"Record an expense"} /></h4>
-        <label className="office-field"><span><LocalText text={"Expense type"} /></span><select name="kind" required>
-          {['Fuel','Maintenance','Repair','Parking','Toll','Other'].map((kind) => <option key={kind}>{kind}</option>)}
-        </select></label>
+        <div role="group" aria-label={translateInterface('Expense type')} className="checkout-purpose">
+          {expenseTypes.map(({kind:option,Icon})=><button key={option} type="button" aria-pressed={kind===option} disabled={busy} onClick={()=>setKind(option)}><Icon size={21}/><LocalText text={option}/></button>)}
+        </div>
         <label className="office-field"><span><LocalText text={"Amount (LKR)"} /></span><input name="amount" type="number" min="0.01" max="999999999.99" step="0.01" required /></label>
         <label className="office-field"><span><LocalText text={"Description"} /></span><input name="description" maxLength={250} required /></label>
         <div className="handover-receipt-actions">
           {([['Take receipt photo', Camera, 'environment'], ['Choose receipt image', Upload, undefined]] as const).map(([label, Icon, capture]) =>
             <label className="handover-receipt-button" key={label}>
-              <input type="file" accept="image/*" capture={capture} disabled={busy} aria-label={label} onChange={(event) => {
+              <input type="file" accept="image/*" capture={capture} disabled={busy} aria-label={translateInterface(label)} onChange={(event) => {
                 const input = event.currentTarget;
                 const file = input.files?.[0];
                 input.value = '';
@@ -109,7 +115,7 @@ export function HandoverExpenses({ endpoint, canLink = false }: { endpoint: stri
                   setReceipt(await documentImage(file));
                 });
               }} />
-              <Icon size={17} aria-hidden="true" />{label}
+              <Icon size={17} aria-hidden="true" /><LocalText text={label}/>
             </label>)}
         </div>
         {receipt && <Image className="handover-receipt-preview" src={`data:image/jpeg;base64,${receipt}`} width={120} height={120} alt={translateInterface("Receipt ready to attach")} unoptimized />}

@@ -6,6 +6,17 @@ export const noticesEnabled = () => config.SMS_PROVIDER === 'textlk' && config.S
 export const school = 'Ruwansiri Driving School: ';
 const timeLabel = new Intl.DateTimeFormat('en-LK', { timeZone:'Asia/Colombo', dateStyle:'medium', timeStyle:'short' });
 
+const money = new Intl.NumberFormat('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+export function registrationWelcome(reference: string) {
+  return `Thank you for choosing Ruwansiri Driving School! A warm welcome to our driving school family. Your registration ${reference} is confirmed. Stay tuned for updates on your driving journey. We look forward to helping you become a confident driver!`;
+}
+
+export function paymentConfirmation(receipt: string, amount: number, paid: number, balance: number) {
+  const lkr = (cents: number) => `LKR ${money.format(cents / 100)}`;
+  return `Thank you for your payment of ${lkr(amount)}. Receipt RC-${receipt.padStart(6,'0')}. Total paid: ${lkr(paid)}. Remaining balance: ${lkr(balance)}. Thank you for choosing Ruwansiri Driving School!`;
+}
+
 export async function learnerNotice(db: PoolConnection, registration: string, category: string, key: string, message: string) {
   if (!noticesEnabled()) return;
   await db.execute(

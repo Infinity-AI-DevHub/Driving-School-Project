@@ -9,6 +9,14 @@ const configSchema = z.object({
     const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname);
     return origin.origin === url && (origin.protocol === 'https:' || loopback);
   }),
+  STUDENT_LOGIN_URL: z.url({ protocol: /^https?$/ }).refine((value) => {
+    const url = new URL(value);
+    return !url.username && !url.password;
+  }).optional(),
+  PRIVATE_GEOCODER_SEARCH_URL: z.url({ protocol: /^https?$/ }).refine((value) => {
+    const url = new URL(value);
+    return !url.username && !url.password && url.hostname !== 'nominatim.openstreetmap.org';
+  }).optional(),
   DATABASE_URL: z.url({ protocol: /^mysql$/ }),
   DMT_AUTO_REMINDERS: z.enum(['true', 'false']).default('false'),
   SMS_FLEET_ALERTS_ENABLED: z.enum(['false','true']).default('false'),

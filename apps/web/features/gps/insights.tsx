@@ -62,6 +62,7 @@ const actions: Record<string,string> = {
   'fleet.vehicle_imported':'Vehicle imported',
   'fleet.gps_schedule_changed':'GPS report schedule changed',
   'fleet.vehicle_details_updated':'Vehicle details edited',
+  'fleet.vehicle_deleted':'Vehicle deleted',
   'fleet.gps_mapping_changed':'Tracker assignment changed',
 };
 const auditedFields = [

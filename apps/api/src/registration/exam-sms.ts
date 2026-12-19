@@ -129,11 +129,12 @@ export class ExamSms implements OnModuleInit, OnModuleDestroy {
            AND (n.examType='retest' OR NOT EXISTS (
              SELECT 1 FROM latest l WHERE l.id=n.id AND JSON_UNQUOTE(JSON_EXTRACT(l.details,'$.retestOn'))=?
            ))
+           AND NOT EXISTS (SELECT 1 FROM learner_dmt_notification_preferences p WHERE p.registration_id=n.id AND p.exam_type=n.examType AND p.exam_date=? AND NOT p.enabled)
            AND NOT EXISTS (
              SELECT 1 FROM learner_sms_dispatches s WHERE s.registration_id=n.id AND s.exam_date=? AND
                (s.exam_type=n.examType OR n.examType='retest')
            )
-         ORDER BY n.id,n.examType LIMIT 40`, [date, date, date, date, date],
+         ORDER BY n.id,n.examType LIMIT 40`, [date, date, date, date, date, date],
       );
       for (const notice of due) {
         if (date !== sriLankaDate.format(new Date(Date.now() + 86_400_000))) break;
@@ -154,7 +155,8 @@ export class ExamSms implements OnModuleInit, OnModuleDestroy {
     try {
       await db.beginTransaction();
       const { details } = await this.dmt.lockAndGet(db, notice.branch, notice.id);
-      if (!scheduled(details, notice) || (notice.examType !== 'retest' && details.retestOn === notice.date)) {
+      const [[preference]]=await db.execute<RowDataPacket[]>('SELECT enabled FROM learner_dmt_notification_preferences WHERE registration_id=? AND exam_type=? AND exam_date=?',[notice.id,notice.examType,notice.date]);
+      if (preference && !preference.enabled || !scheduled(details, notice) || (notice.examType !== 'retest' && details.retestOn === notice.date)) {
         await db.rollback();
         return false;
       }

@@ -172,7 +172,7 @@ export function StudentTraining({ branch }: { branch: string }) {
               </div>
               <span className="practical-status" data-completed={Boolean(booking.completed)}>{translateInterface(booking.cancelled ? 'Cancelled' : booking.completed ? 'Completed' : booking.started ? 'In progress' : booking.moved ? 'Rescheduled' : 'Booked')}</span>
               {booking.completed ? <details className="practical-feedback">
-                <summary><LocalText text={"Instructor feedback"} /> <strong>{booking.score}/100</strong><ChevronDown size={17} aria-hidden="true" /></summary>
+                <summary><LocalText text={"Instructor feedback"} /> <strong>{booking.score===null?<LocalText text="Not recorded"/>:`${booking.score}/100`}</strong><ChevronDown size={17} aria-hidden="true" /></summary>
                 <ul>{booking.topics?.map((topic) => <li key={topic}><LocalText text={topic} /></li>)}</ul>
                 {booking.comments && <p>{booking.comments}</p>}
               </details> : booking.cancelled ? <p className="practical-muted"><LocalText text={"The lesson credit is available to book again."} /></p> :

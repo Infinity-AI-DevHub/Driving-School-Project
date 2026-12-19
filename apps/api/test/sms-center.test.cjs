@@ -5,7 +5,9 @@ const {join}=require('node:path');
 const {test}=require('node:test');
 const mysql=require('mysql2/promise');
 const {SmsCenter}=require('../dist/messaging/sms-center');
-const {learnerNotice,bookingNotices}=require('../dist/messaging/learner-notices');
+const {learnerNotice,bookingNotices,registrationWelcome}=require('../dist/messaging/learner-notices');
+const {FrontDeskRecords}=require('../dist/registration/front-desk');
+const {DmtRepository}=require('../dist/registration/dmt-repository');
 const {config}=require('../dist/infrastructure/config');
 const rejects=(action,status)=>assert.rejects(action,(error)=>error.getStatus?.()===status);
 
@@ -19,8 +21,8 @@ test('SMS outbox validates the approved recipients, records outcomes once and se
   try {
     url.pathname='/'+schema;
     db=mysql.createPool({uri:url.href,multipleStatements:true});
-    for(const migration of ['001_staff','002_registrations','005_student_sessions','006_fleet','009_practical_training','010_vehicle_handover','013_vehicle_expenses',
-      '015_group_training','016_front_desk','018_cashier_tender','019_pos_split_and_plans','020_account_settings','022_wegagps','023_sms_outbox']){
+    for(const migration of ['001_staff','002_registrations','003_dmt_records','005_student_sessions','006_fleet','009_practical_training','010_vehicle_handover','013_vehicle_expenses',
+      '015_group_training','016_front_desk','018_cashier_tender','019_pos_split_and_plans','020_account_settings','022_wegagps','023_sms_outbox','042_dmt_updates']){
       await db.query(await readFile(join(__dirname,'../migrations',migration+'.sql'),'utf8'));
     }
     const [branch,owner,vehicle,slot,booking]=Array.from({length:5},()=>randomUUID());
@@ -57,11 +59,11 @@ test('SMS outbox validates the approved recipients, records outcomes once and se
     const transaction=await db.getConnection();
     try {
       await transaction.beginTransaction();
-      await learnerNotice(transaction,studentId,'registration','registration:'+studentId,'Registration complete.');
+      await learnerNotice(transaction,studentId,'registration','registration:'+studentId,registrationWelcome('RS-000001'));
       await transaction.rollback();
       await transaction.beginTransaction();
-      await learnerNotice(transaction,studentId,'registration','registration:'+studentId,'Registration complete.');
-      await learnerNotice(transaction,studentId,'registration','registration:'+studentId,'Registration complete.');
+      await learnerNotice(transaction,studentId,'registration','registration:'+studentId,registrationWelcome('RS-000001'));
+      await learnerNotice(transaction,studentId,'registration','registration:'+studentId,registrationWelcome('RS-000001'));
       await transaction.commit();
     }finally {transaction.release();}
     await db.execute(`INSERT INTO fleet_vehicles(id,branch_id,registration_plate,plate_key,make,model,vehicle_class,fuel_type,starting_odometer,created_by,created_at)
@@ -71,19 +73,57 @@ test('SMS outbox validates the approved recipients, records outcomes once and se
     await db.execute('INSERT INTO training_slots(id,branch_id,instructor_id,starts_at) VALUES (?,?,?,UTC_TIMESTAMP()+INTERVAL 6 HOUR)',[slot,branch,owner]);
     await db.execute(`INSERT INTO training_bookings(id,registration_id,class_code,slot_id,vehicle_id,booked_at)
       VALUES (?,?,'B',?,?,UTC_TIMESTAMP()-INTERVAL 2 HOUR)`,[booking,studentId,slot,vehicle]);
+    await db.execute("UPDATE learner_registrations SET application=JSON_SET(application,'$.pricing',JSON_OBJECT('total',10000)) WHERE id=?",[studentId]);
+    const desk=new FrontDeskRecords({mysql:db},fake);
+    const deposit={id:randomUUID(),kind:'Deposit',method:'Cash',amount:'1000',reference:''};
+    await desk.takePayment(branch,studentId,owner,deposit);
+    await desk.takePayment(branch,studentId,owner,deposit);
+    await desk.takePayment(branch,studentId,owner,{...deposit,id:randomUUID(),kind:'Instalment',amount:'2500'});
+    const [[account]]=await db.execute('SELECT COUNT(*) AS n FROM student_accounts WHERE registration_id=?',[studentId]);
+    assert.equal(Number(account.n),0);
+    const dmt=new DmtRepository({mysql:db});
+    const future=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Colombo',dateStyle:'short'}).format(new Date(Date.now()+3*86400_000));
+    const details={reference:null,permitReceivedOn:null,retestOn:null,written:[{date:future,result:'Scheduled'}],practical:[]};
+    await dmt.save(branch,studentId,owner,{revision:0,details,notifyStudent:true});
+    await dmt.save(branch,studentId,owner,{revision:1,notifyStudent:true,details:{...details,written:[{date:future,result:'Failed',marks:25}],retestOn:future}});
+    await dmt.save(branch,studentId,owner,{revision:2,notifyStudent:true,details:{...details,written:[{date:future,result:'Passed',marks:38}],retestOn:null}});
     const bookingDb=await db.getConnection();
     try { await bookingNotices(bookingDb,[booking],'booked'); } finally { bookingDb.release(); }
     const tomorrow=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Colombo',dateStyle:'short'}).format(new Date(Date.now()+86400_000));
     await db.execute(`INSERT INTO learner_payment_plans(registration_id,revision,baseline_paid_cents,schedule,recorded_by,recorded_at)
-      VALUES (?,1,0,?,?,UTC_TIMESTAMP())`,[studentId,JSON.stringify([{dueOn:tomorrow,amount:5000}]),owner]);
+      VALUES (?,1,0,?,?,UTC_TIMESTAMP())`,[studentId,JSON.stringify([{dueOn:tomorrow,amount:500000}]),owner]);
     await center.scheduleInstalmentReminders(new Date(Date.parse(tomorrow+'T00:00:00+05:30')-3600000));
     await center.run();
     await center.run();
     assert.equal(sent.filter(({message})=>message.includes('instalment is due')).length,1);
-    assert.equal(sent.filter(({message})=>message.includes('Registration complete')).length,1);
-    assert.equal(sent.filter(({message})=>message.includes('confirmed')).length,1);
+    assert.equal(sent.filter(({message})=>message.includes('warm welcome')).length,1);
+    assert.equal(sent.filter(({message})=>message.includes('driving lesson is confirmed')).length,1);
     assert.equal(sent.filter(({message})=>message.includes('Reminder: your lesson')).length,1);
     assert.equal(sent.filter(({message})=>message.includes('without an open approved handover')).length,1);
+    const paymentMessages=sent.filter(({message})=>message.includes('Thank you for your payment'));
+    assert.equal(paymentMessages.length,2);
+    assert.ok(paymentMessages[0].message.includes('Total paid: LKR 1,000.00') && paymentMessages[0].message.includes('Remaining balance: LKR 9,000.00'));
+    assert.ok(paymentMessages[1].message.includes('Total paid: LKR 3,500.00') && paymentMessages[1].message.includes('Remaining balance: LKR 6,500.00'));
+    assert.ok(sent.some(({message})=>message.includes('Keep going!') && message.includes('25')));
+    assert.ok(sent.some(({message})=>message.includes('Congratulations!') && message.includes('38')));
+    assert.ok(sent.some(({message})=>message.includes('written exam is scheduled')));
+    assert.ok(sent.some(({message})=>message.includes('retest is scheduled')));
+    const beforeReschedule=sent.length;
+    await db.execute('UPDATE training_slots SET starts_at=UTC_TIMESTAMP()+INTERVAL 2 DAY WHERE id=?',[slot]);
+    const moved=await db.getConnection();
+    try { await bookingNotices(moved,[booking],'rescheduled'); } finally { moved.release(); }
+    await center.run();
+    assert.equal(sent.slice(beforeReschedule).filter(({message})=>message.includes('driving lesson is rescheduled')).length,1);
+    const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Colombo',dateStyle:'short'}).format(new Date());
+    await db.execute(`INSERT INTO learner_payment_plans(registration_id,revision,baseline_paid_cents,schedule,recorded_by,recorded_at)
+      VALUES (?,2,0,?,?,UTC_TIMESTAMP())`,[studentId,JSON.stringify([{dueOn:today,amount:500000}]),owner]);
+    await center.scheduleInstalmentReminders(new Date(Date.parse(today+'T10:00:00+05:30')));
+    await center.run();
+    assert.equal(sent.filter(({message})=>message.includes('instalment is due today')).length,1);
+    await center.run();
+    assert.equal(sent.filter(({message})=>message.includes('instalment is due today')).length,1);
+
+
   } finally {
     if(db) await db.end();
     await connection.query(`DROP DATABASE \`${schema}\``);

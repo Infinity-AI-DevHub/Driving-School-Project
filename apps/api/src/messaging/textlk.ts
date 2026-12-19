@@ -7,17 +7,27 @@ const success = z.object({
 });
 
 type GatewayIssue = 'authentication' | 'recharge' | 'sender' | 'rate-limit' | 'provider' | 'connection' | 'response' | 'rejected';
-type Balance = { state:'ready'; units:number | null; expires:string | null } | { state:GatewayIssue };
+type Balance = { state:'ready'; units:number | null; expires:string | null; expired?:true; expiryConflict?:true } | { state:GatewayIssue };
 
 function issueFor(status: number, body: unknown): GatewayIssue {
   const { message } = z.object({ message:z.string().optional() }).safeParse(body).data ?? {};
-  if (status === 401 || status === 403 || /credentials|unauthenticated|invalid.*token/i.test(message ?? '')) return 'authentication';
+  if (status === 401 || /credentials|unauthenticated|invalid.*token|token.*expired/i.test(message ?? '')) return 'authentication';
   if (status === 402 || /balance|insufficient credit|expired/i.test(message ?? '')) return 'recharge';
   if (/sender/i.test(message ?? '')) return 'sender';
   if (status === 429) return 'rate-limit';
   if (status >= 500) return 'provider';
   if (status === 408) return 'connection';
   return status >= 400 ? 'rejected' : 'response';
+}
+
+function balanceExpiry(value: string) {
+  const date = /^(\d{1,2})(?:st|nd|rd|th) ([A-Za-z]{3}) (\d{2}|\d{4}), (\d{1,2}):(\d{2}) ([AP]M)$/.exec(value.trim());
+  if (!date) return NaN;
+  const [, day, month, year, hour, minute, meridiem] = date;
+  const monthIndex = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'].indexOf(month);
+  if (monthIndex < 0 || Number(day) < 1 || Number(day) > 31 || Number(hour) < 1 || Number(hour) > 12 || Number(minute) > 59) return NaN;
+  return Date.UTC(year.length === 2 ? 2000 + Number(year) : Number(year), monthIndex, Number(day),
+    Number(hour) % 12 + (meridiem === 'PM' ? 12 : 0), Number(minute)) - 330 * 60_000;
 }
 
 export type SmsResult =
@@ -38,8 +48,8 @@ export class TextLkGateway {
   private cachedBalance?: { until:number; value:Balance };
   private lastFailure?: { issue:GatewayIssue; at:string; uncertain:boolean };
 
-  async diagnostics() {
-    if (!this.cachedBalance || this.cachedBalance.until <= Date.now()) {
+  async diagnostics(force = false) {
+    if (force || !this.cachedBalance || this.cachedBalance.until <= Date.now()) {
       this.pendingBalance ??= this.readBalance().then((value) => {
         this.cachedBalance = { until:Date.now()+25_000,value };
         return value;
@@ -62,7 +72,10 @@ export class TextLkGateway {
       const raw = String(parsed.data.data.remaining_balance).trim();
       const units = /^\d+$|^\d{1,3}(?:,\d{3})+$/.test(raw) ? Number(raw.replaceAll(',','')) : NaN;
       if (!Number.isSafeInteger(units) && raw.toLowerCase() !== 'unlimited') return { state:'response' };
-      return { state:'ready', units:Number.isSafeInteger(units) ? units : null, expires:parsed.data.data.expired_on ?? null };
+      const expires = parsed.data.data.expired_on ?? null;
+      const reportedPastExpiry = expires !== null && balanceExpiry(expires) <= Date.now();
+      return { state:'ready', units:Number.isSafeInteger(units) ? units : null, expires,
+        ...(reportedPastExpiry && (units === 0 ? {expired:true as const} : {expiryConflict:true as const})) };
     } catch { return { state:'connection' }; }
   }
 

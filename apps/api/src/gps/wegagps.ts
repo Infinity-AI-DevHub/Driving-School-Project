@@ -188,6 +188,19 @@ export class WegaGps {
     return summaries(await this.get(`/reports/summary?${query}`)).find((row) => row.deviceId === deviceId);
   }
 
+  async activity(deviceId: string, from: string, to: string) {
+    const params = new URLSearchParams({ deviceId, from, to });
+    const [summaryResult, tripsResult, stopsResult] = await Promise.allSettled(
+      ['summary', 'trips', 'stops'].map((name) => this.get(`/reports/${name}?${params}`)),
+    );
+    const summary = summaryResult.status === 'fulfilled'
+      ? summaries(summaryResult.value).find((row) => row.deviceId === deviceId) : undefined;
+    const trips = tripsResult.status === 'fulfilled' ? activity(tripsResult.value).filter((row) => row.deviceId === deviceId) : null;
+    const stops = stopsResult.status === 'fulfilled' ? activity(stopsResult.value).filter((row) =>
+      row.deviceId === deviceId && Date.parse(row.endTime) >= Date.parse(from) && Date.parse(row.startTime) <= Date.parse(to)) : null;
+    return { summary, trips, stops, available: [summaryResult, tripsResult, stopsResult].some(({ status }) => status === 'fulfilled') };
+  }
+
   async report(deviceId: string, from: string, to: string, detailed: boolean) {
     const params = new URLSearchParams({ deviceId, from, to });
     const query = (name: string) => this.get(`/reports/${name}?${params}`);

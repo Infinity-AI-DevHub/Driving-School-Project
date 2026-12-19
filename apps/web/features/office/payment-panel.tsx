@@ -14,9 +14,77 @@ import './payment-panel.css';
 
 type Tender = { method: Method; amount: string; reference: string; cashReceived?: string };
 type PaymentInput = { id: string; kind: Kind } & (Tender | { splits: Tender[] });
-export type PaymentAccount = { name: string; payments: Payment[]; paid: number; total: number | null; balance: number | null; plan: PaymentPlan | null; today: string };
+export type PaymentAccount = { studentAccount: { created:boolean; pendingPasswordChange?:boolean; mobile:string|null; registeredPhone?:string|null }; name: string; payments: Payment[]; paid: number; total: number | null; balance: number | null; plan: PaymentPlan | null; today: string };
 
 const methods = [{ name: 'Cash', Icon: Banknote }, { name: 'Card', Icon: CreditCard }, { name: 'Bank transfer', Icon: Landmark }] as const;
+
+function StudentAccountSetup({ endpoint, account, onRefresh }: { endpoint:string; account:PaymentAccount; onRefresh:() => Promise<void> }) {
+  const { t } = useLocale();
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState('');
+  const [created,setCreated] = useState(false);
+  const [replaceTemporary,setReplaceTemporary] = useState(false);
+  const [smsStatus,setSmsStatus] = useState<'accepted'|'rejected'|'unknown'|'disabled'>();
+  const smsMessages = {
+    accepted:'Text.lk accepted the login SMS.',
+    rejected:'The login SMS was rejected. Check the SMS centre before sending a new temporary password.',
+    unknown:'Login SMS delivery could not be confirmed. Check with the student before sending a new temporary password.',
+    disabled:'SMS sending is disabled. Give the login details to the student privately.',
+  } as const;
+  const { mobile, registeredPhone, created:exists } = account.studentAccount;
+  return <section className="card office-section">
+    <h3><LocalText text="Student portal account" /></h3>
+    {mobile && <p><LocalText text="Student username" /> · {mobile}</p>}
+    {smsStatus && <p role={smsStatus === 'accepted' ? 'status' : 'alert'}><LocalText text={smsMessages[smsStatus]} /></p>}
+    {(exists || created) && <p><LocalText text="Student account created. The student must change their temporary password at first sign-in." /></p>}
+    {(exists || created) && !replaceTemporary ? account.studentAccount.pendingPasswordChange &&
+      <button type="button" className="dmt-secondary" disabled={busy} onClick={() => { setError(''); setReplaceTemporary(true); }}>
+        <LocalText text="Send a new temporary password" />
+      </button> :
+      account.paid <= 0 ? <p><LocalText text="Record a payment before creating the student account." /></p> :
+      !mobile ? <form className="office-form" onSubmit={async (event) => {
+        event.preventDefault();
+        if (busy) return;
+        const correctedMobile = new FormData(event.currentTarget).get('mobile');
+        setBusy(true); setError('');
+        try {
+          await apiRequest(`${endpoint}/student-mobile`,{body:{mobile:correctedMobile}});
+          await onRefresh();
+        } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not update the personal mobile number.'); }
+        finally { setBusy(false); }
+      }}>
+        <label className="office-field"><span><LocalText text="Personal mobile number" /></span>
+          <input name="mobile" type="tel" autoComplete="off" defaultValue={registeredPhone ?? ''} maxLength={28} required />
+          <small><LocalText text="Enter a 10-digit Sri Lankan mobile number starting with 07." /></small>
+        </label>
+        <button disabled={busy} className="button-primary"><LocalText text="Save personal mobile number" /></button>
+      </form> :
+      <form className="office-form" onSubmit={async (event) => {
+        event.preventDefault();
+        if (busy) return;
+        const password = new FormData(event.currentTarget).get('temporaryPassword');
+        setBusy(true); setError('');
+        try {
+          const form = event.currentTarget;
+          const result = await apiRequest<{smsStatus:NonNullable<typeof smsStatus>}>(`${endpoint}/student-account`,{body:{password,replaceTemporary}});
+          setSmsStatus(result.smsStatus);
+          setCreated(true);
+          setReplaceTemporary(false);
+          form.reset();
+          await onRefresh();
+        } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not create the student account.'); }
+        finally { setBusy(false); }
+      }}>
+        <label className="office-field"><span><LocalText text="Temporary password" /></span>
+          <input name="temporaryPassword" type="password" minLength={6} maxLength={128} required autoComplete="new-password" />
+          <small><LocalText text={replaceTemporary ? "This replaces the previous temporary password." : "Use at least 6 characters. The student will receive the login details by SMS."} /></small>
+        </label>
+        <button disabled={busy} className="button-primary"><LocalText text={replaceTemporary ? "Replace password and send SMS" : "Create student account"} /></button>
+        {replaceTemporary && <button type="button" className="dmt-secondary" disabled={busy} onClick={() => setReplaceTemporary(false)}><LocalText text="Cancel" /></button>}
+      </form>}
+    {error && <p className="staff-error" role="alert">{t(error)}</p>}
+  </section>;
+}
 
 export function PaymentPanel({ endpoint, reference, branchName, account, canWrite, onRefresh }: {
   endpoint: string; reference: string; branchName: string; account: PaymentAccount; canWrite: boolean; onRefresh: () => Promise<void>;
@@ -137,6 +205,7 @@ export function PaymentPanel({ endpoint, reference, branchName, account, canWrit
     </section>
     {error && <p role="alert" className="staff-error">{translateInterface(error)}</p>}
     {notice && <p role="status" className="office-notice">{translateInterface(notice)}</p>}
+    {canWrite && account.studentAccount && <StudentAccountSetup endpoint={endpoint} account={account} onRefresh={onRefresh} />}
     {needsRefresh && !busy && <button className="dmt-secondary" type="button" onClick={() => { setError(''); void refresh(); }}><LocalText text={"Refresh balance"} /></button>}
     {account.total === null && <p><LocalText text={"This learner needs a purchased package before payments can be collected."} /></p>}
     {account.total !== null && balance === 0 && <p className="pos-settled"><Check size={18} aria-hidden="true" /> <LocalText text={"Package fully paid"} /></p>}

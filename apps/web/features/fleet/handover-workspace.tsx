@@ -32,7 +32,7 @@ type Request = {
 type HandoverData = {
   bookings: { id: string; vehicleId: string; startsAt: string; learner: string }[];
   requests: Request[];
-  vehicles: { id: string; plate: string; category: string; busy: number }[];
+  vehicles: { id: string; plate: string; category: string; busy: number; shared?:number }[];
 };
 
 export function HandoverWorkspace() {
@@ -169,7 +169,7 @@ function HandoverBranch({ account, branch }: { account: Account; branch: string 
               {eligibleVehicles.map((item) => <button type="button" className="checkout-choice" key={item.id}
                 aria-pressed={vehicle === item.id && !item.busy} disabled={Boolean(item.busy)} onClick={() => { setVehicle(item.id); setBooking(''); }}>
                 <span className="checkout-choice-icon"><CarFront size={22} aria-hidden="true" /></span>
-                <span className="checkout-choice-text"><strong>{item.plate}</strong><small><LocalText text={"Class"} /> {item.category} · {item.busy ? 'Unavailable' : 'Available'}</small></span>
+                <span className="checkout-choice-text"><strong>{item.plate}</strong><small><LocalText text={"Class"} /> {item.category} · {translateInterface(item.busy ? 'Unavailable' : 'Available')}{Boolean(item.shared) && <> · {translateInterface('Available to all branches')}</>}</small></span>
                 <span className="checkout-select-mark">{vehicle === item.id && !item.busy && <Check size={14} aria-hidden="true" />}</span>
               </button>)}
             </div> : <p className="handover-empty">{translateInterface(purpose === 'Teaching' ? 'No vehicles are linked to an upcoming lesson.' : 'No eligible vehicles at this branch.')}</p>}

@@ -6,15 +6,16 @@ import { useCallback, useEffect, useState } from 'react';
 import { ApiError, apiRequest } from '../../../lib/api';
 import type { StudentProfile } from '../student-data';
 import { ExamAttempts } from '../sections';
+import { LearningAttachment, LessonBody } from './learning-material';
 import './learning.css';
 
 type Medium = StudentProfile['learning']['medium'];
-type StudyTab = 'theory' | 'instructions' | 'signs' | 'exams';
-type Lecture = { id: number; title: string; category: 'theory' | 'instructions' | 'signs'; cards: { title: string; explanation: string; sign: string | null }[] };
+type StudyTab = 'theory' | 'instructions' | 'signs' | 'exams' | `custom-${number}`;
+type Lecture = { id: number; title: string; category: Exclude<StudyTab,'exams'>; cards: { title: string; explanation: string; sign: string | null; html?:string|null; mediaId?:string|null }[] };
 type Reading = { id: number; activeSeconds: number; readAt: string | null };
 type Summary = { id: string; paperNumber: number; submittedAt: string | null; expiresAt: string; score: number | null };
-type Overview = { medium: Medium; lectures: Lecture[]; reading: Reading[]; attempts: Summary[]; paperCount: number; questionCount: number; durationMinutes: number; passMark: number };
-type Attempt = Summary & { serverNow: string; answers: Record<string, number>; questions: { question: string; options: string[]; sign: string | null; correct?: number; explanation?: string }[] };
+type Overview = { medium: Medium; lectures: Lecture[]; reading: Reading[]; attempts: Summary[]; paperCount: number; categories?: {id:number;title:string}[]; papers?: {id:number;title:string|null}[]; questionCount: number; durationMinutes: number; passMark: number };
+type Attempt = Summary & { title?:string; serverNow: string; answers: Record<string, number>; questions: { question: string; options: string[]; sign: string | null; mediaId?:string|null; correct?: number; explanation?: string }[] };
 
 const copy = {
   en: {
@@ -268,7 +269,7 @@ export function LearningUi({ student, refreshAccess }: { student: StudentProfile
     window.scrollTo({ top: 0 });
   }
 
-  const studyTitle = tab === 'theory' ? t.readingMaterials : tab === 'instructions' ? instructionLabels[medium] : referenceLabels[medium];
+  const studyTitle = tab === 'theory' ? t.readingMaterials : tab === 'instructions' ? instructionLabels[medium] : tab === 'signs' ? referenceLabels[medium] : data?.categories?.find(({id}) => tab === `custom-${id}`)?.title ?? t.readingMaterials;
   if (student.learning.mode === 'passed' || blocked) return <section className="card detail-card"><h1>DMT written exam</h1><ExamAttempts title="Written exam" attempts={student.exams.written} /></section>;
 
   return (
@@ -290,7 +291,7 @@ export function LearningUi({ student, refreshAccess }: { student: StudentProfile
           <div className={lesson.category === 'signs' ? 'learning-sign-grid' : 'learning-grid'}>
             {visibleCards.map((card) => <article className="card detail-card learning-lecture" key={card.sign ?? card.title}>
               {card.sign && <Sign kind={card.sign} />}
-              <div><h3>{card.title}</h3>{card.explanation && <p>{card.explanation}</p>}</div>
+              <div>{card.html === undefined && <h3>{card.title}</h3>}{card.html !== undefined ? <LessonBody text={card.explanation} html={card.html} /> : card.explanation && <p>{card.explanation}</p>}{card.mediaId && <LearningAttachment id={card.mediaId} />}</div>
             </article>)}
           </div>
           {visibleCards.length === 0 && <p>{emptySigns[student.learning.medium]}</p>}
@@ -301,13 +302,13 @@ export function LearningUi({ student, refreshAccess }: { student: StudentProfile
           {attempt.submittedAt ? <>
             <header className="learning-result">
               <span className="learning-result-score" aria-hidden="true">{attempt.score}<small> / {attempt.questions.length}</small></span>
-              <div><h1>{t.paper} {attempt.paperNumber} · {t.score} {attempt.score} / {attempt.questions.length}</h1><p>{t.passMark} {data?.passMark ?? 30} / {attempt.questions.length}</p></div>
+              <div><h1>{attempt.title ?? `${t.paper} ${attempt.paperNumber}`} · {t.score} {attempt.score} / {attempt.questions.length}</h1><p>{t.passMark} {data?.passMark ?? 30} / {attempt.questions.length}</p></div>
             </header>
             <h2>{t.review}</h2>
             {attempt.questions.flatMap((item, position) => item.correct === undefined ? [] : [
               <article key={position} className="card detail-card learning-review-item">
                 <h3>{position + 1}. {item.question}</h3>
-                {item.sign && <Sign kind={item.sign} />}
+                {item.sign && <Sign kind={item.sign} />}{item.mediaId && <LearningAttachment id={item.mediaId} />}
                 <p>{t.yourAnswer} · {attempt.answers[position] === undefined ? t.unanswered : item.options[attempt.answers[position]]}</p>
                 <p><strong>{t.correctAnswer}</strong> · {item.options[item.correct]}</p>
                 <p>{item.explanation}</p>
@@ -315,7 +316,7 @@ export function LearningUi({ student, refreshAccess }: { student: StudentProfile
             ])}
           </> : current && <>
             <div className="learning-exam-bar">
-              <div><h1>{t.paper} {attempt.paperNumber}</h1><small>{answered} / {attempt.questions.length} · {labels.answered}</small></div>
+              <div><h1>{attempt.title ?? `${t.paper} ${attempt.paperNumber}`}</h1><small>{answered} / {attempt.questions.length} · {labels.answered}</small></div>
               <span className="learning-timer" role="timer" aria-label={labels.timeLeft} data-urgent={remaining <= 300}><Clock3 size={19} /> {duration(remaining)}</span>
             </div>
             <div className="learning-exam-layout">
@@ -323,7 +324,7 @@ export function LearningUi({ student, refreshAccess }: { student: StudentProfile
                 <section className="card detail-card learning-question-card">
                   <p className="learning-question-count">{index + 1} / {attempt.questions.length} · {labels.questions}</p>
                   <h2>{current.question}</h2>
-                  {current.sign && <Sign kind={current.sign} />}
+                  {current.sign && <Sign kind={current.sign} />}{current.mediaId && <LearningAttachment id={current.mediaId} />}
                   <div className="learning-options">
                     {current.options.map((option, choice) => (
                       <button key={choice} type="button" aria-pressed={attempt.answers[index] === choice} disabled={busy || remaining === 0}
@@ -380,6 +381,8 @@ export function LearningUi({ student, refreshAccess }: { student: StudentProfile
                 <Icon size={19} aria-hidden="true" />{labels.tabs[index]}
               </button>
             ))}
+            {data.categories?.map(({id,title}) => <button type="button" key={id} aria-pressed={tab===`custom-${id}`}
+              onClick={() => setTab(`custom-${id}`)}><BookOpen size={19} aria-hidden="true" />{title}</button>)}
           </div>
           {tab !== 'exams' ? <section className="learning-material-group" data-kind={tab}>
             <h2>{studyTitle}</h2>
@@ -407,10 +410,10 @@ export function LearningUi({ student, refreshAccess }: { student: StudentProfile
               <span><Check size={17} />{t.passMark} {data.passMark}</span>
             </div>
             <div className="learning-grid">
-              {Array.from({ length: data.paperCount }, (_, index) => index + 1).map((number) => {
+              {(data.papers ?? Array.from({ length:data.paperCount },(_,index) => ({ id:index+1,title:null }))).map(({ id:number,title }) => {
                 const latest = data.attempts.find((item) => item.paperNumber === number);
                 return <section className="card detail-card learning-paper" key={number}>
-                  <h3 className="heading-with-icon"><span className="learning-paper-icon"><FileQuestion size={22} /></span>{t.paper} {number}</h3>
+                  <h3 className="heading-with-icon"><span className="learning-paper-icon"><FileQuestion size={22} /></span>{title ?? `${t.paper} ${number}`}</h3>
                   {latest?.score != null && <p>{t.score} {latest.score} / {data.questionCount}</p>}
                   <div className="learning-exam-actions">
                     <button type="button" className="button-primary" disabled={busy} onClick={() => openPaper(number, latest && !latest.submittedAt ? latest.id : undefined)}>

@@ -1,10 +1,12 @@
 import { z } from 'zod';
+import { dmtEvidenceSchema } from './dmt-updates';
 
 const examDate = z.iso.date().refine((value) => value >= '1900-01-01');
 const attempt = z.object({
   date: examDate,
   result: z.enum(['Scheduled', 'Passed', 'Failed', 'Absent', 'Cancelled']),
-}).strict();
+  marks: z.number().min(0).max(100).optional(),
+}).strict().refine((value) => value.marks === undefined || ['Passed','Failed'].includes(value.result), 'Marks require a recorded result.');
 
 const attempts = z.array(attempt).max(30).refine(
   (rows) => new Set(rows.map(({ date }) => date)).size === rows.length,
@@ -13,6 +15,8 @@ const attempts = z.array(attempt).max(30).refine(
 
 export const dmtUpdateSchema = z.object({
   revision: z.number().int().min(0).max(4294967294),
+  notifyStudent:z.boolean().optional(),
+  evidence:dmtEvidenceSchema,
   details: z.object({
     reference: z.string().trim().min(1).max(64).nullable(),
     permitReceivedOn: examDate.nullable(),

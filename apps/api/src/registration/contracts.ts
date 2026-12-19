@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { locationPin } from './location-pin';
 import { packageId } from '../pricing/contracts';
 
 const text = (max: number) => z.string().trim().min(1).max(max);
@@ -23,27 +24,30 @@ export const registrationSchema = z.object({
   initialsName: text(160),
   fullName: text(160),
   address: text(800),
+  marketingLocation: locationPin.optional(),
   personalPhone: phone,
   email: z.string().trim().max(254).pipe(z.email()),
   birthDate: date,
   sex: z.enum(['Female', 'Male', 'Other', 'Custom', 'Prefer not to say']),
   customSex: optionalText(100),
   nic: text(32),
-  nicIssuedOn: date,
+  nicIssuedOn: date.optional(),
   passportNumber: optionalText(32),
   passportIssuedOn: date.optional(),
-  occupation: optionalText(160),
+  occupation: text(160),
   officePhone: phone.optional(),
   officeAddress: optionalText(800),
   outOfDistrict: z.boolean(),
   districtWorkplace: optionalText(800),
   hasLicence: z.boolean(),
+  requiresGs: z.boolean().optional(),
+  requiresServiceLetter: z.boolean().optional(),
   licenceNumber: optionalText(32),
   licenceIssuedOn: date.optional(),
   licenceClasses: optionalText(120),
-  signed: z.literal(true),
-  termsAccepted: z.literal(true),
-  signedOn: date,
+  signed: z.boolean(),
+  termsAccepted: z.boolean(),
+  signedOn: date.optional(),
 }).strict().superRefine((value, context) => {
   function require(condition: boolean, field: string, message: string) {
     if (!condition) context.addIssue({ code: 'custom', path: [field], message });
@@ -53,10 +57,11 @@ export const registrationSchema = z.object({
     !!value.vehicleClasses && value.packageRevision === undefined && value.discountRequested === undefined,
     'packageId', 'Select a training package or supply the vehicle classes for a legacy application.');
   require(value.birthDate <= value.registeredOn, 'birthDate', 'Date of birth must be on or before registration.');
-  require(value.signedOn <= value.registeredOn && value.signedOn >= value.birthDate, 'signedOn', 'Signature date must be between birth and registration.');
+  require(value.signed === Boolean(value.signedOn), 'signedOn', 'Provide the signature date if the learner signed the declaration.');
+  if (value.signedOn) require(value.signedOn <= value.registeredOn && value.signedOn >= value.birthDate, 'signedOn', 'Signature date must be between birth and registration.');
   require((value.sex === 'Custom') === Boolean(value.customSex), 'customSex', 'Enter a value only when Custom is selected.');
   require(Boolean(value.passportNumber) === Boolean(value.passportIssuedOn), 'passportNumber', 'Provide both passport number and issue date when applicable.');
-  require(value.outOfDistrict === Boolean(value.districtWorkplace), 'districtWorkplace', 'Provide workplace details for an out-of-district learner.');
+  require(value.outOfDistrict || !value.districtWorkplace, 'districtWorkplace', 'Only provide these workplace details for an out-of-district learner.');
   for (const field of ['licenceNumber', 'licenceIssuedOn', 'licenceClasses'] as const) {
     require(value.hasLicence === Boolean(value[field]), field, 'Provide licence details when the learner already holds a licence.');
   }

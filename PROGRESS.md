@@ -792,3 +792,207 @@ Append a dated entry for every project prompt, including investigations. Summari
 - Request: show remaining SMS units, warn to top up at 100 or fewer, and give admins actionable Text.lk and WegaGPS errors without showing provider diagnostics to other roles.
 - Added the owner-only Text.lk balance endpoint and SMS centre panel with expiry, a top-up link and classified sending failures. WegaGPS owner tracking now distinguishes live session rejection, connectivity, initial locations and database storage failures. Branch and lesson views retain generic availability messages. Updated localization, operator guidance, security documentation and adapter tests.
 - Project checks, five Text.lk tests and six GPS tests passed. The running API returned five units on a successful live balance read and also encountered intermittent connectivity failures. Chrome verified the failure state, the 100/101 warning boundary and simulated GPS diagnostics. Signed-in, checked-in front desk could not read SMS diagnostics and received no diagnostic fields from the fleet endpoint. No SMS was sent and no provider outage was induced.
+
+### 2026-12-15 — Run the project locally
+
+- Started the web app and API in development mode. Verified the login page returned HTTP 200 and the API readiness check passed for MySQL and Redis.
+
+### 2026-12-15 — Run the local project again
+
+- Started the web app and API after confirming neither port was listening. The login page returned HTTP 200 and the API readiness check passed for MySQL and Redis.
+
+### 2026-12-16 — Require only occupation in employment details
+
+- Made occupation mandatory in the trainee application and backend validation. Office phone, office address, and additional out-of-district workplace details can be omitted. Project lint, build and type checks passed. A direct schema check accepted an out-of-district application with only occupation in its employment details and rejected missing or whitespace-only occupation. No test registration was saved.
+
+### 2026-12-16 — Student login setup after payment
+
+- Added owner and front-desk account provisioning to the learner payment panel after any recorded payment, including a deposit. The registration mobile is the username. Staff enter a temporary password of at least six characters. Migration 030 requires newly provisioned accounts to change it before accessing the portal, then sign in again. Added shared login instructions and translations.
+- Applied migration locally. Project checks passed. Local API verification covered payment gating, duplicate provisioning, restricted first login, session revocation, rejection of the old password and successful login with the new password. The run created a local QA student and payment. Browser interaction was not tested.
+
+### 2026-12-16 — Main Office student registration
+
+- Enabled Main Office registration and application drafts within assigned branches, with a dashboard entry point. Payment collection, account provisioning and card issuance retain their existing role checks. Updated the registration permission test for Main Office and the occupation requirement.
+- Verified a Main Office registration through the local API and confirmed that account provisioning returned 403 for that role. Project checks passed.
+
+### 2026-12-16 — Clarify the student mobile warning
+
+- Verified through the local account-status API that the saved registration matching the supplied mobile has a valid normalized username and a recorded payment. A different paid registration has a nine-digit personal number and triggers the warning. No records were edited.
+
+### 2026-12-16 — Correct an invalid mobile from the Payments tab
+
+- Confirmed the screenshot shows a paid registration with a nine-digit personal number and that the previously supplied valid number is saved under a different learner. Left both records intact because the correct number for the learner in the screenshot is unconfirmed.
+- Replaced the dead-end warning with a prefilled correction form. Owners and assigned front desk can save a validated number before account creation. The branch-scoped update records a staff audit event. Added Sinhala and Tamil copy.
+- Project checks passed. The live API returned the saved field for correction and rejected an invalid update. No learner records were changed during testing.
+
+### 2026-12-16 — Student login SMS
+
+- Sends the student login URL, personal mobile username, temporary password and password-change instructions through Text.lk after account creation. Existing accounts awaiting a first password change can receive a replacement from Payments. The replacement revokes old sessions and the payment panel displays the provider outcome. Temporary credentials are not stored in the SMS outbox.
+- Project checks passed. A test gateway verified message contents, duplicate prevention, session revocation and uncertain-send feedback. No live credential SMS was sent. This local instance still uses a localhost login URL because no public student login URL is configured.
+
+### 2026-12-16 — Moodle-style admin learning catalog and rich editor
+
+- Request: add editable, publishable theory lessons, topics and categories, class-targeted practical materials and mock exams. Support manual authoring, HTML uploads, images and short videos while keeping existing student presentation. Follow-up requested studying Moodle's authoring flow and using a capable text editor.
+- Reviewed Moodle's official course, editor and quiz authoring guides. Added the owner learning workspace, rich-text and HTML source editing, standalone HTML import, secure media uploads, draft and publishing controls, and question authoring, ordering and reuse. Authored theory and practical lessons use student-facing cards. Practical materials respect the registered vehicle classes and medium. Published papers use the existing exam timing and scoring with a snapshot per attempt. Documented usage and access controls.
+- Applied migration 031 locally. Browser and API verification covered formatted authoring, draft visibility, HTML import and sanitization, category navigation and deletion, image access, video range responses, practical vehicle-class isolation and scoring an existing attempt after an exam edit. Removed temporary catalog fixtures after the check.
+
+### 2026-12-16 — Move existing student learning content into the database
+
+- Request: import existing hand-coded materials and mock exams unchanged, expose them to the owner for editing and deletion, and retain the learner styling.
+- Migration 032 imports 54 theory, driving instruction and road-sign lessons, 15 mock exam papers, and the dashboard-light guide. Removed the corresponding runtime content files. Legacy lesson and paper numbering is preserved and existing mock attempts received original question snapshots. Existing illustration assets and the learner card, road-sign and dashboard layouts are reused.
+- Verified all 70 entries against editor validation, the original student cards and guide against the admin data, and all three existing mock attempt snapshots in the local database. Browser verified the legacy lesson and exam editors. Verified edit and delete on temporary copies and removed them. Project checks, learning-content tests and whitespace checks passed.
+
+### 2026-12-16 — Branch pricing and discount options
+
+- Request: support shared prices where branches charge the same, individual branch prices where they differ, owner-only price changes, and discounts expressed as either a fixed amount or a percentage.
+- Migration 033 adds branch package and hourly overrides and percentage discounts. The Pricing screen can edit the shared defaults, override amounts for a selected branch and return that branch to the shared price. Vehicle classes and package lesson counts remain shared. Pricing controls include Sinhala and Tamil labels.
+- The registration form loads the selected branch catalogue and the API calculates and snapshots the authorized branch quote. The optional registration discount applies to training only. Percentage discounts round to the nearest LKR and configured fixed amounts are used exactly. A branch package edit advances the shared package revision to invalidate stale registration forms. Owner mutations are audited with branch attribution.
+- Updated README, architecture and scope. Applied migration 033 to local MySQL and restarted the API. Verified readiness and the pricing page, lint, build, type checks and diff whitespace checks. Local tests used a disposable package and hourly rate to verify two branches, owner access, front-desk scope, fixed and percentage quotes, stale revision rejection, and resets. Chrome verified the owner branch selector, both discount controls and the hourly editor. No real learner registrations or payments were submitted as part of verification.
+
+### 2026-12-16 — Owner HR and monthly payroll
+
+- Request: build an owner-only HR and payroll workspace with configurable basic salary, hourly and daily rates, hours, and EPF and ETF rules. The project has no separate HR role. Added owner navigation, localized settings and review screens, staff pay profiles, month-based payroll rules and migration 034.
+- Supports monthly, daily and hourly pay, employee workday overrides, unpaid breaks, overtime rates, recurring allowances and deductions, and documented adjustments for approved time, unpaid days, extra earnings, deductions and APIT. Kiosk shift calculations use Sri Lanka calendar boundaries. EPF minimums and employer-funded ETF follow official published guidance. The owner reviews the earnings bases and enters the APIT amount, including reviewed zero, per employee.
+- Added transactional and revision-checked draft, finalization and payment recording, a private audit trail, frozen snapshots, downloadable payroll registers and printable payslips. Finalization requires a closed month and a freshly calculated draft with resolved exceptions. Payroll is one school-wide run per month. Bank transfer initiation, automatic tax computation and statutory filing are outside this implementation.
+- Applied migration 034 to local MySQL and restarted the API. Unit and access tests passed. Chrome and the API verified a disposable hourly employee at 390px from approved payroll settings, a completed kiosk shift and APIT review through finalization, snapshot preservation after a pay edit, CSV download, payment recording and audit. Verified CSRF, unauthenticated and staff rejection, and repeated payment rejection. Removed the temporary employee and payroll fixtures.
+- Final project lint, build, type checks and whitespace checks passed. The local HR page returned HTTP 200 and API readiness passed.
+
+### 2026-12-16 — Owner finance cash book
+
+- Request: add company-wide and branch finance covering every recorded inflow and outflow, including fuel, maintenance and other vehicle expenses.
+- Added migration 035, the owner-only Finance workspace and navigation, cash, bank and clearing accounts, categories, manual income and expenses, receipt images, supplier bills and partial payments, learner receipt refunds, internal transfers, settlements, manual statement reconciliation, reversals, audit, charts and CSV.
+- Projected existing learner checkout tenders, paid extra lessons, fleet costs, handover expenses and paid net payroll into the ledger. Linked handover and fleet expenses count once with receipt access. Fleet expense payment dates and accounts require owner confirmation. Branch attribution is captured on new fleet entries and backfilled from the current branch for historical fuel and completed maintenance. Account balance calculations begin on the opening date.
+- Applied migration locally and in a disposable QA schema. Verified all operational finance sources, split tender, pending and settled costs, linking deduplication, partial bills, refunds, reversals, transfer balances, reconciliation, private receipts, CSV and a mobile posting. Finance stores a cash book and obligations, with bank feeds, accrual financial statements and statutory submissions outside this implementation.
+
+### 2026-12-16 — Master local QA
+
+- Request: test student account creation, every login role, student and staff workflows, forms, API boundaries, responsive phone layouts, Finance, HR and the existing WegaGPS data. Fix reproducible issues and report the full results. SMS excluded and no new map entries requested.
+- Created test learners and staff in an isolated local schema with SMS sending disabled. Verified 153 API route boundaries without authentication, 358 responsive measurements across role and feature views, targeted browser and API workflows, financial posting and the payroll lifecycle. Tested existing WegaGPS live positions, all seven tracker histories, branch filtering, reports, downloads, map stops and events and geolocation. No map fixtures were added.
+- Reduced WegaGPS aggregate report calls and added bounded concurrency after the initial timeouts. The live retest returned both reports at about 12 seconds. Updated drifted test fixtures. The first resize pass reported transient overflow that did not reproduce after waiting for layout. Kept the student layouts.
+- Recorded test coverage, fixes and remaining limits in docs/QA_2026-12-16.md. Local lint, build, type and whitespace checks passed. Physical devices, browser engines other than Chrome, exhaustive field permutations and external settlements remain outside verified coverage.
+
+### 2026-12-16 — Diagnose Text.lk sending failure
+
+- Request: check why SMS sending is failing. The running owner diagnostics and direct authenticated provider balance read returned one remaining unit and an expiry of 1 December 2026. A request lacking a recipient and message reached send validation without sending a message. The previous sending failure was classified as authentication and could not be independently confirmed. Automatic notices are disabled in the local environment.
+- Updated the gateway to interpret the returned Sri Lanka expiry format and the SMS Centre to display an explicit expired-credit warning. Specific credit and sender errors now take precedence over a generic forbidden response. Added a regression case for an expired balance with a remaining unit.
+- Local lint, build, type checks and six SMS tests passed. Restarted the API and verified the live owner SMS Centre renders the expired-credit warning. Delivery still needs a live test after the account is topped up. No SMS was sent.
+
+### 2026-12-16 — Approximate learner locations for marketing
+
+- Question: can registration suggest an approximate area from the entered address, keep the original address wording, and give the owner a map export without Google Maps billing?
+- Confirmed the existing MapLibre and OpenFreeMap stack can display the results. Suggested a local Sri Lankan town and locality lookup with staff confirmation, a separate locality reference on the registration, and an owner-only area count map and CSV. Public Nominatim disallows autocomplete and requests containing personal data.
+- Feasibility review only. No application changes or location data tests performed. Implementation would require selecting a locality dataset and checking coverage for sample areas served by the branches.
+
+### 2026-12-17 — Confirmed street-level learner pins
+
+- Request: implement precise approximate learner pins for marketing while preserving the entered address and avoiding shared town-centre dots and Google Maps costs.
+- Added migration 036, an optional registration pin picker, draft recovery, and owner-only map and CSV filtered by branch and registration date. Editing the address clears the pending or confirmed selection in the form. The original stored address and coordinates use separate records. The export contains branch, month and coordinates only.
+- Added optional private Nominatim-compatible lookup with a Sri Lanka country filter and house/street-only results. It requires a configured endpoint. Local manual placement is available with the existing MapLibre/OpenFreeMap map. No public address lookup was enabled.
+- Applied the migration locally and restarted the API. Verified mobile manual map placement, clearing the pin on address edits, preservation of the entered address, coordinate validation, retry consistency, filtering and CSV download with a disposable registration. Lint, build, types and whitespace checks passed. Live automatic lookup awaits a private geocoder.
+
+### 2026-12-17 — Lightweight private geocoder options
+
+- Question: how to enable address suggestions and whether a lightweight open-source plugin or service is available.
+- Reviewed Nominatim's server requirements, the Sri Lanka OpenStreetMap extract and Photon. Explained using a Sri Lanka-only private Nominatim service with the current adapter and a local street index as a lighter alternative with reduced full-address capability. Advice only. No service was installed or benchmarked.
+
+### 2026-12-17 — Lightweight local Sri Lanka address search
+
+- Request: use a local lightweight index because the server is small. Added migration 037, indexed address phrase search with locality ranking and English road abbreviations, and offline OSM extraction plus atomic MySQL index import. Registered address handling and owner confirmation continue through the existing picker. The default search uses existing MySQL. Python and PyOsmium are used only for preparing data.
+- Verified the Geofabrik Sri Lanka extract checksum and imported 84,297 aliases. The local MySQL table and index report about 26 MB. Restarted the API and verified authenticated house and street samples in about 22 ms and 11 ms respectively, no result for a Deniyaya-only query, and mobile browser confirmation while preserving the entered address.
+- Lint, build, types and all three lookup tests passed. Updated README setup instructions, architecture, scope and privacy notes. No production server was accessed. The production database needs its own index import.
+
+### 2026-12-18 — Conditional learner documents and evidence
+
+- Request: let office staff select GS Certificate and Service Letter when applicable, and capture or upload evidence of the standard and conditional documents, alongside signed application pages.
+- Added migration 038, optional application flags and draft fields, centrally derived document requirements, private evidence storage and branch-scoped upload/read endpoints. Updated registration, document checklist and DMT case UI, including Sinhala and Tamil labels. Main office can collect documents within assigned branches without extending cashier permissions. Existing physical-receipt entries are preserved and require evidence to clear the DMT missing-document count.
+- Applied migration locally. Verified owner registration with both conditional requirements and without either, all six applicable evidence categories in the fixture, repeat submission, invalid page/image rejection, anonymous read rejection and DMT pending counts. Verified the mobile 390px document card and second attachment in Chrome. The camera control uses the browser environment-facing capture option and device gallery upload; physical camera hardware was not tested.
+
+### 2026-12-18 — Registration with outstanding documents and payment notices
+
+- Request: permit registration and even a small deposit before any documents arrive, avoid automatic account credentials on payment, send every payment a thank-you receipt with cumulative paid and remaining amount, and send a warm registration welcome immediately.
+- Registration declaration confirmations and signature date can be pending; NIC issue date is optional. Documents continue to be collected through the existing checklist after registration. Login provisioning remains an explicit separate action. Registration and cashier transactions queue the welcome and amount/balance messages via the existing outbox. Extra-lesson credits also queue payment confirmation with cumulative payments and package balance.
+- Verified unsigned registration through the local HTTP API and documents UI. In an isolated database with an intercepted SMS gateway, tested two payments, duplicate retry, receipt amounts and balances, no automatically created student account, and welcome notice delivery and deduplication.
+
+### 2026-12-18 — Student lifecycle SMS notifications
+
+- Request: automate payment deadline reminders, booking confirmations/rescheduling, DMT date/trial/retest updates and encouraging pass/fail or marks notices, plus other appropriate learner events.
+- Extended existing outbox and DMT record workflow for scheduled or changed exam dates, removed dates, retests, pass/fail/absent/cancelled results, optional recorded marks, permit and paperwork updates, and lesson completion. Existing lesson confirmation, reschedule, cancellation, 24-hour reminder and licence issuance remain active. Added payment-plan update notices and a due-day reminder alongside the previous-day reminder. Reminder dispatch rechecks that the payment is still due. Updated SMS centre summary and owning documentation.
+- Isolated fake-gateway SMS integration suite passed, including repeated worker runs, registration, two POS payments, exam dates and results/marks, retest, booking and reschedule, upcoming lesson, previous-day and due-day instalment reminders. No actual SMS was sent by verification fixtures. Enabled `SMS_AUTOMATION_ENABLED=true` in the private local API environment after tests, restarted both services and confirmed the authenticated SMS status reports gateway and automation enabled with exam reminders enabled. Login page returned HTTP 200. Final lint, build, typecheck and whitespace checks passed. No provider delivery was triggered by the verification tests, no physical camera test or production deployment performed.
+
+### 2026-12-18 / 19 — Shared vehicles across branches
+
+- Request: vehicles with no permanent branch assignment must be borrowable from any branch. Updated handover availability and checkout to include fully configured shared vehicles while validating the instructor's eligibility at the selected branch. The actual borrowing branch remains on the handover, QR approval, return and expense records. A single vehicle lock prevents double checkout across branches. Training assignment, availability and slot operations accept shared vehicles with cross-branch conflict locks. Incomplete imported tracker records remain unavailable until configured.
+- Verified two branches sharing one vehicle, concurrent checkout rejection, QR release/return and branch isolation, cross-branch same-time booking exclusion, preservation of null assignment, and exclusion of an incomplete import in the isolated training suite. Owner HTTP checks confirmed the shared vehicle appeared in both branch handover lists. No real vehicle was changed.
+
+### 2026-12-18 / 19 — Register new fleet vehicles
+
+- Request: allow adding vehicles to the fleet. The owner could previously create vehicles only in the assigned branch view. Added Register vehicle to the unassigned view with a shared or selected-branch destination. Existing vehicles can be reassigned or left shared. Owner-only registration and edit remain enforced by the API. Assignment/class changes are blocked during active handovers or incompatible active/upcoming lessons. Updated relevant labels and documentation.
+- Verified a disposable shared vehicle through authenticated HTTP, moved it to a branch and back, denied front-desk registration and removed the fixture and its audit records. Verified the owner vehicle form and shared destination in Chrome.
+
+### 2026-12-18 / 19 — Repeated WegaGPS live session error
+
+- Request: fix the repeated session-rejection warning on owner login. The old key returned HTTP 400 for the live session and HTTP 401 for the device directory. Consulted the provider's authentication documentation and generated a replacement token using the previously supplied credentials through its documented endpoint, with an explicit expiry of 18 December 2027. Saved only the token in the private local environment; credentials and token omitted here. New device and session calls both returned 200, with seven devices and a session cookie.
+- Restarted the API and verified connected state with all diagnostics clear, seven trackers and seven vehicle positions. A fresh owner login also returned connected state. The provider token requires renewal at expiry or if revoked. No device, tracker pairing or provider account setting was changed.
+
+### 2026-12-18 / 19 — Private learner feedback and owner review
+
+- Request: students can submit complaints, suggestions and other feedback, identify related practical/theory/mock learning entries using a searchable dropdown, and receive replies from the owner only. Migration 039 adds private feedback threads and actor-attributed replies, immutable activity snapshots and review status. Student activity options come from their own conducted sessions, lecture progress and mock attempts. The owner has a school-wide inbox with learner registration, branch/contact/package information, contextual details and branch/category/status/search filters. Students can reply in their own conversation. Other staff and other students have no access. Implemented both responsive portal views and navigation links.
+- Isolated tests verified linked lesson snapshot, cross-student denial, idempotent creation, owner reply and resolution. Authenticated HTTP verified owner-only inbox, front-desk denial, other-student denial and student-visible reply; temporary feedback and related audit rows were removed. Chrome verified the owner inbox and the student's searchable activity picker at 390 px.
+
+### 2026-12-18 / 19 — Search and filter learner registers
+
+- Request: add search and filtering to the learner registration page. Added parameterized server-side search by name, registration reference, recorded phone, NIC and initials, and class, medium, student-card and registration-date filters. The DMT queue and branch scope remain in effect, including while loading older results. Added responsive search controls and translations.
+- Verified combined registration reference/class/medium/card filters and cross-branch isolation in an isolated schema, an authenticated no-match query, and Chrome search and filter controls. No learner data was changed.
+
+### 2026-12-18 / 19 — Roadside expenses during vehicle handover
+
+- Request: instructors must record sudden repairs, refuelling, tyre air/patch and other trip expenses. Existing receipt attachment workflow was extended with tyre inflation, puncture repair, towing and cleaning categories in migration 040 and card-style selection. Repair and maintenance linking recognizes the corresponding tyre categories. Every expense is attributed to its existing handover branch and appears in the finance projection unless linked to the matching fleet cost. Receipt evidence remains required.
+- Tested a shared-vehicle puncture expense, stored receipt and branch visibility in the isolated handover test. Existing fuel and fleet-link checks passed. No actual expense was posted in the running database.
+
+### 2026-12-18 / 19 — Front-desk practical notebook entry
+
+- Request: front desk can transcribe instructors' paper notebook sessions, including multiple students, their individual start and end times, lessons, duration, scores and comments. Migration 041 tracks the entering staff member, submission hash and each related booking. Added Training notebook group form, searchable branch learner entry, optional existing session prefill, per-student time and duration, topic selection, optional score and comments. Existing bookings can be completed; new records create a past slot or join the matching slot and consume the learner's purchased allowance. Validations enforce authorized branch, instructor/vehicle class, written pass before actual lesson date, no conflicting sessions, no completed-record overwrite and atomic group save. The learner's normal training history and GPS route interval use the actual timestamps.
+- Verified two students in one notebook group, duplicate retry, allowance consumption, wrong branch/instructor rejection and refusal to exceed allowance in isolated tests. Chrome verified the group form can add multiple student rows. No actual training session was changed in the running database.
+
+### 2026-12-18 / 19 — DMT marks, custom records, evidence and SMS choice
+
+- Request: capture marks alongside outcomes, add custom DMT records, attach evidence to each update and let staff choose whether to send an SMS. Added migration 042 with revision-associated snapshots, private evidence pages and date-specific SMS preferences. Examination and case workflows now opt in explicitly (default off) to immediate notices and new scheduled-date reminders. Custom DMT records contain title, date, notes and optional marks with up to three JPEG images and optional SMS. Existing automatic reminders for historically saved dates without a preference retain their prior behaviour. Main office and owner authorization retained. The separate manual Send exam SMS action remains deliberate. DMT timeline exposes historical exam/case details and evidence.
+- Verified opt-out with scheduled exam preference set to disabled, marks, custom idempotency, revision evidence, cross-branch evidence denial and no outbox notices for unchecked updates in the isolated suite. Fake-gateway SMS tests explicitly opted in and verified expected notifications. Chrome at 390 px verified marks, custom record form, evidence controls and default unchecked SMS setting. No live DMT records or real SMS were submitted for verification.
+
+### 2026-12-19 — Text.lk positive balance and conflicting expiry
+
+- Request: correct the expired-balance warning after top-up. The live read-only Text.lk balance endpoint returned HTTP 200 with 1,259 remaining units and a past expiry date of 1 December 2026. This contradictory provider data previously produced a definitive expired-credit warning. Changed diagnostics to distinguish positive credit with a past reported expiry from zero credit with expired date. The UI reports the inconsistency and the Refresh status button forces a fresh balance lookup. The low-credit threshold remains 100 and provider-declined sends retain their own error diagnostics.
+- Verified the live authenticated diagnostics return 1,259 units and the expiry-conflict flag, and Chrome displayed the new message without the expired-credit assertion. Fake gateway tests passed. No test SMS was sent, so actual provider message acceptance after top-up remains unverified.
+
+### 2026-12-19 — Independent scrollable and collapsible sidebar
+
+- Request: desktop sidebar must scroll independently of page content and expand by default with a collapse control. Updated staff and student desktop shells and responsive CSS to use independently scrolling navigation within the fixed rail, collapse to an icon-only rail with accessible labels, and remember each audience's choice in browser storage. Mobile four-button navigation is retained.
+- Verified Chrome at 1280×650 that navigation content exceeds the independent viewport, collapse persists across pages, expand restores the rail; student feedback and DMT forms rendered at 390 px without horizontal overflow. Applied migrations 039–042 locally; all nine combined training/feedback/DMT/expense/SMS tests passed against isolated schemas, and final lint/build/typecheck and whitespace checks passed. Restarted the local services and confirmed the new WegaGPS session, SMS diagnostics, and owner/student feedback routes. No production deployment performed.
+
+### 2026-12-19 — Intermittent GPS service-unavailable warning
+
+- Request: investigate the generic service-unavailable warning displayed on GPS tracking. The API was listening and an initial authenticated fleet response was connected with clear WegaGPS diagnostics, but intermittent local requests failed with `EADDRNOTAVAIL` or connection errors. macOS showed approximately 14,600 pending TCP connections from Infinity Mail to its mail server, occupying most of the available dynamic port range. The user closed Infinity Mail, after which local connections immediately succeeded and the pending connection count dropped to near zero. The exact original browser request was not captured before recovery.
+- Authenticated verification after the user closed the app returned HTTP 200 for fleet, tracker directory, tracker health and geofences. The WegaGPS feed was connected, all diagnostics clear, seven trackers and seven vehicle locations available, and four geofences returned. The API key was not changed.
+- Fixed the GPS UI so a transient geofence request has its own contextual warning and retries every 15 seconds until successful. Fleet refresh failures retain the existing eight-second retry and now give a specific recovery message. A successful request clears its warning. Added Sinhala and Tamil interface messages; updated README and architecture guidance.
+- Final lint, build, TypeScript and whitespace checks passed. Restarted the local web service only. Chrome intercepted the first fleet and geofence requests with temporary HTTP 503 responses, verified both warnings appeared and independently cleared after recovery, then reloaded the real live map with connected status and no generic error. No vehicle, mapping, provider token or real operational record was changed. The unrelated mail application's connection retry behaviour is outside this repository.
+
+### 2026-12-19 — Automatic session expiry redirect and login entry point
+
+- Request: prevent a session-expired workspace from remaining on a broken interface and redirect the root mock-data dashboard at `/` to `/login`.
+- Replaced the root page with a server-side login redirect. Added common browser handling for confirmed HTTP 401 responses on staff, office, student and attendance kiosk routes, including learning media and multipart upload requests. The handler replaces the expired workspace with the shared login page and displays a helpful reauthentication message in English, Sinhala and Tamil. Existing invalid credential errors stay on the login form. Staff attendance and student profile status checks refresh on focus and reconnection, and the kiosk now polls its session every ten seconds while visible. Staff off-shift access still opens the attendance lock; a network failure receives a localized connection message rather than being assumed to be expiry. Session duration, cookies and API authorization were unchanged.
+- Verified HTTP 307 from `/` to `/login`. Chrome verified direct anonymous visits to staff GPS, office registration, student theory and kiosk each redirect automatically. Created isolated browser login sessions for an owner, demo student and attendance kiosk, expired only those session rows, and verified open workspaces redirected automatically to login. Also verified incorrect credentials stayed on login with an error, a valid off-shift staff session retained its attendance gate, and a simulated network failure kept its recovery screen. Final lint, build, type checks and whitespace checks passed. Restarted the local web service; API and existing user sessions were untouched. Temporary test session rows removed. No production deployment performed.
+
+### 2026-12-19 — Owner-only vehicle editing and deletion
+
+- Request: add a vehicle delete option available only to the administrator and restrict vehicle detail editing to the administrator. The existing owner role is the administrator. Added owner-only deletion to both branch and shared fleet lists, a confirmation dialog, feedback and localized controls. The API independently authorizes the owner and checks the route branch. Existing owner-only editing remains enforced.
+- Migration 043 archives vehicle records, keeps historical foreign keys and makes normalized plates unique among active vehicles. Fleet repository removal locks the vehicle, rejects unresolved active handovers, active/upcoming lessons and outstanding maintenance, closes the active GPS assignment and records a single audit event. Active fleet, training, handover, GPS and dashboard queries exclude archived vehicles, and GPS import does not automatically recreate archived-only plates. Explicit re-registration is possible. Past lessons, fuel, maintenance, finance and GPS assignment history are preserved. Updated the fleet UI/CSS, GPS audit label, translations, migration, relevant API modules and repository documentation.
+- Verified migration 043 applied locally; lint, production build, TypeScript and whitespace checks passed. Nine isolated GPS and training tests passed, including archive/retry, tracker unlink, no automatic recreation, explicit registration reuse and open-operation conflicts. Restarted local API and web. Chrome verified owner confirmation cancellation, assigned and shared fixture deletion, and removal from the active lists. No real vehicle was deleted. No production deployment performed.
+
+### 2026-12-19 — Preserve authorized fleet viewing
+
+- Follow-up: other users may retain the View option. Kept existing branch-scoped staff visibility and operational permissions for fuel and maintenance. Verified an eligible front-desk fixture could open vehicle detail in Chrome, with edit/delete controls absent; direct edit and delete API requests each returned HTTP 403 while the read returned HTTP 200. Temporary browser-test records were cleaned up. No further dependency.
+
+### 2026-12-19 — aaPanel VPS deployment instructions
+
+- Request: provide Linux VPS deployment instructions using aaPanel, PM2, `app.ruwansiri.com` and only the first administrator. Added `docs/DEPLOYMENT_AAPANEL.md` and linked it from README. The guide covers DNS, loopback Nginx routing, HTTPS, clean source transfer, Node 24, MySQL and Redis, production environment, migrations, first-owner initialization, single-instance PM2, startup persistence, checks, optional provider activation, address index and backup/update steps.
+- Verified the commands and environment variables against the current workspace scripts, schema and configuration; inspected migrations for account seeding and confirmed only business catalogues are seeded. Checked current aaPanel proxy and PM2 startup documentation. Existing direct-socket login rate limits share the reverse proxy's source address; documented this limitation and the trusted-proxy follow-up for concurrent public use. No application code, credentials, database records or VPS infrastructure were changed. The user will execute deployment; remote DNS, certificate, process and login verification remain pending.

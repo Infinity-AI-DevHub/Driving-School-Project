@@ -24,3 +24,9 @@ export const scanSchema = z.discriminatedUnion('action', [
     score: z.number().int().min(0).max(100), comments: z.string().trim().max(500),
   }).strict(),
 ]);
+
+export const manualSessionSchema = z.object({
+  id:z.uuid(), branch:z.uuid(), instructor:z.uuid(), vehicle:z.uuid(), startsAt:z.iso.datetime({offset:true}),
+  entries:z.array(z.object({registrationId:registrationIdSchema,startedAt:z.iso.datetime({offset:true}),completedAt:z.iso.datetime({offset:true}),
+    topics:topicSelection,score:z.number().int().min(0).max(100).nullable(),comments:z.string().trim().max(500)}).strict()).min(1).max(30),
+}).strict().refine(({entries})=>new Set(entries.map(({registrationId})=>registrationId)).size===entries.length,'Select each student once per session.');

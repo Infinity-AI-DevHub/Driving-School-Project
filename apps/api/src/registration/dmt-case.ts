@@ -1,3 +1,4 @@
+import { dmtEvidenceSchema,normalizedEvidence,recordDmtUpdate } from './dmt-updates';
 import { learnerNotice } from '../messaging/learner-notices';
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
@@ -8,6 +9,8 @@ import { FrontDeskRecords } from './front-desk';
 
 export const dmtCaseSchema = z.object({
   revision: z.number().int().min(0).max(4294967294),
+  notifyStudent:z.boolean().optional(),
+  evidence:dmtEvidenceSchema,
   paperwork: z.enum(['Preparing', 'Submitted', 'Accepted']),
   followUpOn: z.iso.date().nullable(),
   followUpNote: z.string().trim().max(500),
@@ -36,10 +39,11 @@ export class DmtCases {
          WHERE r.branch_id=? AND r.id=? ORDER BY s.exam_date DESC, s.exam_type`, [branch, id]),
     ]);
     return { workflow, checklist: documents.checklist, signedPages: documents.pages,
-      hasLicence: documents.hasLicence, dispatches };
+      hasLicence: documents.hasLicence, requiredDocuments:documents.requiredDocuments, evidence:documents.evidence, dispatches };
   }
 
   async save(branch: string, id: string, actor: string, input: CaseInput) {
+    const images=await normalizedEvidence(input.evidence);
     const db = await this.connections.mysql.getConnection();
     try {
       await db.beginTransaction();
@@ -61,10 +65,17 @@ export class DmtCases {
         [id, 1, ...this.fields(input), actor, ...this.fields(input), actor],
       );
       await db.execute("INSERT INTO staff_audit (actor_id,action,target_id,occurred_at) VALUES (?,'dmt.case.updated',?,UTC_TIMESTAMP())", [actor, id]);
-      if (input.licenceIssuedOn && !current.licenceIssuedOn) {
+      const snapshot={revision:current.revision+1,paperwork:input.paperwork,followUpOn:input.followUpOn,followUpNote:input.followUpNote,licenceNumber:input.licenceNumber,licenceIssuedOn:input.licenceIssuedOn};
+      await recordDmtUpdate(db,{registration:id,kind:'case',revision:current.revision+1,title:'DMT case tracking',details:snapshot,notify:input.notifyStudent===true,actor,images});
+      if (input.notifyStudent && input.paperwork !== current.paperwork && input.paperwork !== 'Preparing') {
+        await learnerNotice(db,id,'paperwork_update',`paperwork:${id}:${current.revision+1}`,
+          `Your DMT paperwork is ${input.paperwork.toLowerCase()}. Stay tuned for further updates.`);
+      }
+      if (input.notifyStudent && input.licenceIssuedOn && !current.licenceIssuedOn) {
         await learnerNotice(db,id,'licence_issued',`licence-issued:${id}`,
           'Your driving licence issuance was recorded. Contact your branch for the next steps.');
       }
+      if(input.notifyStudent && input.paperwork===current.paperwork && input.licenceIssuedOn===current.licenceIssuedOn) await learnerNotice(db,id,'paperwork_update',`case-update:${id}:${current.revision+1}`,'Your DMT case has been updated. Please contact your branch for further details.');
       const saved = await this.workflow(db, id);
       await db.commit();
       return saved;

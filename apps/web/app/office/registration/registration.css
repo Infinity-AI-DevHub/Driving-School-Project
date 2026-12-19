@@ -54,3 +54,10 @@
   .dmt-attempt { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dmt-attempt > button { justify-self: start; }
 }
+
+.registration-search { margin: 16px 0; padding: 14px; border: 1px solid var(--line); border-radius: 14px; }
+.registration-search-row { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:end; gap:10px; }
+@media(max-width:600px) { .registration-search-row {grid-template-columns:1fr 1fr;} .registration-search-row > label {grid-column:1/-1;} }
+
+.dmt-update-options { border:1px solid var(--line);border-radius:12px;padding:12px;min-width:0; }
+.dmt-evidence-thumbs{display:flex;gap:8px;flex-wrap:wrap}.dmt-evidence-thumbs>div{display:grid;gap:4px}.dmt-evidence-thumbs img{object-fit:cover;border-radius:8px;border:1px solid var(--line)}

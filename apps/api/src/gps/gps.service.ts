@@ -11,6 +11,15 @@ import { type Fix, speedKmh, WegaGps } from './wegagps';
 const dateColumn = (field: string) => `DATE_FORMAT(${field},'%Y-%m-%dT%H:%i:%s.%fZ')`;
 const iso = (date: string) => new Date(date).toISOString();
 const sampleLimit = 2400;
+
+async function inBatches<T, R>(items: T[], maximum: number, work: (item: T) => Promise<R>) {
+  const results: R[] = [];
+  for (let index = 0; index < items.length; index += maximum) {
+    results.push(...await Promise.all(items.slice(index,index + maximum).map(work)));
+  }
+  return results;
+}
+
 type Vehicle = RowDataPacket & { id: string; plate: string; branch: string | null; branchName: string; make: string | null; model: string | null; classCode: string | null;
   startingOdometer: number | null; deviceId: string | null; deviceStatus: string | null; counterAt: string | null; odometer: string | null; position: Fix | null };
 type Window = RowDataPacket & { deviceId: string; linked: string; unlinked: string | null };
@@ -46,7 +55,7 @@ export class FleetGps {
        LEFT JOIN fleet_gps_assignments meter ON meter.id=(
          SELECT MAX(id) FROM fleet_gps_assignments WHERE vehicle_id=v.id AND counter_fix IS NOT NULL
        )
-       WHERE TRUE ${scope.length ? `AND v.branch_id IN (${scope.map(() => '?').join(',')})` : ''}
+       WHERE v.archived_at IS NULL ${scope.length ? `AND v.branch_id IN (${scope.map(() => '?').join(',')})` : ''}
        ${vehicle ? 'AND v.id=?' : ''} ORDER BY b.name,v.registration_plate`, [...scope,...(vehicle ? [vehicle] : [])]);
     const unlinkedTrackers = actor.role === 'owner' && !branch && !vehicle && this.provider.enabled
       ? this.stream.unlinkedTrackers(new Set(rows.flatMap(({ deviceId }) => deviceId ? [deviceId] : [])))
@@ -80,7 +89,7 @@ export class FleetGps {
     const db = await this.connections.mysql.getConnection();
     try {
       await db.beginTransaction();
-      const [[car]] = await db.execute<RowDataPacket[]>('SELECT starting_odometer AS opening, registration_plate AS plate FROM fleet_vehicles WHERE id=? FOR UPDATE', [vehicle]);
+      const [[car]] = await db.execute<RowDataPacket[]>('SELECT starting_odometer AS opening, registration_plate AS plate FROM fleet_vehicles WHERE id=? AND archived_at IS NULL FOR UPDATE', [vehicle]);
       if (!car) throw new NotFoundException('Vehicle not found.');
       const [[active]] = await db.execute<RowDataPacket[]>('SELECT device_id AS device FROM fleet_gps_assignments WHERE active_vehicle=? FOR UPDATE', [vehicle]);
       if ((active?.device ?? null) !== deviceId) {
@@ -188,7 +197,11 @@ export class FleetGps {
       await db.beginTransaction();
       for (const [key, matches] of grouped) {
         const plate = matches[0].name!.trim().toUpperCase();
-        const [[existing]] = await db.execute<RowDataPacket[]>('SELECT id,starting_odometer FROM fleet_vehicles WHERE plate_key=? FOR UPDATE',[key]);
+        const [[existing]] = await db.execute<RowDataPacket[]>('SELECT id,starting_odometer FROM fleet_vehicles WHERE active_plate_key=? FOR UPDATE',[key]);
+        if (!existing) {
+          const [[deleted]] = await db.execute<RowDataPacket[]>('SELECT id FROM fleet_vehicles WHERE plate_key=? AND archived_at IS NOT NULL LIMIT 1',[key]);
+          if (deleted) continue;
+        }
         const id = existing?.id ?? randomUUID();
         if (!existing) {
           await db.execute(`INSERT INTO fleet_vehicles (id,registration_plate,plate_key,created_by,created_at)
@@ -269,7 +282,7 @@ export class FleetGps {
         DATE_FORMAT(a.occurred_at,'%Y-%m-%dT%H:%i:%sZ') AS at,a.details
       FROM staff_audit a JOIN staff_accounts s ON s.id=a.actor_id
       LEFT JOIN fleet_vehicles v ON v.id=a.target_id
-      WHERE a.action IN ('fleet.gps_mapping_changed','fleet.vehicle_imported','fleet.vehicle_details_updated','fleet.gps_schedule_changed')
+      WHERE a.action IN ('fleet.gps_mapping_changed','fleet.vehicle_imported','fleet.vehicle_details_updated','fleet.vehicle_deleted','fleet.gps_schedule_changed')
         ${before ? 'AND a.id<CAST(? AS UNSIGNED)' : ''}
       ORDER BY a.id DESC LIMIT 31`, before ? [before] : []);
     return { items:rows.slice(0,30), nextBefore:rows.length>30 ? rows[29].id : null };
@@ -280,15 +293,24 @@ export class FleetGps {
     this.validatePeriod(from,to);
     const fleet = await this.fleet(actor,branch);
     const candidates = fleet.vehicles.filter((item) => item.linked);
-    const items = [];
-    for (const item of candidates.slice(0,20)) {
-      const report = await this.report(item.id,from,to,true).catch(() => null);
-      items.push({ id: item.id, plate: item.plate, branch: item.branchName, offline: item.deviceStatus === 'offline',
-        state: report?.state ?? 'unavailable', distanceMeters: report && 'distanceMeters' in report ? report.distanceMeters : null,
-        engineMilliseconds: report && 'engineMilliseconds' in report ? report.engineMilliseconds : null,
-        tripCount: report && 'tripCount' in report && !report.unavailable.includes('trips') ? report.tripCount : null,
-        stopCount: report && 'stopCount' in report && !report.unavailable.includes('stops') ? report.stopCount : null });
-    }
+    const items = await inBatches(candidates.slice(0,20), 3, async (item) => {
+      const windows = this.provider.enabled ? await this.reportWindows(item.id,from,to).catch(() => null) : [];
+      const reports = [];
+      for (const window of windows ?? []) {
+        const start = iso(window.linked) > from ? iso(window.linked) : from;
+        const stop = window.unlinked && iso(window.unlinked) < to ? iso(window.unlinked) : to;
+        if (start < stop) reports.push(await this.provider.activity(window.deviceId,start,stop));
+      }
+      const sum = (values: (number | null | undefined)[]) => values.some((value) => value != null)
+        ? values.reduce<number>((total,value) => total + (value ?? 0),0) : null;
+      const state = !this.provider.enabled ? 'disabled' : windows === null ? 'unavailable' : !reports.length ? 'unlinked'
+        : !reports.some((report) => report.available) ? 'unavailable'
+          : reports.some((report) => report.summary || report.trips?.length || report.stops?.length) ? 'ready' : 'empty';
+      return { id:item.id,plate:item.plate,branch:item.branchName,offline:item.deviceStatus==='offline',state,
+        distanceMeters:sum(reports.map(({ summary }) => summary?.distance)),
+        engineMilliseconds:sum(reports.map(({ summary }) => summary?.engineHours)),
+        tripCount:sum(reports.map(({ trips }) => trips?.length)),stopCount:sum(reports.map(({ stops }) => stops?.length)) };
+    });
     return { items, from, to, linked: candidates.length, registered: fleet.vehicles.length };
   }
 
@@ -309,10 +331,10 @@ export class FleetGps {
       const stop = Math.min(Date.parse(to),(Math.floor((start+offset)/day)+1)*day-offset);
       let distanceMeters:number|null = null, engineMilliseconds:number|null = null, unavailable = 0;
       const reported = new Set<string>(), eligible = new Set<string>();
-      for (const window of windows) {
+      await inBatches(windows, 5, async (window) => {
         const first = Math.max(start,Date.parse(window.linked));
         const last = Math.min(stop,window.unlinked ? Date.parse(window.unlinked) : stop);
-        if (first >= last) continue;
+        if (first >= last) return;
         eligible.add(window.vehicleId);
         try {
           const summary = await this.provider.summary(window.deviceId,new Date(first).toISOString(),new Date(last).toISOString());
@@ -320,7 +342,7 @@ export class FleetGps {
           if (summary?.engineHours != null && summary.engineHours >= 0) engineMilliseconds = (engineMilliseconds ?? 0)+summary.engineHours;
           if (summary?.distance != null || summary?.engineHours != null) reported.add(window.vehicleId);
         } catch { unavailable++; }
-      }
+      });
       items.push({ date:new Date(start+offset).toISOString().slice(0,10),distanceMeters,engineMilliseconds,
         reported:reported.size, eligible:eligible.size, unavailable });
       start = stop;
@@ -338,12 +360,8 @@ export class FleetGps {
   private async report(id: string, from: string, to: string, detailed: boolean) {
     this.validatePeriod(from,to);
     if (!this.provider.enabled) return { state: 'disabled', from, to };
-    const [windows] = await this.connections.mysql.execute<Window[]>(
-      `SELECT device_id AS deviceId,${dateColumn('linked_at')} AS linked,${dateColumn('unlinked_at')} AS unlinked
-       FROM fleet_gps_assignments WHERE vehicle_id=? AND linked_at < ? AND (unlinked_at IS NULL OR unlinked_at > ?)
-       ORDER BY linked_at LIMIT 25`, [id,to.slice(0,23).replace('T',' '),from.slice(0,23).replace('T',' ')]);
+    const windows = await this.reportWindows(id,from,to);
     if (!windows.length) return { state: 'unlinked', from, to };
-    if (windows.length >= 25) throw new BadRequestException('Select a shorter period to review tracker changes.');
     const packets = [];
     for (const window of windows) {
       const start = iso(window.linked) > from ? iso(window.linked) : from;
@@ -351,6 +369,15 @@ export class FleetGps {
       if (start < stop) packets.push(await this.provider.report(window.deviceId,start,stop,true));
     }
     return this.summarize(packets,from,to,detailed);
+  }
+
+  private async reportWindows(id: string, from: string, to: string) {
+    const [windows] = await this.connections.mysql.execute<Window[]>(
+      `SELECT device_id AS deviceId,${dateColumn('linked_at')} AS linked,${dateColumn('unlinked_at')} AS unlinked
+       FROM fleet_gps_assignments WHERE vehicle_id=? AND linked_at < ? AND (unlinked_at IS NULL OR unlinked_at > ?)
+       ORDER BY linked_at LIMIT 25`, [id,to.slice(0,23).replace('T',' '),from.slice(0,23).replace('T',' ')]);
+    if (windows.length >= 25) throw new BadRequestException('Select a shorter period to review tracker changes.');
+    return windows;
   }
 
   private summarize(packets: Awaited<ReturnType<WegaGps['report']>>[], from: string, to: string, detailed: boolean) {

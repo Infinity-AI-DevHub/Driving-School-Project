@@ -6,7 +6,7 @@ import { registrationIdSchema } from '../registration/contracts';
 import { StaffAuth } from '../staff/auth';
 import { parse, sessionToken, verifyOrigin } from '../staff/http';
 import { StaffModule } from '../staff/staff.module';
-import { assignmentSchema, creditSchema, moveSlotSchema, scanSchema, slotSchema } from './contracts';
+import { assignmentSchema, creditSchema, manualSessionSchema, moveSlotSchema, scanSchema, slotSchema } from './contracts';
 import { curriculumClass, curriculumUpdate, PracticalCurriculum, practicalTopics } from './curriculum';
 import { TrainingService } from './training.service';
 
@@ -89,6 +89,13 @@ class TrainingController {
   async move(@Req() request: IncomingMessage, @Param('id') id: string, @Body() body: unknown) {
     verifyOrigin(request);
     await this.training.changeSlot(await this.identity(request), parse(z.uuid(), id), parse(moveSlotSchema, body));
+  }
+
+  @Post('notebook')
+  @HttpCode(204)
+  async notebook(@Req() request:IncomingMessage,@Body() body:unknown) {
+    verifyOrigin(request);
+    await this.training.recordManual(await this.identity(request),parse(manualSessionSchema,body));
   }
 
   @Post('bookings/:id/scan')

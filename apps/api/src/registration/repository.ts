@@ -1,4 +1,4 @@
-import { learnerNotice } from '../messaging/learner-notices';
+import { learnerNotice, registrationWelcome } from '../messaging/learner-notices';
 import { createHash } from 'node:crypto';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { z } from 'zod';
@@ -6,7 +6,7 @@ import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { Connections } from '../infrastructure/connections';
 import type { PricingSnapshot } from '../pricing/contracts';
 import { PricingRepository } from '../pricing/repository';
-import type { RegistrationInput } from './contracts';
+import { registrationIdSchema, type RegistrationInput } from './contracts';
 
 type RegistrationRow = RowDataPacket & {
   id: string;
@@ -36,10 +36,17 @@ export const registrationDraftSchema = z.object({
     'legacyReference','registeredOn','referredBy','theoryMedium','initialsName','fullName','address','personalPhone','email',
     'birthDate','sex','customSex','nic','nicIssuedOn','passportNumber','passportIssuedOn','occupation','officePhone',
     'officeAddress','districtWorkplace','licenceNumber','licenceIssuedOn','licenceClasses','signed','termsAccepted','signedOn',
-    'packageId','hasLicence','otherDistrict','discountRequested',
+    'packageId','hasLicence','otherDistrict','discountRequested','requiresGs','requiresServiceLetter','locationLat','locationLng',
   ]), z.string().max(1000)),
 }).strict();
 type RegistrationDraft = z.infer<typeof registrationDraftSchema>;
+export const directoryFiltersSchema = z.object({
+  before: registrationIdSchema.optional(), dmtQueue:dmtQueueSchema.optional(), search:z.string().trim().max(160).optional(),
+  vehicleClass:z.string().trim().min(1).max(32).optional(), medium:z.enum(['en','si','ta']).optional(),
+  card:z.enum(['issued','pending']).optional(), from:z.iso.date().optional(), to:z.iso.date().optional(),
+}).strict().refine((value)=>!value.from || !value.to || value.from<=value.to,'Choose a valid registration date range.');
+type DirectoryFilters = z.infer<typeof directoryFiltersSchema>;
+
 
 type DirectoryRow = RegistrationRow & { paperwork: string; followUpOn: string | null; licenceIssuedOn: string | null; missingDocuments: number; updatedAt: string | null };
 
@@ -96,7 +103,9 @@ export class RegistrationRepository {
     return { saved: Boolean(draft) };
   }
 
-  async recent(branchId: string, before?: string, includeDmt = false, queue: z.infer<typeof dmtQueueSchema> = 'all') {
+  async recent(branchId: string, before?: string, includeDmt = false, queue: z.infer<typeof dmtQueueSchema> = 'all', filters:DirectoryFilters = {}) {
+    const {search,vehicleClass,medium,card,from:fromDate,to}=filters;
+    const registrationNumber = search?.match(/^(?:RS-)?0*([1-9]\d{0,19})$/i)?.[1] ?? '';
     const [rows] = await this.connections.mysql.execute<DirectoryRow[]>(
       `SELECT * FROM (
        SELECT ${columns}${includeDmt ? `, COALESCE(c.paperwork,'Preparing') AS paperwork,
@@ -108,14 +117,26 @@ export class RegistrationRepository {
           WHERE exam.result='Scheduled' AND exam.examDate<=DATE(UTC_TIMESTAMP()+INTERVAL 330 MINUTE)) AS needsResult,
         DATE_FORMAT(c.follow_up_on,'%Y-%m-%d') AS followUpOn, DATE_FORMAT(c.licence_issued_on,'%Y-%m-%d') AS licenceIssuedOn,
         5 + IF(JSON_EXTRACT(r.application,'$.hasLicence') = TRUE,1,0)
+          + IF(JSON_EXTRACT(r.application,'$.requiresGs') = TRUE,1,0)
+          + IF(JSON_EXTRACT(r.application,'$.requiresServiceLetter') = TRUE,1,0)
           - (SELECT COUNT(*) FROM learner_document_checklist ck WHERE ck.registration_id=r.id
-             AND (ck.document_type <> 'licence_copy' OR JSON_EXTRACT(r.application,'$.hasLicence') = TRUE))
+             AND (ck.document_type <> 'licence_copy' OR JSON_EXTRACT(r.application,'$.hasLicence') = TRUE)
+             AND (ck.document_type <> 'gs_certificate' OR JSON_EXTRACT(r.application,'$.requiresGs') = TRUE)
+             AND (ck.document_type <> 'service_letter' OR JSON_EXTRACT(r.application,'$.requiresServiceLetter') = TRUE)
+             AND EXISTS (SELECT 1 FROM learner_document_evidence ev
+               WHERE ev.registration_id=ck.registration_id AND ev.document_type=ck.document_type))
           - EXISTS (SELECT 1 FROM learner_signed_applications sa WHERE sa.registration_id=r.id) AS missingDocuments` : ''},
         r.id AS registrationKey
        ${from} ${includeDmt ? 'LEFT JOIN learner_dmt_cases c ON c.registration_id=r.id LEFT JOIN learner_dmt_revisions d ON d.registration_id=r.id AND d.revision=(SELECT MAX(x.revision) FROM learner_dmt_revisions x WHERE x.registration_id=r.id)' : ''} WHERE r.branch_id = ?
          ${before ? 'AND r.id < CAST(? AS UNSIGNED)' : ''}
+         ${search ? `AND (LOCATE(?,r.full_name)>0 OR CAST(r.id AS CHAR)=? OR LOCATE(?,COALESCE(JSON_UNQUOTE(JSON_EXTRACT(r.application,'$.personalPhone')),''))>0
+           OR LOCATE(?,COALESCE(JSON_UNQUOTE(JSON_EXTRACT(r.application,'$.nic')),''))>0 OR LOCATE(?,COALESCE(JSON_UNQUOTE(JSON_EXTRACT(r.application,'$.initialsName')),''))>0)` : ''}
+         ${vehicleClass ? `AND (JSON_SEARCH(r.application,'one',?,NULL,'$.pricing.lessons[*].code') IS NOT NULL OR FIND_IN_SET(REPLACE(?, ' ', ''),REPLACE(REPLACE(REPLACE(REPLACE(r.vehicle_classes,' ',''),'+',','),';',','),'/',','))>0)` : ''}
+         ${medium ? "AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(r.application,'$.theoryMedium')),'en')=?" : ''}
+         ${card ? `AND r.card_issued_at IS ${card === 'issued' ? 'NOT ' : ''}NULL` : ''}
+         ${fromDate ? 'AND r.registered_on>=?' : ''} ${to ? 'AND r.registered_on<=?' : ''}
        ) directory WHERE TRUE ${queueConditions[queue]} ORDER BY registrationKey DESC LIMIT 51`,
-      before ? [branchId, before] : [branchId],
+      [branchId,...(before?[before]:[]),...(search?[search,registrationNumber,search,search,search]:[]),...(vehicleClass?[vehicleClass,vehicleClass]:[]),...(medium?[medium]:[]),...(fromDate?[fromDate]:[]),...(to?[to]:[])],
     );
     const items = rows.slice(0, 50).map((row) => ({
       ...summary(row),
@@ -126,12 +147,12 @@ export class RegistrationRepository {
   }
 
   async create(branchId: string, staffId: string, input: RegistrationInput) {
-    const { requestId, enquiryId, fullName, registeredOn, vehicleClasses, packageId, packageRevision, discountRequested, ...application } = input;
+    const { requestId, enquiryId, fullName, registeredOn, vehicleClasses, packageId, packageRevision, discountRequested, marketingLocation, ...application } = input;
     const requestHash = createHash('sha256').update(JSON.stringify([branchId, input])).digest('hex');
     const existing = await this.findRequest(branchId, requestId, staffId, requestHash);
     if (existing) return existing;
 
-    const pricing = packageId && packageRevision ? await this.pricing.quote(packageId, packageRevision, discountRequested === true) : null;
+    const pricing = packageId && packageRevision ? await this.pricing.quote(packageId, packageRevision, discountRequested === true,branchId) : null;
     const classCodes = pricing ? pricing.lessons.map(({ code }) => code).join(' + ') : vehicleClasses;
     if (!classCodes) throw new BadRequestException('Select vehicle classes');
     const db = await this.connections.mysql.getConnection();
@@ -157,13 +178,19 @@ export class RegistrationRepository {
       );
       const registered = await this.findRequest(branchId, requestId, staffId, requestHash, db);
       if (!registered) throw new ConflictException('This submission has already been used. Start a new application.');
+      if (marketingLocation) await db.execute(
+        `INSERT INTO learner_marketing_locations (registration_id,latitude,longitude,confirmed_by,confirmed_at)
+         VALUES (?,?,?,?,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE registration_id=learner_marketing_locations.registration_id`,
+        [registered.id, marketingLocation.lat, marketingLocation.lng, staffId],
+      );
+
       if (enquiryId) {
         await db.execute('UPDATE learner_enquiries SET registration_id=? WHERE id=?', [registered.id, enquiryId]);
         await db.execute("INSERT INTO staff_audit (actor_id,action,target_id,occurred_at) VALUES (?,'enquiry.registered',?,UTC_TIMESTAMP())", [staffId, enquiryId]);
       }
       await db.execute('DELETE FROM learner_registration_drafts WHERE branch_id=? AND staff_id=? AND request_id=?',[branchId,staffId,requestId]);
       await learnerNotice(db, registered.id, 'registration', `registration:${registered.id}`,
-        `Your registration ${registered.reference} is confirmed. Contact your branch if you need help.`);
+        registrationWelcome(registered.reference));
       await db.commit();
       return registered;
     } catch (error) {

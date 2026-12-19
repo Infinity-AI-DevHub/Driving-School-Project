@@ -2,7 +2,16 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { test } = require('node:test');
-const { examMinutes, lectures, media, paper, paperCount, passMark, questionCount } = require('../dist/learning/content');
+const { examMinutes, media, passMark, questionCount } = require('../dist/learning/content');
+
+const seed = readFileSync(join(__dirname,'../migrations/032_import_existing_learning.sql'),'utf8');
+const entries = [...seed.matchAll(/\(\d+,'(theory|exam|practical)','(en|si|ta)',CONVERT\(X'([a-f0-9]+)' USING utf8mb4\),TRUE,CONVERT\(X'([a-f0-9]+)' USING utf8mb4\)\)/g)]
+  .map(([,kind,medium,title,payload]) => ({ kind,medium,title:Buffer.from(title,'hex').toString('utf8'),
+    ...JSON.parse(Buffer.from(payload,'hex').toString('utf8')) }));
+const lectures = (medium) => entries.filter((entry) => entry.kind==='theory' && entry.medium===medium)
+  .map((entry) => ({ ...entry,category:entry.layout }));
+const paperCount = 5;
+const paper = (number,medium) => entries.find((entry) => entry.kind==='exam' && entry.medium===medium && entry.legacyNumber===number).questions;
 
 test('five distinct 40-question papers and complete lectures in every medium', () => {
   assert.deepEqual([paperCount, questionCount, examMinutes, passMark], [5, 40, 60, 30]);

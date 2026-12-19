@@ -51,7 +51,7 @@ export class SmsCenter implements OnModuleInit, OnModuleDestroy {
     return noticesEnabled() && config.SMS_FLEET_ALERTS_ENABLED==='true' && config.WEGAGPS_ENABLED==='true' &&
       Boolean(config.WEGAGPS_API_KEY && config.WEGAGPS_API_KEY!=='WEGAGPS_API_KEY_PLACEHOLDER');
   }
-  async diagnostics() { return this.gateway.enabled ? this.gateway.getGateway().diagnostics() : null; }
+  async diagnostics(force = false) { return this.gateway.enabled ? this.gateway.getGateway().diagnostics(force) : null; }
 
   get status() { return { enabled: this.gateway.enabled, automatic: noticesEnabled(),
     examReminders: this.gateway.enabled && (noticesEnabled() || config.DMT_AUTO_REMINDERS==='true'), fleetAlerts: this.fleetAlertsEnabled }; }
@@ -161,25 +161,29 @@ export class SmsCenter implements OnModuleInit, OnModuleDestroy {
 
   private async scheduleInstalmentReminders(now: Date) {
     if (Number(colomboHour.format(now))<9) return;
-    const date=colomboDate.format(new Date(now.getTime()+86400_000));
     const db=this.connections.mysql;
-    const [plans]=await db.execute<InstalmentPlan[]>(
-      `SELECT ${planFields} FROM learner_payment_plans p
-       WHERE p.revision=(SELECT MAX(revision) FROM learner_payment_plans WHERE registration_id=p.registration_id)
-       AND JSON_SEARCH(p.schedule,'one',?,NULL,'$[*].dueOn') IS NOT NULL
-       AND (SELECT COALESCE(SUM(lp.amount_cents),0) FROM learner_payments lp WHERE lp.registration_id=p.registration_id)
-         < p.baseline_paid_cents+COALESCE((
-           SELECT SUM(a.amount) FROM JSON_TABLE(p.schedule,'$[*]' COLUMNS(due_on VARCHAR(10) PATH '$.dueOn',amount BIGINT PATH '$.amount')) a
-           WHERE a.due_on<=?
-         ),0)
-       AND NOT EXISTS(SELECT 1 FROM sms_outbox o WHERE o.event_key=CONCAT('instalment:',p.registration_id,':',p.revision,':',?))
-       ORDER BY p.registration_id LIMIT 40`,[date,date,date]);
-    for (const plan of plans) if (instalmentOpen(plan,date)) {
-      await db.execute(
-        `INSERT INTO sms_outbox (event_key,category,registration_id,message,due_at,expires_at)
-         VALUES (?,'instalment_reminder',?,?,UTC_TIMESTAMP(),? - INTERVAL 330 MINUTE)
-         ON DUPLICATE KEY UPDATE event_key=sms_outbox.event_key`,
-        [`instalment:${plan.id}:${plan.revision}:${date}`,plan.id,school+`Reminder: a training payment instalment is due on ${date}. Contact your branch for payment options.`,`${date} 00:00:00`]);
+    for (const offset of [1,0]) {
+      const date=colomboDate.format(new Date(now.getTime()+offset*86400_000));
+      const suffix=offset === 0 ? ':today' : '';
+      const expires=colomboDate.format(new Date(now.getTime()+86400_000));
+      const [plans]=await db.execute<InstalmentPlan[]>(
+        `SELECT ${planFields} FROM learner_payment_plans p
+         WHERE p.revision=(SELECT MAX(revision) FROM learner_payment_plans WHERE registration_id=p.registration_id)
+         AND JSON_SEARCH(p.schedule,'one',?,NULL,'$[*].dueOn') IS NOT NULL
+         AND (SELECT COALESCE(SUM(lp.amount_cents),0) FROM learner_payments lp WHERE lp.registration_id=p.registration_id)
+           < p.baseline_paid_cents+COALESCE((
+             SELECT SUM(a.amount) FROM JSON_TABLE(p.schedule,'$[*]' COLUMNS(due_on VARCHAR(10) PATH '$.dueOn',amount BIGINT PATH '$.amount')) a
+             WHERE a.due_on<=?
+           ),0)
+         AND NOT EXISTS(SELECT 1 FROM sms_outbox o WHERE o.event_key=CONCAT('instalment:',p.registration_id,':',p.revision,':',?,?))
+         ORDER BY p.registration_id LIMIT 40`,[date,date,date,suffix]);
+      for (const plan of plans) if (instalmentOpen(plan,date)) {
+        await db.execute(
+          `INSERT INTO sms_outbox (event_key,category,registration_id,message,due_at,expires_at)
+           VALUES (?,'instalment_reminder',?,?,UTC_TIMESTAMP(),? - INTERVAL 330 MINUTE)
+           ON DUPLICATE KEY UPDATE event_key=sms_outbox.event_key`,
+          [`instalment:${plan.id}:${plan.revision}:${date}${suffix}`,plan.id,school+`Friendly reminder: your training payment instalment is due ${offset === 0 ? "today" : "tomorrow"} (${date}). Please arrange your payment with your branch. Thank you!`,`${expires} 00:00:00`]);
+      }
     }
   }
 
@@ -275,7 +279,7 @@ class SmsController {
 
   @Get('diagnostics')
   @Header('Cache-Control','no-store')
-  async diagnostics(@Req() req:IncomingMessage) { await this.owner(req); return { diagnostics:await this.center.diagnostics() }; }
+  async diagnostics(@Req() req:IncomingMessage,@Query('refresh') refresh:unknown) { await this.owner(req); return { diagnostics:await this.center.diagnostics(parse(z.literal('1').optional(),refresh)==='1') }; }
 
   @Get('students')
   @Header('Cache-Control','no-store')

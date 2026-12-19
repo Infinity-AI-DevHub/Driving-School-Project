@@ -4,7 +4,6 @@ import { LocalText, useLocale } from '../localization/locale';
 
 import { ArrowUpRight, CalendarDays, CarFront, ClipboardList, KeyRound, ReceiptText, UsersRound } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { ApiError, apiRequest } from '../../lib/api';
 import { useEffect, useState, type FormEvent } from 'react';
 
@@ -35,7 +34,6 @@ async function loadSession(signal?: AbortSignal) {
 export function StaffPortal() {
   const { t: translateInterface } = useLocale();
   const { t } = useLocale();
-  const router = useRouter();
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -47,13 +45,12 @@ export function StaffPortal() {
     const controller = new AbortController();
     loadSession(controller.signal).then(setSession).catch((error: Error) => {
       if (controller.signal.aborted) return;
-      if (error instanceof ApiError && error.status === 401) router.replace('/login');
-      else setError(error.message);
+      if (!(error instanceof ApiError && error.status === 401)) setError(error.message);
     }).finally(() => {
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [router]);
+  }, []);
 
   async function perform(work: () => Promise<void>) {
     setBusy(true);

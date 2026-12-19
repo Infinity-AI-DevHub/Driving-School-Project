@@ -11,6 +11,10 @@ A multi-branch driving school platform for managing enquiries, learner registrat
 - [Architecture](ARCHITECTURE.md), [security](docs/SECURITY.md) and [progress](PROGRESS.md) guide implementation.
 - [Agent instructions](AGENTS.md) apply across the workspace.
 
+## Production deployment
+
+Follow the [aaPanel and PM2 deployment guide](docs/DEPLOYMENT_AAPANEL.md) for `https://app.ruwansiri.com`, including a fresh database and first-owner-only initialization.
+
 ## Local development
 
 Use Node.js 24, npm and Docker Compose.
@@ -32,13 +36,11 @@ The web app runs at http://localhost:3000, the API at http://localhost:3001/api/
 
 To stop local services while retaining MySQL data, run `docker compose --env-file infra/.env -f infra/compose.yaml down`.
 
-## Learner interface preview
+## Portal entry and sessions
 
-Run `npm run dev -w @ruwansiri/web` and open http://localhost:3000. The frontend can run on its own for this preview.
+Run `npm run dev -w @ruwansiri/web` and open http://localhost:3000. The root route redirects to `/login`. Sign in using a staff email, student mobile number or attendance kiosk username. The shared login opens the appropriate authenticated workspace.
 
-The home dashboard links to lessons, theory, progress and profile. The lesson agenda, quiz, notification, documents and payment summary use fictional sample data. The quiz and notification interactions are session-local UI state. Learner identity, bookings, file access, payments and provider data will be connected through authorized API features.
-
-Staff can open the branch registration workspace from the staff portal. The student-facing portal still uses fictional examples.
+Expired or revoked sessions automatically return staff, students and attendance kiosks to login, including when an idle workspace detects expiration. Temporary network failures display a connection message and the existing session-status checks continue when connectivity returns. Staff with a valid session who are off shift see the attendance gate.
 
 ## Staff accounts
 
@@ -103,7 +105,7 @@ Owners register vehicles and manage all branches. Front-desk staff can record ma
 
 ## Training pricing
 
-Apply migration 007 to load the June 2026 catalogue. Open **Staff → Pricing** to review the training packages, vehicle classes and separate hourly rates. The owner is the pricing administrator and can add or edit records and mark them inactive. Front-desk staff select a package during registration and check the discount box only when the learner requests the listed discount. The server calculates the quote, stores a copy with the registration and rejects stale package revisions.
+Apply migration 007 to load the June 2026 catalogue. Open **Staff → Pricing** to review the training packages, vehicle classes and separate hourly rates. The owner is the pricing administrator and can add or edit records and mark them inactive. Front-desk staff select a package during registration and check the discount box only when the learner requests the listed discount. The server calculates the quote, stores a copy with the registration and rejects stale package revisions. Use the branch selector in **Pricing** to set branch-specific package prices and hourly rates, or restore the shared defaults. Choose a fixed discount amount or a percentage of the training charge.
 
 Hourly rates are available for reference. Hourly booking, payment collection and charging remain pending. New fleet vehicles use active class codes from the same catalogue.
 
@@ -131,7 +133,7 @@ In **My Lessons → Dashboard lights**, students with a confirmed written pass c
 
 ## Vehicle handover
 
-Apply migrations 010 and 013. In **Staff → Vehicle handover**, an instructor selects an eligible branch vehicle, chooses a purpose and links a booked learner for teaching or enters notes for other trips. Request checkout opens the driver’s digital ID automatically. Authorized office staff scan the ID to release the keys and scan it again on return. Record vehicle expenses against the handover with an attached receipt image, taken on a phone or selected from the device. Production browser scanning requires HTTPS.
+Apply migrations 010 and 013. In **Staff → Vehicle handover**, an instructor selects an eligible assigned or shared vehicle, chooses a purpose and links a booked learner for teaching or enters notes for other trips. Request checkout opens the driver’s digital ID automatically. Authorized office staff scan the ID to release the keys and scan it again on return. Record vehicle expenses against the handover with an attached receipt image, taken on a phone or selected from the device. Production browser scanning requires HTTPS.
 
 ## Digital IDs
 
@@ -206,7 +208,7 @@ Users can switch between English, Sinhala and Tamil in **Settings → Interface 
 
 Owners can use **GPS tracking → Fleet insights** to compare linked-vehicle activity and view tracker health. Select a tracker and open **Tracker history** to load its route, scrub replay, inspect events and geofence visits, or download XLSX, CSV, KML and GPX. On the fleet map, select a geofence to filter last-known vehicle positions by its boundary.
 
-Open **Fleet → Unassigned vehicles** to complete an imported vehicle’s details. Verify the plate and enter the branch, make, model, class, fuel type and opening odometer. Its tracker stays linked when the record moves into the branch.
+Open **Fleet → Unassigned vehicles** to complete an imported vehicle’s details. Verify the plate and enter the make, model, class, fuel type and opening odometer. Choose a branch or Available to all branches. Its tracker stays linked when the record moves into the branch.
 
 In **GPS tracking → Fleet insights**, load a three- or seven-day trend. The current day is partial. Under **All branches**, enable daily fleet reports to receive the previous completed Sri Lanka day's report in the same workspace. Tracker health includes raw readings where available and a read-only provider capability check.
 
@@ -222,4 +224,72 @@ Employees who are signed in but off shift can open their digital ID from the att
 
 The staff access integration test requires a checked-out disposable instructor in the kiosk's branch. Set `STAFF_TEST_KIOSK_USERNAME` and `STAFF_TEST_KIOSK_PASSWORD` alongside the existing test credentials. Other operational HTTP tests using employees require those test employees to be checked in beforehand.
 
-Owners can review the live Text.lk balance in **SMS centre**. A balance of 100 units or less shows a top-up warning. If the balance cannot be checked, the panel reports the issue without treating it as zero credit. The latest send issue gives a safe next step. Owner **GPS tracking** shows WegaGPS session, connection, snapshot and storage warnings above the map.
+Owners can review the live Text.lk balance in **SMS centre**. A balance of 100 units or less shows a top-up warning. If the balance cannot be checked, the panel reports the issue without treating it as zero credit. The latest send issue gives a safe next step. Owner **GPS tracking** shows WegaGPS session, connection, snapshot and storage warnings above the map. Temporary fleet refresh failures retry automatically, and geofence loading has a separate warning and retry so a boundary failure does not interrupt live vehicle positions.
+
+After recording a deposit or other payment, an owner or front-desk officer can open the learner's Payments panel and choose **Create student account**. The student's registered personal mobile is the username. Give the student the temporary password privately. At first sign-in, they set their own password and sign in again. Main office staff can register students and save drafts within assigned branches.
+
+Account setup sends the login URL, mobile username, temporary password, and first-sign-in instructions by Text.lk. Set `STUDENT_LOGIN_URL` to the reachable login page when the API's `WEB_ORIGIN` is local. This message uses the SMS provider setting independently of automated operational notices. The payment panel shows the provider outcome and can issue a replacement while the account is still awaiting its first password change.
+
+### Author learning materials
+
+Apply migration 031 and open **Staff → Learning materials** as the owner. Add a topic category, theory lesson, practical material, or mock exam. Choose the language, save a draft, then select **Publish for students** when ready. Theory lessons can go in the default Theory list or a published category. Practical materials appear after the written pass and only for learners registered in a selected vehicle class.
+
+Use the visual editor for headings, emphasis, lists, quotes, code and tables. Use **HTML source** or **Import HTML** for a standalone HTML file. Attach a PNG, JPEG, WebP, MP4 or WebM file up to 10 MB to a lesson or question. Imported formatting is rendered inside the existing lesson cards.
+
+The mock exam editor supports adding, reordering, removing and copying questions from another exam. Complete 40 questions before publishing. Students use the existing 60-minute timer and 30-mark pass threshold. Edits apply to future attempts. Previous attempts retain their original questions and grading.
+
+Apply migration 032 to load the original student learning content into the same admin catalog. Imported lessons keep their card layout and original illustrations. Use the card editor for imported theory content, the question editor for imported mock exams, and the dashboard editor for the dashboard-light guide.
+
+### HR and payroll
+
+Apply migration 034, then open **Staff → HR & payroll** as the owner. Choose a month and save the payroll settings. Under **Employee pay**, include or exclude staff and set each employee’s pay basis, rates, workday length and recurring components. Settings and pay profiles apply from the selected month until superseded. Use **Payroll run** to generate a draft, review attendance and enter approved overrides, earnings, deductions and APIT withholding. Enter a reviewed APIT amount for every payroll line, including zero where applicable. Generate the final draft after the Sri Lanka pay month closes, then finalize, print individual payslips, download the payroll register or record the completed payment using its reference.
+
+EPF employee and employer minimums follow the [EPF contribution guide](https://epf.lk/?p=171). ETF is employer-funded at 3% under the [ETF Board guide](https://etfb.lk/welcome/). Configure the earnings base to match the employer's applicable rules and use the [IRD APIT guidance](https://www.ird.gov.lk/en/publications/SitePages/apit_tax_tables.aspx) when reviewing tax amounts. The workspace records payment and exports a payroll register. Bank transfers and statutory filings are handled separately.
+
+### Finance cash book
+
+Apply migration 035 and open **Staff → Finance** as the owner. The ledger reads posted learner receipts and their individual tender lines, paid extra lessons, fleet fuel and completed maintenance costs, handover receipts, and paid payroll. Linked handover expenses and fleet costs appear once. Review unsettled fleet and handover costs and enter their actual payment date and account. Create cash, bank and clearing accounts with opening balances on the first date tracked.
+
+Use **Record transaction** for outside income or expenses, internal transfers and supporting receipt images. Open a learner receipt to record a refund against it. Supplier invoices and partial payments are tracked in **Bills and balances**. Reconcile transactions against a statement or cash count using its reference and date. Export date- and branch-filtered CSV with signed account movements, and use reversals to correct a posting while retaining its audit history. Record statutory payroll remittances when they are paid.
+
+### Learner locations
+
+Staff can set and confirm an optional street-level pin during learner registration. Pending and unconfirmed locations are excluded from the owner map. **Staff → Learner locations** shows confirmed pins and exports filtered CSV rows containing branch, registration month, latitude and longitude. The registered address is saved separately. Address suggestions use a local MySQL index of Sri Lankan OpenStreetMap roads, landmarks and mapped house addresses by default. MapLibre and OpenFreeMap display both maps. A private Nominatim endpoint remains an optional override.
+
+Apply migration 037 and build the API. Import the [Sri Lanka OpenStreetMap extract](https://download.geofabrik.de/asia/sri-lanka.html) on a development or build machine. The extractor needs Python and PyOsmium for the import only. The running app searches indexed names in its existing MySQL server.
+
+```sh
+python3 -m venv /tmp/ruwansiri-osm-tools
+/tmp/ruwansiri-osm-tools/bin/pip install osmium
+/tmp/ruwansiri-osm-tools/bin/python apps/api/scripts/extract-sri-lanka-locations.py /path/to/sri-lanka-latest.osm.pbf > /tmp/ruwansiri-locations.jsonl
+cd apps/api
+node --env-file-if-exists=.env scripts/import-location-index.cjs < /tmp/ruwansiri-locations.jsonl
+```
+
+The import stages the index and swaps it in after validation. OpenStreetMap coverage varies, and a road match uses a point on the road that staff can adjust before confirming. The index contains public map data only. Do not commit the source extract or generated index.
+
+### Learner document evidence and registration notices
+
+During registration, select GS Certificate and Service Letter only when the learner must provide them. Save the registration and collect a deposit with documents still outstanding. The declaration and NIC issue date can be recorded as pending at registration. Open **Documents & payments → Documents** to mark physical receipt, capture or upload up to 12 evidence images per document (including conditional documents), and file signed application pages separately. Assigned front-desk and main office employees and owners can file documents. The DMT missing-document queue requires both physical receipt and filed evidence for each applicable document.
+
+With Text.lk and `SMS_AUTOMATION_ENABLED=true`, new registrations queue a welcome SMS and every deposit or instalment queues a receipt confirmation with payment amount, total paid and outstanding balance. Student login creation is a separate explicit operation. Unpaid scheduled instalments prompt a reminder the day before and on the due date at or after 09:00 Sri Lanka time. Current booking, scheduling, DMT and licence changes queue notices, including friendly pass/fail messages and recorded marks when available. The existing SMS centre records dispatch outcomes.
+
+### Shared fleet and notebook training
+
+Owners can register a vehicle from any branch fleet or from **Fleet → Unassigned vehicles**. Select **Available to all branches** for a shared vehicle. Complete its make, model, class, fuel type and opening odometer before borrowing. Branch-authorized staff can approve collection and return through the existing employee-ID workflow. The borrowing branch remains on the handover and finance expense without changing the vehicle’s permanent assignment. Instructors can choose roadside expense categories including tyre inflation, puncture repairs, towing and cleaning, with receipt photos.
+
+Owners can edit or delete vehicle registrations from assigned or unassigned fleet lists. Authorized staff retain their existing vehicle view and branch-scoped operational access. Deleting a vehicle requires confirmation, removes it from the active registry and closes its GPS assignment while preserving past lessons, expenses and audit history. Resolve open handovers, active or upcoming lessons and outstanding maintenance first. An archived plate can be registered again explicitly.
+
+Front desk and owners can use **Training → Record notebook session** to transcribe completed group training. Select the instructor, vehicle and session start or an existing booked session. Add each learner with actual start/end times, practiced topics, optional score and comments. Existing bookings are completed, and an unbooked lesson consumes its normal allowance. Records retain the entering officer and the actual lesson times.
+
+### Private student feedback and learner directory
+
+Students open **Feedback & support** to submit a complaint, suggestion, question or other message. Choose a related practical session, theory reading or mock attempt from the searchable activity chooser. Students see their own conversations and owner replies. Only the owner has **Student feedback**, with branch, category, status and search filters, learner information, linked activity details and review/reply controls.
+
+The branch register supports server-side search by learner name, registration number, recorded phone and NIC. Combine class, language, card and registration-date filters with the existing DMT queues. Desktop staff and learner sidebars have independent scrolling and an expanded/collapsed preference saved in the browser.
+
+### DMT update evidence and notification choices
+
+The examination record accepts optional numeric marks on passed or failed attempts. On each exam or case update, the officer can choose to notify the student by SMS and attach up to three images. **DMT update history** retains the revision, actor, images and notification choice. Custom records have a title, date, optional marks and notes, with their own evidence and SMS choice. New scheduled exam dates saved without SMS notification are excluded from automatic exam reminders. Explicit manual exam SMS remains available through its existing action.
+
+Text.lk balance diagnostics show positive remaining credit alongside a conflicting past expiry reported by the provider. A confirmed low-unit warning still appears at 100 or fewer units, and Refresh status obtains a fresh provider response. Provider acceptance and delivery status remain separate.

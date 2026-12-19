@@ -1,18 +1,29 @@
-import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { Connections } from '../infrastructure/connections';
-import type { ClassInput, HourlyInput, PackageInput, PricingSnapshot } from './contracts';
+import type { z } from 'zod';
+import type { branchPackageInput, ClassInput, HourlyInput, PackageInput, PricingSnapshot } from './contracts';
 
 type ClassRow = RowDataPacket & ClassInput & { code: string };
-type HourlyRow = RowDataPacket & HourlyInput & { id: string };
-type PackageRow = RowDataPacket & PackageInput & { id: string };
+type HourlyRow = RowDataPacket & HourlyInput & { id: string; branchOverride?:number };
+type PackageRow = RowDataPacket & Omit<PackageInput,'discountPercent'> & { id: string; discountPercent:string|null; branchOverride:number };
 
-const packageColumns = 'id, label, lesson_plan AS lessons, training_charge AS trainingCharge, government_charge AS governmentCharge, discount, revision, active';
+const packageQuery = `SELECT p.id,p.label,p.lesson_plan AS lessons,p.active,p.revision,
+  COALESCE(o.training_charge,p.training_charge) AS trainingCharge,
+  COALESCE(o.government_charge,p.government_charge) AS governmentCharge,
+  COALESCE(o.discount,p.discount) AS discount,
+  IF(o.package_id IS NULL,p.discount_percent,o.discount_percent) AS discountPercent,
+  o.package_id IS NOT NULL AS branchOverride
+  FROM pricing_training_packages p LEFT JOIN pricing_branch_packages o ON o.package_id=p.id AND o.branch_id=?`;
 
 function packageView(row: PackageRow, vehicleClasses: ClassRow[]) {
   const classes = new Map(vehicleClasses.map((item) => [item.code, item]));
+  const discountPercent = row.discountPercent == null ? null : Number(row.discountPercent);
   return {
     ...row,
+    discountPercent,
+    discount: discountPercent === null ? row.discount : Math.round(row.trainingCharge * Math.round(discountPercent*100)/10_000),
+    branchOverride:Boolean(row.branchOverride),
     active: Boolean(row.active),
     available: Boolean(row.active) && row.lessons.every(({ code }) => Boolean(classes.get(code)?.active)),
   };
@@ -22,16 +33,18 @@ function packageView(row: PackageRow, vehicleClasses: ClassRow[]) {
 export class PricingRepository {
   constructor(private readonly connections: Connections) {}
 
-  async catalog(admin: boolean) {
+  async catalog(admin: boolean, branch?: string) {
     const [[vehicleClasses], [packages], [hourly]] = await Promise.all([
       this.connections.mysql.query<ClassRow[]>('SELECT code, label, active FROM pricing_vehicle_classes ORDER BY code'),
-      this.connections.mysql.query<PackageRow[]>(`SELECT ${packageColumns} FROM pricing_training_packages ORDER BY id`),
-      this.connections.mysql.query<HourlyRow[]>('SELECT id, label, hourly_charge AS hourlyCharge, active FROM pricing_hourly_rates ORDER BY id'),
+      this.connections.mysql.execute<PackageRow[]>(`${packageQuery} ORDER BY p.id`,[branch ?? null]),
+      this.connections.mysql.execute<HourlyRow[]>(`SELECT p.id,p.label,p.active,COALESCE(o.hourly_charge,p.hourly_charge) AS hourlyCharge,
+        o.rate_id IS NOT NULL AS branchOverride FROM pricing_hourly_rates p
+        LEFT JOIN pricing_branch_hourly o ON o.rate_id=p.id AND o.branch_id=? ORDER BY p.id`,[branch ?? null]),
     ]);
     return {
       vehicleClasses: vehicleClasses.filter(({ active }) => admin || active).map((row) => ({ ...row, active: Boolean(row.active) })),
       packages: packages.map((row) => packageView(row, vehicleClasses)).filter(({ available }) => admin || available),
-      hourly: hourly.filter(({ active }) => admin || active).map((row) => ({ ...row, active: Boolean(row.active) })),
+      hourly: hourly.filter(({ active }) => admin || active).map((row) => ({ ...row, active: Boolean(row.active),branchOverride:Boolean(row.branchOverride) })),
     };
   }
 
@@ -42,13 +55,13 @@ export class PricingRepository {
     if (rows[0]?.code !== code) throw new BadRequestException('Select an active vehicle class');
   }
 
-  async quote(id: string, revision: number, discountRequested: boolean): Promise<PricingSnapshot> {
+  async quote(id: string, revision: number, discountRequested: boolean, branch?:string): Promise<PricingSnapshot> {
     const [[rows], [classes]] = await Promise.all([
-      this.connections.mysql.execute<PackageRow[]>(`SELECT ${packageColumns} FROM pricing_training_packages WHERE id = ?`, [id]),
+      this.connections.mysql.execute<PackageRow[]>(`${packageQuery} WHERE p.id=?`, [branch ?? null,id]),
       this.connections.mysql.query<ClassRow[]>('SELECT code, label, active FROM pricing_vehicle_classes'),
     ]);
-    const row = rows[0];
-    if (!row || !packageView(row, classes).available || row.revision !== revision) {
+    const row = rows[0] && packageView(rows[0],classes);
+    if (!row || !row.available || row.revision !== revision) {
       throw new ConflictException('This package has changed. Reopen the application and review the current prices.');
     }
     if (discountRequested && row.discount === 0) throw new BadRequestException('This package has no listed discount');
@@ -58,7 +71,7 @@ export class PricingRepository {
       packageId: id, revision, label: row.label,
       lessons: row.lessons.map((item) => ({ ...item, label: labels.get(item.code) ?? item.code })),
       trainingCharge: row.trainingCharge, governmentCharge: row.governmentCharge,
-      discount, total: row.trainingCharge + row.governmentCharge - discount,
+      discount, ...(discountRequested && row.discountPercent !== null && { discountPercent:row.discountPercent }), total: row.trainingCharge + row.governmentCharge - discount,
     };
   }
 
@@ -86,18 +99,18 @@ export class PricingRepository {
       const [classes] = await db.query<ClassRow[]>('SELECT code FROM pricing_vehicle_classes');
       const known = new Set(classes.map(({ code }) => code));
       if (input.lessons.some(({ code }) => !known.has(code))) throw new BadRequestException('Select registered vehicle classes');
-      const values = [input.label, JSON.stringify(input.lessons), input.trainingCharge, input.governmentCharge, input.discount, input.active];
+      const values = [input.label, JSON.stringify(input.lessons), input.trainingCharge, input.governmentCharge, input.discount,input.discountPercent ?? null, input.active];
       if (input.revision) {
         const [result] = await db.execute<ResultSetHeader>(
           `UPDATE pricing_training_packages SET label = ?, lesson_plan = ?, training_charge = ?, government_charge = ?,
-           discount = ?, active = ?, revision = revision + 1 WHERE id = ? AND revision = ?`, [...values, id, input.revision],
+           discount = ?, discount_percent=?, active = ?, revision = revision + 1 WHERE id = ? AND revision = ?`, [...values, id, input.revision],
         );
         if (result.affectedRows !== 1) throw new ConflictException('This package has changed. Reload the catalogue before editing.');
       } else {
         try {
           await db.execute(
-            `INSERT INTO pricing_training_packages (id, label, lesson_plan, training_charge, government_charge, discount, active)
-             VALUES (?, ?, ?, ?, ?, ?, ?)`, [id, ...values],
+            `INSERT INTO pricing_training_packages (id, label, lesson_plan, training_charge, government_charge, discount, discount_percent, active)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, [id, ...values],
           );
         } catch (error) {
           if ((error as { code?: string } | null)?.code === 'ER_DUP_ENTRY') throw new ConflictException('This package already exists');
@@ -107,14 +120,52 @@ export class PricingRepository {
     });
   }
 
-  private async change(actor: string, action: string, target: string, work: (db: PoolConnection) => Promise<void>) {
+  async assertBranch(branch:string) {
+    const [[row]] = await this.connections.mysql.execute<RowDataPacket[]>('SELECT id FROM branches WHERE id=?',[branch]);
+    if (!row) throw new NotFoundException('Branch not found.');
+  }
+
+  async saveBranchPackage(branch:string,id:string,{price,revision}:z.infer<typeof branchPackageInput>,actor:string) {
+    await this.assertBranch(branch);
+    await this.change(actor,'pricing.branch.package',id,async (db) => {
+      // A shared revision invalidates any registration form that could have loaded the previous price.
+      const [result] = await db.execute<ResultSetHeader>(
+        'UPDATE pricing_training_packages SET revision=revision+1 WHERE id=? AND revision=?',[id,revision]);
+      if (result.affectedRows!==1) throw new ConflictException('This package has changed. Reload the catalogue before editing.');
+      if (!price) {
+        await db.execute('DELETE FROM pricing_branch_packages WHERE branch_id=? AND package_id=?',[branch,id]);
+        return;
+      }
+      await db.execute(`INSERT INTO pricing_branch_packages
+        (branch_id,package_id,training_charge,government_charge,discount,discount_percent)
+        VALUES (?,?,?,?,?,?) AS incoming ON DUPLICATE KEY UPDATE training_charge=incoming.training_charge,
+        government_charge=incoming.government_charge,discount=incoming.discount,discount_percent=incoming.discount_percent`,
+        [branch,id,price.trainingCharge,price.governmentCharge,price.discount,price.discountPercent ?? null]);
+    },branch);
+  }
+
+  async saveBranchHourly(branch:string,id:string,hourlyCharge:number|null,actor:string) {
+    await this.assertBranch(branch);
+    await this.change(actor,'pricing.branch.hourly',id,async (db) => {
+      const [[rate]] = await db.execute<RowDataPacket[]>('SELECT id FROM pricing_hourly_rates WHERE id=? FOR SHARE',[id]);
+      if (!rate) throw new NotFoundException('Hourly rate not found.');
+      if (hourlyCharge === null) {
+        await db.execute('DELETE FROM pricing_branch_hourly WHERE branch_id=? AND rate_id=?',[branch,id]);
+        return;
+      }
+      await db.execute(`INSERT INTO pricing_branch_hourly (branch_id,rate_id,hourly_charge) VALUES (?,?,?) AS incoming
+        ON DUPLICATE KEY UPDATE hourly_charge=incoming.hourly_charge`,[branch,id,hourlyCharge]);
+    },branch);
+  }
+
+  private async change(actor: string, action: string, target: string, work: (db: PoolConnection) => Promise<void>, branch?:string) {
     const db = await this.connections.mysql.getConnection();
     try {
       await db.beginTransaction();
       await work(db);
       await db.execute(
-        'INSERT INTO staff_audit (actor_id, action, target_id, occurred_at) VALUES (?, ?, ?, UTC_TIMESTAMP())',
-        [actor, action, target],
+        'INSERT INTO staff_audit (actor_id, action, target_id, occurred_at, details) VALUES (?, ?, ?, UTC_TIMESTAMP(),?)',
+        [actor, action, target,branch ? JSON.stringify({ branch }) : null],
       );
       await db.commit();
     } catch (error) {

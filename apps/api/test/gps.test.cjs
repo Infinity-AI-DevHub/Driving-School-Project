@@ -74,6 +74,24 @@ test('route and summary queries use documented device and period filters and ret
   assert.deepEqual(lastKnown.map(({ valid }) => valid), [true,false]);
 });
 
+test('fleet activity uses summary, trips and stops and preserves partial provider results', async () => {
+  const provider = new WegaGps();
+  const paths = [];
+  provider.get = async (path) => {
+    paths.push(new URL(path, 'https://example.test').pathname);
+    if (path.startsWith('/reports/summary?')) return [{ deviceId: 123, distance: 1400 }];
+    if (path.startsWith('/reports/trips?')) throw Error('Unavailable');
+    return [{ deviceId: 123, startTime:'2026-12-01T10:10:00Z', endTime:'2026-12-01T10:30:00Z' },
+      { deviceId: 999, startTime:'2026-12-01T10:10:00Z', endTime:'2026-12-01T10:30:00Z' }];
+  };
+  const result = await provider.activity('123', '2026-12-01T10:00:00Z', '2026-12-01T11:00:00Z');
+  assert.deepEqual(paths, ['/reports/summary', '/reports/trips', '/reports/stops']);
+  assert.equal(result.summary.distance, 1400);
+  assert.equal(result.trips, null);
+  assert.equal(result.stops.length, 1);
+  assert.equal(result.available, true);
+});
+
 test('provider geofence visits filter to the requested tracker and period', async () => {
   const provider = new WegaGps();
   const visit = { deviceId: 123, geofenceId: 9, startTime:'2026-12-01T10:15:00Z', endTime:'2026-12-01T10:25:00Z' };
@@ -133,7 +151,7 @@ test('GPS enforces vehicle and lesson access and carries tracked mileage forward
   try {
     uri.pathname = '/' + schema;
     db = mysql.createPool({ uri: uri.toString(), multipleStatements: true });
-    for (const name of ['001_staff','002_registrations','006_fleet','009_practical_training','022_wegagps','025_pending_fleet_details','026_fleet_audit_details','027_gps_report_schedule']) {
+    for (const name of ['001_staff','002_registrations','006_fleet','009_practical_training','010_vehicle_handover','015_group_training','022_wegagps','025_pending_fleet_details','026_fleet_audit_details','027_gps_report_schedule','043_fleet_vehicle_archive']) {
       await db.query(await readFile(join(__dirname,'../migrations',name+'.sql'),'utf8'));
     }
     const [branch,otherBranch,ownerId,teacherId,vehicle,slot,booking] = Array.from({ length:7 },() => randomUUID());
@@ -153,7 +171,8 @@ test('GPS enforces vehicle and lesson access and carries tracked mileage forward
     await db.execute(`INSERT INTO training_bookings (id,registration_id,class_code,slot_id,vehicle_id,booked_at,started_at,completed_at)
       VALUES (?,?,'A',?,?,UTC_TIMESTAMP()-INTERVAL 2 HOUR,UTC_TIMESTAMP()-INTERVAL 60 MINUTE,UTC_TIMESTAMP()-INTERVAL 30 MINUTE)`,
       [booking,learnerId,slot,vehicle]);
-    const provider = { enabled:true, report:async (_id,start) => ({
+    const provider = { enabled:true, activity:async () => ({ available:true,summary:{ distance:1600 },trips:[{}],stops:[] }),
+      report:async (_id,start) => ({
       points:positions([{ ...fix,id:66,fixTime:start },{ ...fix,fixTime:new Date(Date.parse(start)+30000).toISOString(),speed:0 }]),
       summary:{ distance:1600,maxSpeed:12,averageSpeed:2 }, trips:[{ deviceId:'123',distance:-3 }], stops:[],
       events:[{ deviceId:'123', type:'ignitionOn', eventTime:start, positionId:'66' }], unavailable:[],
@@ -250,6 +269,21 @@ test('GPS enforces vehicle and lesson access and carries tracked mileage forward
     assert.equal(savedReports.items.length,1);
     await scheduled.update(owner,false);
     assert.equal((await scheduled.read(owner)).items.length,1);
+    // Deletion retains historical tracker assignments and prevents unintended re-import.
+    await repository.remove(branch,imported.id,owner.id);
+    await repository.remove(branch,imported.id,owner.id);
+    assert.ok(!(await repository.list(branch)).some(({ id })=>id===imported.id));
+    assert.ok(!(await gps.fleet(owner)).vehicles.some(({ id })=>id===imported.id));
+    const [[archived]]=await db.execute('SELECT archived_at AS archived FROM fleet_vehicles WHERE id=?',[imported.id]);
+    assert.ok(archived.archived);
+    const [[oldLink]]=await db.execute('SELECT unlinked_at AS unlinked FROM fleet_gps_assignments WHERE vehicle_id=?',[imported.id]);
+    assert.ok(oldLink.unlinked);
+    await rejectsStatus(()=>gps.link(owner,imported.id,'999'),404);
+    assert.equal((await gps.importVehicles(owner)).created,0);
+    const replacement={...registration,id:randomUUID(),plate:imported.plate};
+    await repository.create(branch,owner.id,replacement);
+    assert.equal((await repository.list(branch)).filter(({plate})=>plate===imported.plate).length,1);
+    assert.equal((await gps.audit(owner)).items.filter(item=>item.action==='fleet.vehicle_deleted').length,1);
     provider.enabled = false;
     assert.equal((await gps.lessonReport(booking,{ staff:owner })).state,'disabled');
     assert.deepEqual(await gps.trackers(owner),{ state:'disabled',items:[] });

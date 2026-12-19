@@ -16,17 +16,20 @@ const checkout = z.object({
 }).strict().refine((value) => value.purpose === 'Teaching' ? Boolean(value.booking) : !value.booking && Boolean(value.notes));
 const release = z.object({ qr: employeeQr }).strict();
 const expenseSchema = z.object({
-  id: z.uuid(), kind: z.enum(['Fuel', 'Maintenance', 'Repair', 'Parking', 'Toll', 'Other']),
+  id: z.uuid(), kind: z.enum(['Fuel', 'Maintenance', 'Repair', 'Parking', 'Toll', 'Other', 'Tyre inflation', 'Tyre puncture repair', 'Towing', 'Vehicle cleaning']),
   description: z.string().trim().min(1).max(250),
   amount: z.string().regex(/^(?:0|[1-9]\d{0,8})(?:\.\d{1,2})?$/).refine((value) => Number(value) > 0),
   receipt: z.string().min(4).max(80_000).regex(/^[A-Za-z0-9+/]+={0,2}$/),
 }).strict();
 
+const availableAtBranch = `(v.archived_at IS NULL AND (v.branch_id=? OR (v.branch_id IS NULL AND v.make IS NOT NULL AND v.model IS NOT NULL
+  AND v.vehicle_class IS NOT NULL AND v.fuel_type IS NOT NULL AND v.starting_odometer IS NOT NULL)))`;
+
 const instructorEligibility = `(
   EXISTS(SELECT 1 FROM training_assignments ta JOIN learner_registrations r ON r.id=ta.registration_id
-    WHERE ta.instructor_id=? AND r.branch_id=v.branch_id AND ta.class_code=v.vehicle_class)
+    WHERE ta.instructor_id=? AND r.branch_id=? AND ta.class_code=v.vehicle_class)
   OR EXISTS(SELECT 1 FROM training_bookings b JOIN training_slots s ON s.id=b.slot_id
-    WHERE b.vehicle_id=v.id AND s.instructor_id=? AND s.branch_id=v.branch_id AND b.completed_at IS NULL AND s.cancelled_at IS NULL
+    WHERE b.vehicle_id=v.id AND s.instructor_id=? AND s.branch_id=? AND b.completed_at IS NULL AND s.cancelled_at IS NULL
       AND s.starts_at BETWEEN UTC_TIMESTAMP()-INTERVAL 1 HOUR AND UTC_TIMESTAMP()+INTERVAL 1 DAY)
 )`;
 
@@ -78,11 +81,11 @@ export class VehicleHandover {
         AND s.starts_at BETWEEN UTC_TIMESTAMP()-INTERVAL 1 HOUR AND UTC_TIMESTAMP()+INTERVAL 1 DAY ORDER BY s.starts_at`,
     [branch, actor.id, actor.role === 'owner' ? 1 : 0]) : [[]];
     const [vehicles] = await db.execute<RowDataPacket[]>(`
-      SELECT v.id,v.registration_plate AS plate,v.vehicle_class AS category,
+      SELECT v.id,v.registration_plate AS plate,v.vehicle_class AS category,v.branch_id IS NULL AS shared,
         EXISTS(SELECT 1 FROM vehicle_handovers h WHERE h.vehicle_id=v.id AND h.returned_at IS NULL
           AND (h.released_at IS NOT NULL OR h.requested_at>UTC_TIMESTAMP()-INTERVAL 1 HOUR)) AS busy
-      FROM fleet_vehicles v WHERE v.branch_id=? ${driver ? `AND ${instructorEligibility}` : ''}
-      ORDER BY v.registration_plate`, driver ? [branch, actor.id, actor.id] : [branch]);
+      FROM fleet_vehicles v WHERE ${availableAtBranch} ${driver ? `AND ${instructorEligibility}` : ''}
+      ORDER BY v.registration_plate`, driver ? [branch, actor.id, branch, actor.id, branch] : [branch]);
     return { requests, bookings, vehicles };
   }
 
@@ -92,9 +95,9 @@ export class VehicleHandover {
     return this.transaction(async (db) => {
       const vehicle = input.vehicle;
       const [rows] = await db.execute<RowDataPacket[]>(`
-        SELECT v.id FROM fleet_vehicles v WHERE v.id=? AND v.branch_id=?
+        SELECT v.id FROM fleet_vehicles v WHERE v.id=? AND ${availableAtBranch}
         ${actor.role === 'instructor' ? `AND ${instructorEligibility}` : ''} FOR UPDATE`,
-      actor.role === 'instructor' ? [vehicle, branch, actor.id, actor.id] : [vehicle, branch]);
+      actor.role === 'instructor' ? [vehicle, branch, actor.id, branch, actor.id, branch] : [vehicle, branch]);
       if (!rows.length) throw new ConflictException('Select a vehicle eligible for your branch and training assignments.');
       if (input.booking) {
         const [lesson] = await db.execute<RowDataPacket[]>(`
@@ -105,12 +108,12 @@ export class VehicleHandover {
         if (!lesson.length) throw new ConflictException('Select an upcoming lesson for this vehicle.');
       }
       const [active] = await db.execute<RowDataPacket[]>(`
-        SELECT id,driver_id AS driver,purpose,booking_id AS booking,notes,released_at AS released
+        SELECT id,branch_id AS branch,driver_id AS driver,purpose,booking_id AS booking,notes,released_at AS released
         FROM vehicle_handovers WHERE vehicle_id=? AND returned_at IS NULL
           AND (released_at IS NOT NULL OR requested_at>UTC_TIMESTAMP()-INTERVAL 1 HOUR) FOR UPDATE`, [vehicle]);
       const previous = active[0];
       if (previous) {
-        if (!previous.released && previous.driver === actor.id && previous.purpose === input.purpose &&
+        if (!previous.released && previous.branch === branch && previous.driver === actor.id && previous.purpose === input.purpose &&
           previous.booking === (input.booking ?? null) && previous.notes === (input.notes || null)) return { id: previous.id };
         throw new ConflictException('This vehicle has an active handover.');
       }
@@ -131,7 +134,7 @@ export class VehicleHandover {
             WHERE b.id=h.booking_id AND b.completed_at IS NULL AND s.cancelled_at IS NULL
               AND s.starts_at BETWEEN UTC_TIMESTAMP()-INTERVAL 1 HOUR AND UTC_TIMESTAMP()+INTERVAL 1 DAY) AS lessonActive,
           EXISTS(SELECT 1 FROM staff_accounts a WHERE a.id=h.driver_id AND a.digital_id=?) AS valid
-        FROM vehicle_handovers h WHERE h.id=? AND h.branch_id=? AND h.released_at IS NULL
+        FROM vehicle_handovers h JOIN fleet_vehicles v ON v.id=h.vehicle_id AND v.archived_at IS NULL WHERE h.id=? AND h.branch_id=? AND h.released_at IS NULL
           AND h.requested_at>UTC_TIMESTAMP()-INTERVAL 1 HOUR FOR UPDATE`, [token.slice('ruwansiri:employee:'.length), id, branch]);
       const row = rows[0];
       if (!row?.valid) throw new ConflictException('Scan the digital employee ID of the driver for this request.');
@@ -191,7 +194,7 @@ export class VehicleHandover {
       UNION ALL
       SELECT 'maintenance',m.id,DATE_FORMAT(m.completed_on,'%Y-%m-%d'),m.description
       FROM vehicle_handover_expenses e JOIN vehicle_handovers h ON h.id=e.handover_id
-      JOIN fleet_maintenance m ON m.vehicle_id=h.vehicle_id AND m.kind=e.kind AND m.cost=e.amount_lkr
+      JOIN fleet_maintenance m ON m.vehicle_id=h.vehicle_id AND m.kind=CASE e.kind WHEN 'Tyre inflation' THEN 'Maintenance' WHEN 'Tyre puncture repair' THEN 'Repair' ELSE e.kind END AND m.cost=e.amount_lkr
       LEFT JOIN vehicle_handover_fleet_links l ON l.maintenance_id=m.id
       WHERE e.id=? AND e.handover_id=? AND m.status='Completed' AND (l.expense_id IS NULL OR l.expense_id=e.id)
       ORDER BY recordedOn DESC LIMIT 100`, [expense,id,expense,id]);
@@ -216,10 +219,13 @@ export class VehicleHandover {
           if (linked[input.kind] === input.record) return;
           throw new ConflictException('This expense already has a fleet link.');
         }
+        const [[finance]] = await db.execute<RowDataPacket[]>(
+          "SELECT source_id FROM finance_matches WHERE source='handover' AND source_id=? AND active FOR UPDATE", [expense]);
+        if (finance) throw new ConflictException('Remove the finance confirmation before linking this expense.');
         const [records] = await db.execute<RowDataPacket[]>(input.kind === 'fuel' ?
           "SELECT id FROM fleet_fuel WHERE id=? AND vehicle_id=? AND total_cost=? AND ?='Fuel' FOR SHARE" :
           "SELECT id FROM fleet_maintenance WHERE id=? AND vehicle_id=? AND cost=? AND kind=? AND status='Completed' FOR SHARE",
-        [input.record,row.vehicle,row.amount,row.kind]);
+        [input.record,row.vehicle,row.amount,row.kind === 'Tyre inflation' ? 'Maintenance' : row.kind === 'Tyre puncture repair' ? 'Repair' : row.kind]);
         if (!records.length) throw new ConflictException('The fleet record no longer matches.');
         await db.execute('INSERT INTO vehicle_handover_fleet_links (expense_id,fuel_id,maintenance_id,linked_by,linked_at) VALUES (?,?,?,?,UTC_TIMESTAMP())',
           [expense,input.kind === 'fuel' ? input.record : null,input.kind === 'maintenance' ? input.record : null,actor.id]);

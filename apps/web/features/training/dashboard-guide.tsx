@@ -4,18 +4,18 @@ import { LocalText, useLocale } from '../localization/locale';
 
 import { ChevronDown, Gauge, Search } from 'lucide-react';
 import Image from 'next/image';
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { apiRequest } from '../../lib/api';
 import './dashboard-guide.css';
 
 type Signal = { image: string; group: string; title: string; meaning: string };
-type Guide = { groups: string[]; signals: Signal[] };
+type Guide = { title:string; groups: string[]; signals: Signal[] };
 
 export function DashboardGuide() {
   const { t: translateInterface } = useLocale();
   const panel = useId();
   const [open, setOpen] = useState(false);
-  const [guide, setGuide] = useState<Guide>();
+  const [guide, setGuide] = useState<Guide|null>();
   const [group, setGroup] = useState('');
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
@@ -23,27 +23,26 @@ export function DashboardGuide() {
   const matching = guide?.signals.filter((signal) => search ?
     `${signal.title} ${signal.meaning}`.toLowerCase().includes(search) : signal.group === group);
 
-  async function toggle() {
-    setOpen(!open);
-    if (open || guide) return;
-    setError('');
-    try {
-      const content = await apiRequest<Guide>('/student/training/dashboard-guide');
-      setGuide(content);
-      setGroup(content.groups[0] ?? '');
-    } catch (error) {
-      setError(error instanceof Error ? error.message : 'Could not open the guide.');
-    }
-  }
+  useEffect(() => {
+    const controller = new AbortController();
+    void apiRequest<{ guide:Guide|null }>('/student/training/dashboard-guide',undefined,controller.signal)
+      .then(({ guide }) => {
+        if (controller.signal.aborted) return;
+        setGuide(guide);
+        setGroup(guide?.groups[0] ?? '');
+      }).catch((failure:Error) => { if (!controller.signal.aborted) setError(failure.message); });
+    return () => controller.abort();
+  }, []);
+  if (guide === null || (!guide && !error)) return null;
 
   return <section className="card detail-card dashboard-guide">
-    <button type="button" className="dashboard-guide-toggle" aria-expanded={open} aria-controls={panel} onClick={() => void toggle()}>
+    <button type="button" className="dashboard-guide-toggle" aria-expanded={open} aria-controls={panel} onClick={() => setOpen(!open)}>
       <span className="dashboard-guide-icon"><Gauge size={25} aria-hidden="true" /></span>
-      <span><strong><LocalText text={"Dashboard lights"} /></strong><small><LocalText text={"Learn what the symbols mean before your next drive."} /></small></span>
+      <span><strong><LocalText text={guide?.title ?? "Dashboard lights"} /></strong><small><LocalText text={"Learn what the symbols mean before your next drive."} /></small></span>
       <ChevronDown size={19} aria-hidden="true" />
     </button>
     <div id={panel} hidden={!open}>
-      {error ? <p role="alert">{translateInterface(error)} <LocalText text={"Close and reopen the guide to try again."} /></p> : !guide ? <p role="status"><LocalText text={"Loading dashboard lights…"} /></p> : <>
+      {error ? <p role="alert">{translateInterface(error)}</p> : !guide ? <p role="status"><LocalText text={"Loading dashboard lights…"} /></p> : <>
         <p className="dashboard-guide-note"><LocalText text={"Symbols and colours can vary by vehicle. Check your vehicle handbook or ask your instructor if a light stays on."} /></p>
         <label className="dashboard-guide-search">
           <span><LocalText text={"Find a dashboard light"} /></span>

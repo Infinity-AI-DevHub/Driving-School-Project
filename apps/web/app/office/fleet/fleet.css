@@ -13,3 +13,6 @@
   justify-content: space-between;
   gap: 8px 14px;
 }
+
+.fleet-delete.dmt-secondary { color: #a91c3e; border-color: #eac5ce; }
+.fleet-delete.dmt-secondary:hover { background: #fff0f3; }

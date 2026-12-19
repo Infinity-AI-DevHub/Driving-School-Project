@@ -2,7 +2,7 @@
 
 import { LocalText, useLocale } from '../localization/locale';
 
-import { CalendarDays, KeyRound, Building2, CarFront, ClipboardList, LayoutDashboard, LogOut, MapPin, MessageSquareText, Radio, ReceiptText, Settings, ShieldCheck, Tags, UsersRound } from 'lucide-react';
+import { BookOpen, CalendarDays, KeyRound, Building2, CarFront, ClipboardList, LayoutDashboard, LogOut, MapPin, MessageSquareText, PanelLeftClose, PanelLeftOpen, Radio, ReceiptText, Settings, ShieldCheck, Tags, UsersRound } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
@@ -10,6 +10,7 @@ import { apiRequest } from '../../lib/api';
 import { ProfilePhotoGate } from '../identity/profile-photo-gate';
 import { DigitalId } from '../identity/digital-id';
 import { instructorTitles, type InstructorTitle } from '../identity/instructor-titles';
+import { useSidebarPreference } from '../navigation/sidebar-preference';
 import { MobileNav } from '../navigation/mobile-nav';
 import { AppearancePreferences } from '../settings/appearance';
 import './operations.css';
@@ -43,6 +44,7 @@ export function OperationsShell({ account, title, description, tools, children }
 }) {
   const { t: translateInterface } = useLocale();
   const { t } = useLocale();
+  const {collapsed,toggle}=useSidebarPreference('staff');
   const pathname = usePathname();
   const router = useRouter();
   const [signingOut, setSigningOut] = useState(false);
@@ -56,6 +58,11 @@ export function OperationsShell({ account, title, description, tools, children }
     ...(account ? [{ href: '/staff/attendance', label: 'Staff attendance', Icon: ClipboardList }] : []),
     ...(account ? [{ href: '/staff/settings', label: 'Settings', Icon: Settings }] : []),
     ...(account?.role === 'owner' ? [{ href: '/staff/contact-reviews', label: 'Contact approvals', Icon: ShieldCheck }] : []),
+    ...(account?.role === 'owner' ? [{ href: '/staff/learner-locations', label: 'Learner locations', Icon: MapPin }] : []),
+    ...(account?.role === 'owner' ? [{ href: '/staff/finance', label: 'Finance', Icon: ReceiptText }] : []),
+    ...(account?.role === 'owner' ? [{ href: '/staff/hr', label: 'HR & payroll', Icon: UsersRound }] : []),
+    ...(account?.role === 'owner' ? [{ href: '/staff/learning', label: 'Learning materials', Icon: BookOpen }] : []),
+    ...(account?.role === 'owner' ? [{ href:'/staff/feedback',label:'Student feedback',Icon:MessageSquareText }] : []),
     ...(account?.role === 'owner' ? [{ href: '/staff/sms', label: 'SMS centre', Icon: MessageSquareText }] : []),
   ];
   const primary = account?.role === 'front_desk' ? ['/staff', '/office/registration', '/office/payments'] :
@@ -79,16 +86,17 @@ export function OperationsShell({ account, title, description, tools, children }
   }
 
   const workspace = (
-    <div className="office-app operations-shell">
+    <div className="office-app operations-shell" data-sidebar-collapsed={collapsed}>
       <a className="skip-link" href="#workspace-content"><LocalText text={"Skip to content"} /></a>
       <aside className="operations-sidebar">
         <Link href="/staff" className="operations-brand">
           <span className="operations-brand-icon"><CarFront size={23} aria-hidden="true" /></span>
           <span><strong>Ruwansiri</strong><small><LocalText text={"DRIVING SCHOOL"} /></small></span>
         </Link>
+        <button type="button" className="desktop-sidebar-toggle" aria-label={t(collapsed?'Expand sidebar':'Collapse sidebar')} title={t(collapsed?'Expand sidebar':'Collapse sidebar')} aria-expanded={!collapsed} onClick={toggle}>{collapsed?<PanelLeftOpen size={20}/>:<PanelLeftClose size={20}/>}<span>{t(collapsed?'Expand sidebar':'Collapse sidebar')}</span></button>
         <nav className="operations-desktop-nav" aria-label={t("Staff navigation")}>
           {allowedLinks.map(({ href, label, Icon }) => (
-            <Link key={href} href={href} aria-current={pathname === href ? 'page' : undefined}>
+            <Link key={href} href={href} aria-current={pathname === href ? 'page' : undefined} aria-label={t(label)} title={collapsed?t(label):undefined}>
               <Icon size={20} aria-hidden="true" /><span>{t(label)}</span>
             </Link>
           ))}

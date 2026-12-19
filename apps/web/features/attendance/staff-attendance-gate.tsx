@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Clock3 } from 'lucide-react';
@@ -11,7 +10,7 @@ import './attendance.css';
 
 export function StaffAttendanceGate({ children }: { children: ReactNode }) {
   const router = useRouter();
-  const [state, setState] = useState<'loading' | 'working' | 'locked' | 'signed-out' | 'error'>('loading');
+  const [state, setState] = useState<'loading' | 'working' | 'locked' | 'error'>('loading');
   useEffect(() => {
     const controller = new AbortController();
     let checking = false;
@@ -22,7 +21,7 @@ export function StaffAttendanceGate({ children }: { children: ReactNode }) {
         const { working } = await apiRequest<{ working: boolean }>('/attendance/status', undefined, controller.signal);
         if (!controller.signal.aborted) setState(working ? 'working' : 'locked');
       } catch (error) {
-        if (!controller.signal.aborted) setState(error instanceof ApiError && error.status === 401 ? 'signed-out' : 'error');
+        if (!controller.signal.aborted) setState(error instanceof ApiError && error.status === 401 ? 'loading' : 'error');
       } finally {
         checking = false;
       }
@@ -30,7 +29,8 @@ export function StaffAttendanceGate({ children }: { children: ReactNode }) {
     void refresh();
     const interval = window.setInterval(() => { if (!document.hidden) void refresh(); },5000);
     window.addEventListener('focus',refresh);
-    return () => { controller.abort(); window.clearInterval(interval); window.removeEventListener('focus',refresh); };
+    window.addEventListener('online',refresh);
+    return () => { controller.abort(); window.clearInterval(interval); window.removeEventListener('focus',refresh); window.removeEventListener('online',refresh); };
   }, []);
 
   if (state === 'working') return children;
@@ -45,7 +45,6 @@ export function StaffAttendanceGate({ children }: { children: ReactNode }) {
           void apiRequest('/staff/logout',{ method:'POST' }).then(() => router.replace('/login')).catch(() => setState('error'));
         }}><LocalText text="Sign out" /></button>
       </>}
-      {state === 'signed-out' && <Link href="/login" className="button-primary"><LocalText text="Sign in" /></Link>}
       {state === 'loading' && <p role="status"><LocalText text="Checking attendance…" /></p>}
       {state === 'error' && <p role="alert"><LocalText text="Attendance status is unavailable. Retrying…" /></p>}
     </section>

@@ -289,3 +289,12 @@ html[data-reduce-motion] *, html[data-reduce-motion] *::before, html[data-reduce
 :root[lang="ta"] {
   font-family: 'Noto Sans Tamil', 'Tamil Sangam MN', Latha, system-ui, sans-serif;
 }
+
+.desktop-sidebar-toggle{display:none}
+@media(min-width:701px){
+  .desktop-sidebar-toggle{display:flex;align-items:center;justify-content:center;gap:8px;flex-shrink:0;min-height:38px;padding:7px 9px;border:1px solid #ffffff28;border-radius:10px;background:#ffffff0c;color:#f0e9fb;font:inherit;font-size:.81rem;cursor:pointer}.desktop-sidebar-toggle:hover{background:#ffffff19}.desktop-sidebar-toggle svg{flex-shrink:0}
+  .sidebar .brand,.sidebar-account{flex-shrink:0}.sidebar .brand{margin-bottom:16px}.sidebar .primary-nav{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#78669a transparent;min-height:0;align-content:start;flex:1}.sidebar .primary-nav a svg{flex-shrink:0}
+  .app-shell[data-sidebar-collapsed=true]{--nav-width:75px}.app-shell[data-sidebar-collapsed=true] .sidebar{padding-inline:8px}.app-shell[data-sidebar-collapsed=true] .sidebar .brand{margin-inline:0;justify-content:center}.app-shell[data-sidebar-collapsed=true] .sidebar :is(.brand,.sidebar-account)>span:not(.brand-icon,.avatar),.app-shell[data-sidebar-collapsed=true] .primary-nav a>span,.app-shell[data-sidebar-collapsed=true] .desktop-sidebar-toggle>span{display:none}.app-shell[data-sidebar-collapsed=true] .sidebar-account,.app-shell[data-sidebar-collapsed=true] .primary-nav a{justify-content:center;padding-inline:0}
+}
+
+@media(max-width:760px){.operations-shell .desktop-sidebar-toggle{display:none}}

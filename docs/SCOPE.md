@@ -20,7 +20,9 @@ The photographed Ruwansiri trainee application establishes the capture fields: r
 
 ### Training package pricing
 
-Each vehicle class or combination and its per-class lesson counts identify a package with a listed training charge and government charge. The standard registration total is the sum of those charges. Apply a discount only if the learner asks for one at registration and the package has a listed discount. Use the exact rounded amount shown for that package and apply it to the training charge. The government charge stays the same. The printed discounted total is a check on the calculation. A package without a listed discount uses its standard total.
+Each vehicle class or combination and its per-class lesson counts identify a package with a listed training charge and government charge. The standard registration total is the sum of those charges. Apply a discount only if the learner asks for one at registration and the package has a listed discount. Apply the listed fixed amount or calculate the configured percentage on the training charge and round to the nearest rupee. The government charge stays the same. The printed discounted total is a check on the calculation. A package without a listed discount uses its standard total.
+
+The owner can edit shared default prices and override package charges, package discounts or hourly training rates for any branch. Staff quote the rates for the registration branch.
 
 For a Class A two-lesson package, LKR 8,100 training plus LKR 3,250 government charges gives LKR 11,350. The listed LKR 1,000 discount gives LKR 10,350 when requested. The five-lesson manual van standard total is LKR 15,950, made up of LKR 12,200 training and LKR 3,750 government charges.
 
@@ -79,7 +81,7 @@ Every student and staff account has a reusable digital ID. At their first portal
 
 ## Fleet and WegaGPS
 
-The fleet workspace records each vehicle's home branch, registration plate, make, model, training class, fuel type and opening odometer. Track maintenance and repair jobs by due date and lifecycle, and record completed work and its cost. Log fuel dates, odometer, litres, cost, receipt references and notes. Only owners can register vehicles. Front-desk staff can record maintenance and fuel for their assigned branch. Main office can review assigned branches and owners can manage all branches.
+The fleet workspace records each vehicle's home branch, registration plate, make, model, training class, fuel type and opening odometer. Track maintenance and repair jobs by due date and lifecycle, and record completed work and its cost. Log fuel dates, odometer, litres, cost, receipt references and notes. Only owners can register, edit or delete vehicle registrations. Authorized staff retain branch-scoped viewing. Deletion removes the vehicle from active operations and retains historical lesson, expense and audit records. Front-desk staff can record maintenance and fuel for their assigned branch. Main office can review assigned branches and owners can manage all branches.
 
 Record vehicle availability, assignment, departures, returns, odometer readings and use purposes. Link lessons to bookings. Subject to provider permissions, payloads and testing, display live coordinates, speed, heading, last update and device connection state. Show students only their assigned vehicle during their lesson, and notify the office and instructor of the approved joining point. Alert authorised administrators to movement lacking a valid instructor, purpose or applicable booking. Use available route, distance, speed and stop data tied to each student's driving interval alongside instructor assessments. Confirm device mapping, API permissions, test access, reporting granularity and integration acceptance criteria.
 
@@ -121,3 +123,21 @@ Text.lk integration covers operational SMS notices and an owner-only composer fo
 English, Sinhala and Tamil are required across the platform. Staff and students can switch interface languages from Settings. The registered theory medium governs learning content and practice exams. Interface catalogue coverage must extend to detailed workflow text, validation, print and notification surfaces before full localization is complete.
 
 Staff use a dedicated branch phone to check in and out with their employee ID. They need an open shift to access staff operations. The owner is exempt. Instructors still scan the student's ID at the lesson location to record lesson attendance.
+
+### HR and payroll
+
+The owner manages payroll enrolment and effective-month pay profiles for staff across branches. Configure basic salary, daily and hourly rates, workday minutes and breaks, overtime, allowances, deductions and EPF and ETF earnings bases. Prepare payroll from employee kiosk attendance and approved exceptions, review APIT deductions, finalize monthly payroll, record completed payment, print payslips and export a payroll register. Bank payments, statutory submissions and tax assessment remain external to the application.
+
+### Finance cash book
+
+The owner reviews branch and company cash movements, supporting receipts, cash and bank balances, supplier bills, outstanding learner fees, refunds, transfers and statement reconciliation. The ledger includes existing operational transaction sources and approved manual postings. It provides date, branch, category and source views and CSV export. Full accrual statements, bank feeds, and statutory submissions remain external. A refund records the cash movement against its original receipt. Any separate adjustment to the learner's package obligation follows the registration workflow.
+
+### Learner locations
+
+Registration staff can confirm an optional street-level location separately from the private address. The owner can filter confirmed pins by branch and registration date and export a CSV with no names, phone numbers or address text. Unmatched addresses may be registered without a pin. Automated suggestions use a local road and landmark index imported from the Sri Lanka OpenStreetMap extract.
+
+Learners may register and make an initial payment while paperwork and other evidence are outstanding. Applicable additional GS certificates and service letters are selected at registration. Assigned office staff can record physical receipt and capture or upload evidence of photos, birth certificate, NIC, medical certificate, existing licence and selected conditional documents. Payment SMS includes receipt, current payment, cumulative paid amount and remaining amount. New registrations receive a warm welcome. SMS also communicates upcoming instalments, lesson bookings and changes, completed lessons, official examination dates and results, optional marks, permit and paperwork updates and licence issuance.
+
+Shared vehicles may be borrowed from any authorized branch after completing their fleet details and satisfying instructor eligibility. Owners can register or change the permanent assignment of a vehicle. Instructors record roadside expenses with receipt evidence. Front desk can transcribe practical session notebooks for individual students within a group, retaining actual times, content, scores and comments and normal allowance rules.
+
+Students can privately submit complaints, suggestions, questions and other feedback and associate their own practical, theory and mock activity. Owners can review and reply, view learner and branch details and filter the inbox. The learner register supports search and filters. DMT filing supports marks, custom records, evidence images, revision history and per-update SMS choices. Desktop sidebar navigation is independently scrollable and collapsible.

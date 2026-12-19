@@ -9,6 +9,7 @@ import { ApiError, apiRequest } from '../../lib/api';
 import { Dashboard } from '../learner/dashboard';
 import { ProfilePhotoGate } from '../identity/profile-photo-gate';
 import { LearnerShell } from '../learner/shell';
+import { StudentFeedback } from '../feedback/feedback-workspace';
 import { LearningUi } from './learning/learning-ui';
 import { AppearancePreferences } from '../settings/appearance';
 import { SettingsPanel } from '../settings/settings-panel';
@@ -25,15 +26,14 @@ export function StudentPortal() {
 
   const refresh = useCallback((signal?: AbortSignal) => {
     void apiRequest<StudentProfile>('/student/me', undefined, signal)
-      .then(setProfile)
+      .then((record) => { if (!signal?.aborted) { setProfile(record); setError(''); } })
       .catch((error: Error) => {
         if (signal?.aborted) return;
         if (error instanceof ApiError && error.status === 401) {
           setProfile(null);
-          router.replace('/login');
         } else setError(error.message);
       });
-  }, [router]);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -41,7 +41,10 @@ export function StudentPortal() {
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') refresh(controller.signal);
     }, 10000);
-    return () => { controller.abort(); window.clearInterval(timer); };
+    const refreshOnReturn = () => refresh(controller.signal);
+    window.addEventListener('focus',refreshOnReturn);
+    window.addEventListener('online',refreshOnReturn);
+    return () => { controller.abort(); window.clearInterval(timer); window.removeEventListener('focus',refreshOnReturn); window.removeEventListener('online',refreshOnReturn); };
   }, [refresh, pathname]);
 
   const refreshAccess = useCallback(() => refresh(), [refresh]);
@@ -81,6 +84,7 @@ export function StudentPortal() {
           section === 'lessons' ? <StudentLessons student={profile} /> :
           section === 'theory' ? (profile.learning.mode === 'passed' ? <StudentLessons student={profile} /> :
             <LearningUi student={profile} refreshAccess={refreshAccess} />) :
+          section === 'feedback' ? <StudentFeedback /> :
           section === 'progress' ? <StudentProgress student={profile} /> :
           section === 'profile' ? <StudentAccount student={profile} /> : <Dashboard student={profile} />}
       </LearnerShell>

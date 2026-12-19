@@ -6,6 +6,16 @@ export class ApiError extends Error {
 
 const api = `${process.env.NEXT_PUBLIC_API_ORIGIN ?? ''}/api/v1`;
 
+let redirectingToLogin = false;
+
+export function handleSessionExpiry(response: Response, signal?: AbortSignal) {
+  if (response.status !== 401 || signal?.aborted || typeof window === 'undefined' || redirectingToLogin) return;
+  const section = window.location.pathname.split('/')[1];
+  if (!['staff', 'office', 'student', 'attendance'].includes(section)) return;
+  redirectingToLogin = true;
+  window.location.replace('/login?reason=session-ended');
+}
+
 export async function apiRequest<T>(path: string, options?: { body: unknown } | { method: 'POST' }, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`${api}${path}`, {
     credentials: 'include',
@@ -16,9 +26,13 @@ export async function apiRequest<T>(path: string, options?: { body: unknown } | 
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(options.body),
     }),
+  }).catch((error: unknown) => {
+    if (signal?.aborted || !(error instanceof TypeError)) throw error;
+    throw new Error('Could not connect to the service. Please try again.');
   });
 
   if (!response.ok) {
+    handleSessionExpiry(response, signal);
     const result = await response.json().catch(() => null);
     const message = result?.message;
     throw new ApiError(response.status, response.status >= 500 ? 'The service is temporarily unavailable.' :

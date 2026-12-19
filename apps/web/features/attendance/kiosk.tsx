@@ -45,13 +45,30 @@ export function AttendanceKiosk() {
 
   useEffect(() => {
     const controller = new AbortController();
-    void apiRequest<{ branchName: string }>('/attendance/kiosk', undefined, controller.signal)
-      .then(({ branchName }) => setBranch(branchName)).catch((failure: Error) => {
+    let checking = false;
+    let loaded = false;
+    async function refresh() {
+      if (checking || controller.signal.aborted) return;
+      checking = true;
+      try {
+        const { branchName } = await apiRequest<{ branchName: string }>('/attendance/kiosk', undefined, controller.signal);
         if (controller.signal.aborted) return;
-        setUnauthenticated(failure instanceof ApiError && failure.status === 401);
-        setError(failure.message);
-      });
-    return () => controller.abort();
+        setBranch(branchName);
+        if (!loaded) setError('');
+        loaded = true;
+      } catch (failure) {
+        if (controller.signal.aborted) return;
+        if (failure instanceof ApiError && failure.status === 401) setUnauthenticated(true);
+        if (!loaded) setError(failure instanceof Error ? failure.message : 'The service is temporarily unavailable.');
+      } finally {
+        checking = false;
+      }
+    }
+    void refresh();
+    const interval = window.setInterval(() => { if (!document.hidden) void refresh(); }, 10_000);
+    window.addEventListener('focus',refresh);
+    window.addEventListener('online',refresh);
+    return () => { controller.abort(); window.clearInterval(interval); window.removeEventListener('focus',refresh); window.removeEventListener('online',refresh); };
   }, [attempt]);
   useEffect(() => {
     if (!result) return;

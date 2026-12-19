@@ -28,26 +28,34 @@ class FleetController {
   @Post()
   @Header('Cache-Control', 'no-store')
   async create(@Req() request: IncomingMessage, @Param('branchId') branchId: string, @Body() body: unknown) {
-    const actor = await this.access(request, branchId, true);
-    if (actor.role !== 'owner') throw new ForbiddenException('Only the owner can register vehicles.');
+    verifyOrigin(request);
+    const actor = await this.owner(request);
     const input = parse(vehicleSchema, body);
     await this.pricing.assertActiveClass(input.vehicleClass);
-    return this.fleet.create(branchId, actor.id, input);
+    return this.fleet.create(branchId === 'unassigned' ? null : parse(fleetId,branchId), actor.id, input);
   }
 
   @Post(':vehicleId/details')
   async edit(@Req() request: IncomingMessage, @Param('branchId') branchId: string, @Param('vehicleId') vehicleId: string, @Body() body: unknown) {
     verifyOrigin(request);
     const actor = await this.owner(request);
-    const { branch, vehicle } = parse(z.object({ branch: fleetId, vehicle: vehicleSchema }).strict(), body);
+    const { branch, vehicle } = parse(z.object({ branch: fleetId.nullable(), vehicle: vehicleSchema }).strict(), body);
     if (vehicle.id !== parse(fleetId,vehicleId)) throw new ForbiddenException('Vehicle does not match the request.');
     await this.pricing.assertActiveClass(vehicle.vehicleClass);
     return this.fleet.edit(branchId === 'unassigned' ? null : parse(fleetId,branchId),branch,actor.id,vehicle);
   }
 
+  @Post(':vehicleId/delete')
+  @Header('Cache-Control', 'no-store')
+  async remove(@Req() request: IncomingMessage, @Param('branchId') branchId: string, @Param('vehicleId') vehicleId: string) {
+    verifyOrigin(request);
+    const actor = await this.owner(request);
+    return this.fleet.remove(branchId === 'unassigned' ? null : parse(fleetId, branchId), parse(fleetId, vehicleId), actor.id);
+  }
+
   private async owner(request: IncomingMessage) {
     const actor = await this.auth.getIdentity(sessionToken(request));
-    if (actor.role !== 'owner') throw new ForbiddenException('Only the owner can edit vehicle details.');
+    if (actor.role !== 'owner') throw new ForbiddenException('Only the owner can manage vehicle details.');
     return actor;
   }
 

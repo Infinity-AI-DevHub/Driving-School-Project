@@ -35,7 +35,7 @@ test('pricing permissions, chart amounts, and historical registration snapshots'
     assert.equal(total(byId('a-b1-15-15')), 28500);
     assert.deepEqual(catalog.hourly.map(({ hourlyCharge }) => hourlyCharge), [6000, 3500, 12500]);
 
-    const { id, available, ...data } = byId('a-2');
+    const { id, available, branchOverride, ...data } = byId('a-2');
     const updated = { ...data, trainingCharge: 9000 };
     for (const [path, body] of [
       ['/pricing/classes/A', { label: 'Unauthorized change', active: true }],
@@ -49,7 +49,7 @@ test('pricing permissions, chart amounts, and historical registration snapshots'
     const endpoint = `/branches/${branches[0].id}/registrations`;
     const base = {
       requestId: randomUUID(), fullName: 'Pricing Fixture', initialsName: 'P. Fixture',
-      address: 'Fixture address', personalPhone: '0700000050', email: 'pricing@example.test',
+      address: 'Fixture address', occupation: 'Student', personalPhone: '0700000050', email: 'pricing@example.test',
       registeredOn: '2026-12-03', birthDate: '2000-12-02', sex: 'Prefer not to say',
       nic: 'FIXTURE', nicIssuedOn: '2018-12-02', signedOn: '2026-12-03', signed: true,
       termsAccepted: true, hasLicence: false, outOfDistrict: false, packageId: id, packageRevision: data.revision,

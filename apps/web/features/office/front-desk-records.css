@@ -16,3 +16,8 @@
 .desk-file-control:focus-within { outline: 2px solid var(--primary); }
 .desk-file-control input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .desk-page-preview { max-width: 100%; height: auto; }
+.desk-evidence-card { min-width: 0; display: grid; gap: 8px; align-content: start; border: 1px solid var(--line); border-radius: 13px; padding: 12px; background: #fff; }
+.desk-evidence-card h4 { margin: 0; overflow-wrap: anywhere; }
+.desk-evidence-card .desk-evidence-status { font-size: .85rem; color: #805114; }
+.desk-evidence-card .desk-evidence-status[data-filed="true"] { color: #276746; }
+.desk-evidence-card .desk-file-actions { flex-wrap: wrap; }

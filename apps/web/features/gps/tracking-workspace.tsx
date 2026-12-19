@@ -5,7 +5,7 @@ import { LocalText, useLocale } from '../localization/locale';
 import Link from 'next/link';
 import { CarFront, Clock3, MapPin, Radio, Route } from 'lucide-react';
 import { useCallback,useEffect,useMemo,useState,type FormEvent } from 'react';
-import { apiRequest } from '../../lib/api';
+import { ApiError, apiRequest } from '../../lib/api';
 import { FleetForm } from '../fleet/fleet-forms';
 import { AssignedBranch, OperationsShell, type WorkspaceAccount } from '../office/operations-shell';
 import { formatMetric,formatTime,mapHistory,type Report,type Vehicle,type Zone } from './data';
@@ -31,13 +31,28 @@ export function TrackingWorkspace() {
   const [section,setSection] = useState<'fleet'|'lessons'|'insights'|'audit'>('fleet');
   const [error,setError] = useState('');
   const [zones, setZones] = useState<Zone[]>([]);
+  const [zoneError, setZoneError] = useState(false);
   useEffect(() => {
     if (account?.role !== 'owner') return;
     const controller = new AbortController();
-    void apiRequest<Zone[]>(`${base}/zones`,undefined,controller.signal).then(setZones).catch((failure: Error) => {
-      if (!controller.signal.aborted) setError(failure.message);
-    });
-    return () => controller.abort();
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    async function loadZones() {
+      try {
+        const result = await apiRequest<Zone[]>(`${base}/zones`,undefined,controller.signal);
+        if (!controller.signal.aborted) {
+          setZones(result);
+          setZoneError(false);
+        }
+      } catch (failure) {
+        if (controller.signal.aborted) return;
+        setZoneError(true);
+        if (!(failure instanceof ApiError) || failure.status >= 500 || failure.status === 429) {
+          retry = setTimeout(() => void loadZones(), 15_000);
+        }
+      }
+    }
+    void loadZones();
+    return () => { controller.abort(); clearTimeout(retry); };
   }, [account?.role]);
   useEffect(() => {
     const controller = new AbortController();
@@ -67,7 +82,7 @@ export function TrackingWorkspace() {
       <button type="button" aria-pressed={section==='audit'} onClick={() => setSection('audit')}><LocalText text="Fleet audit" /></button>
       <button type="button" aria-pressed={section==='lessons'} onClick={() => setSection('lessons')}><LocalText text={"Lesson archive"} /></button>
     </div>}
-    {account && (section==='audit' && account.role==='owner' ? <FleetAudit /> : section==='insights' && account.role==='owner' ? <FleetInsights key={branch} branch={branch} /> : section==='fleet' && account.role!=='instructor' ? <FleetView key={branch} branch={branch} branches={branches} zones={zones} owner={account.role==='owner'} /> :
+    {account && (section==='audit' && account.role==='owner' ? <FleetAudit /> : section==='insights' && account.role==='owner' ? <FleetInsights key={branch} branch={branch} /> : section==='fleet' && account.role!=='instructor' ? <FleetView key={branch} branch={branch} branches={branches} zones={zones} zoneError={zoneError} owner={account.role==='owner'} /> :
       <LessonArchive key={branch} branch={branch} />)}
   </OperationsShell>;
 }
@@ -84,7 +99,7 @@ function insideZone(position: Vehicle['position'], zone: Zone | undefined) {
   return inside;
 }
 
-function FleetView({ branch,branches,owner,zones }: { branch:string; branches:Branch[]; owner:boolean; zones:Zone[] }) {
+function FleetView({ branch,branches,owner,zones,zoneError }: { branch:string; branches:Branch[]; owner:boolean; zones:Zone[]; zoneError:boolean }) {
   const { t: translateInterface } = useLocale();
   const [fleet,setFleet] = useState<Fleet>();
   const [error,setError] = useState('');
@@ -107,7 +122,8 @@ function FleetView({ branch,branches,owner,zones }: { branch:string; branches:Br
         const result=await apiRequest<Fleet>(`${base}/fleet${branch?`?branch=${branch}`:''}`,undefined,controller.signal);
         if (!controller.signal.aborted) { setFleet(result); setError(''); }
       } catch (failure) {
-        if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'Could not refresh GPS data.');
+        if (!controller.signal.aborted) setError(failure instanceof ApiError && failure.status < 500 && failure.status !== 429
+          ? failure.message : 'Vehicle positions could not be refreshed. Retrying automatically.');
       } finally { loading=false; }
     }
     void load();
@@ -188,6 +204,7 @@ function FleetView({ branch,branches,owner,zones }: { branch:string; branches:Br
           selectVehicle('');
         }}><option value="all"><LocalText text={"All vehicles"} /></option><option value="moving"><LocalText text={"Moving"} /></option><option value="stale"><LocalText text={"Stale or offline"} /></option></select></label>
       </div>
+      {owner && zoneError && <p role="status" className="staff-error"><LocalText text="Geofence boundaries could not be refreshed. Vehicle tracking can continue." /></p>}
       {owner && zones.some(({ boundary }) => boundary) && <label className="office-field">
         <span><LocalText text="Geofence" /></span><select value={selectedZone} onChange={(event) => { setSelectedZone(event.target.value); selectVehicle(''); }}>
           <option value=""><LocalText text="All zones" /></option>

@@ -2,10 +2,11 @@
 
 import { LocalText, useLocale } from '../localization/locale';
 
-import { Bell, BookOpen, CalendarDays, CarFront, ChartNoAxesColumnIncreasing, House, LogOut, Settings, UserRound, X } from 'lucide-react';
+import { Bell, BookOpen, CalendarDays, CarFront, ChartNoAxesColumnIncreasing, House, LogOut, MessageSquareText, PanelLeftClose, PanelLeftOpen, Settings, UserRound, X } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useRef, useState, type ReactNode } from 'react';
+import { useSidebarPreference } from '../navigation/sidebar-preference';
 import { MobileNav } from '../navigation/mobile-nav';
 import { learner, lessons } from './demo';
 
@@ -23,6 +24,7 @@ export function LearnerShell({ children, student }: {
 }) {
   const { t: translateInterface } = useLocale();
   const { t } = useLocale();
+  const {collapsed,toggle}=useSidebarPreference('student');
   const pathname = usePathname();
   const notifications = useRef<HTMLDialogElement>(null);
   const [unread, setUnread] = useState(true);
@@ -32,20 +34,21 @@ export function LearnerShell({ children, student }: {
   const links = student ? navigation
     .filter(({ href }) => student.mode === 'passed' ? href !== '/theory' : href !== '/lessons')
     .map((item) => ({ ...item, href: item.href === '/' ? home : `/student${item.href}` }))
-    .concat([{ href: '/student/settings', label: 'Settings', icon: Settings }]) : navigation;
+    .concat([{ href:'/student/feedback',label:'Feedback & support',icon:MessageSquareText },{ href: '/student/settings', label: 'Settings', icon: Settings }]) : navigation;
   const currentPage = links.find(({ href }) => href === pathname)?.label ?? 'Learner portal';
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-sidebar-collapsed={collapsed}>
       <a className="skip-link" href="#content"><LocalText text={"Skip to content"} /></a>
       <aside className="sidebar">
         <Link className="brand" href={home}>
           <span className="brand-icon"><CarFront size={22} /></span>
           <span><strong>Ruwansiri</strong><small><LocalText text={"DRIVING SCHOOL"} /></small></span>
         </Link>
+        <button type="button" className="desktop-sidebar-toggle" aria-label={t(collapsed?'Expand sidebar':'Collapse sidebar')} title={t(collapsed?'Expand sidebar':'Collapse sidebar')} aria-expanded={!collapsed} onClick={toggle}>{collapsed?<PanelLeftOpen size={20}/>:<PanelLeftClose size={20}/>}<span>{t(collapsed?'Expand sidebar':'Collapse sidebar')}</span></button>
         <nav className="primary-nav" aria-label={translateInterface("Learner navigation")}>
           {links.map(({ href, label, icon: Icon }) => (
-            <Link key={href} href={href} aria-current={pathname === href ? 'page' : undefined}>
+            <Link key={href} href={href} aria-current={pathname === href ? 'page' : undefined} aria-label={t(label)} title={collapsed?t(label):undefined}>
               <Icon size={20} aria-hidden="true" /><span>{t(label)}</span>
             </Link>
           ))}

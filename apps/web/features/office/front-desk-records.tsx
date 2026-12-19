@@ -7,6 +7,7 @@ import Image from 'next/image';
 import { useEffect, useRef, useState } from 'react';
 import { apiRequest } from '../../lib/api';
 import { documentImage } from '../../lib/document-image';
+import { documents } from './document-requirements';
 import { PaymentPanel, type PaymentAccount } from './payment-panel';
 import './front-desk-records.css';
 
@@ -60,15 +61,7 @@ export function EnquiryDesk({ endpoint, onConvert }: { endpoint: string; onConve
   </details>;
 }
 
-const documents = [
-  ['photos', '5 black-and-white passport-size photos'],
-  ['birth_certificate', 'Original birth certificate'],
-  ['nic_copy', 'NIC copy'],
-  ['licence_copy', 'Driving licence copy'],
-  ['medical_certificate', 'Medical certificate'],
-] as const;
-
-type RecordData = PaymentAccount & { hasLicence: boolean; checklist: string[]; pages: number[] };
+type RecordData = PaymentAccount & { hasLicence: boolean; requiredDocuments:string[]; checklist: string[]; pages: number[]; evidence:{type:string;page:number}[] };
 
 export function LearnerDeskRecord({ endpoint, reference, branchName, canWrite, onClose }: {
   endpoint: string; reference: string; branchName: string; canWrite: boolean; onClose: () => void;
@@ -76,6 +69,7 @@ export function LearnerDeskRecord({ endpoint, reference, branchName, canWrite, o
   const { t: translateInterface } = useLocale();
   const [record, setRecord] = useState<RecordData>();
   const [view, setView] = useState<'documents' | 'payments'>('documents');
+  const [evidencePreview,setEvidencePreview] = useState<{ type:string; number:number; jpeg:string }>();
   const [page, setPage] = useState<{ number: number; jpeg: string }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -107,7 +101,18 @@ export function LearnerDeskRecord({ endpoint, reference, branchName, canWrite, o
     });
   }
 
-  const required = documents.filter(([key]) => key !== 'licence_copy' || record?.hasLicence);
+  function attachEvidence(file: File, type:string, number:number) {
+    void run(async () => {
+      if (file.size > 15_000_000) throw new Error('Choose an image smaller than 15 MB.');
+      const jpeg = await documentImage(file,1250);
+      await apiRequest(`${endpoint}/evidence`, { body:{ type,page:number,jpeg } });
+      setRecord(await apiRequest<RecordData>(endpoint));
+      setEvidencePreview(undefined);
+      setNotice('Document evidence filed.');
+    });
+  }
+
+  const required = documents.filter(([key]) => record?.requiredDocuments.includes(key));
   const nextPage = Array.from({ length: 12 }, (_, index) => index + 1).find((number) => !record?.pages.includes(number));
 
   return <section className="card office-section desk-panel">
@@ -125,16 +130,47 @@ export function LearnerDeskRecord({ endpoint, reference, branchName, canWrite, o
     {record && (view === 'documents' ? <>
       <h3><LocalText text={"Required documents ·"} /> {required.filter(([key]) => record.checklist.includes(key)).length}/{required.length} <LocalText text={"received"} /></h3>
       <div className="desk-checklist">
-        {required.map(([key, label]) => <label key={key}>
-          <input type="checkbox" checked={record.checklist.includes(key)} disabled={!canWrite || busy} onChange={(event) => {
-            const received = event.target.checked;
-            void run(async () => {
-              await apiRequest(`${endpoint}/checklist`, { body: { type: key, received } });
-              setRecord(await apiRequest<RecordData>(endpoint));
-            });
-          }} />
-          <span><LocalText text={label} /></span>
-        </label>)}
+        {required.map(([key, label]) => {
+          const pages = record.evidence.filter((item) => item.type === key).map((item) => item.page);
+          const next = Array.from({length:12},(_,index) => index+1).find((number) => !pages.includes(number));
+          return <article key={key} className="desk-evidence-card">
+            <h4><LocalText text={label} /></h4>
+            <label className="office-check">
+              <input type="checkbox" checked={record.checklist.includes(key)} disabled={busy} onChange={(event) => {
+                const received = event.target.checked;
+                void run(async () => {
+                  await apiRequest(`${endpoint}/checklist`, { body:{ type:key,received } });
+                  setRecord(await apiRequest<RecordData>(endpoint));
+                });
+              }} />
+              <LocalText text="Physical document received" />
+            </label>
+            <p className="desk-evidence-status" data-filed={pages.length > 0}>{pages.length > 0
+              ? <>{pages.length} <LocalText text="evidence images filed" /></> : <LocalText text="Evidence missing" />}</p>
+            <div className="desk-file-actions">
+              {pages.map((number) => <button type="button" className="dmt-secondary" key={number} disabled={busy} onClick={() => void run(async () => {
+                const { jpeg } = await apiRequest<{jpeg:string}>(`${endpoint}/evidence/${key}/${number}`);
+                setEvidencePreview({type:key,number,jpeg});
+              })}><LocalText text="View image" /> {number}</button>)}
+            </div>
+            {evidencePreview?.type === key && <div>
+              <Image className="desk-page-preview" src={`data:image/jpeg;base64,${evidencePreview.jpeg}`} width={650} height={650}
+                alt={translateInterface(label)} unoptimized />
+              <button type="button" className="dmt-secondary" onClick={() => setEvidencePreview(undefined)}><LocalText text="Close" /></button>
+            </div>}
+            {next && <div className="desk-file-actions">
+              {([['Take photo',Camera,'environment'],['Upload image',Upload,undefined]] as const).map(([action,Icon,capture]) =>
+                <label className="desk-file-control" key={action}>
+                  <input type="file" accept="image/*" capture={capture} aria-label={translateInterface(action)+' · '+translateInterface(label)} disabled={busy} onChange={(event) => {
+                    const file = event.currentTarget.files?.[0];
+                    event.currentTarget.value = '';
+                    if (file) attachEvidence(file,key,next);
+                  }} />
+                  <Icon size={18} aria-hidden="true" /><LocalText text={action} />
+                </label>)}
+            </div>}
+          </article>;
+        })}
       </div>
       <section className="desk-panel desk-documents">
         <h3><FileCheck size={19} aria-hidden="true" /> <LocalText text={"Signed application"} /></h3>
@@ -147,7 +183,7 @@ export function LearnerDeskRecord({ endpoint, reference, branchName, canWrite, o
         </div>
         {page && <Image className="desk-page-preview" src={`data:image/jpeg;base64,${page.jpeg}`} width={650} height={650}
           alt={`Signed application page ${page.number}`} unoptimized />}
-        {canWrite && nextPage && <div className="desk-file-actions">
+        {nextPage && <div className="desk-file-actions">
           {([['Take photo', Camera, 'environment'], ['Upload image', Upload, undefined]] as const).map(([label, Icon, capture]) =>
             <label className="desk-file-control" key={label}>
               <input type="file" aria-label={label} accept="image/*" capture={capture} disabled={busy} onChange={(event) => {

@@ -1,0 +1,50 @@
+.hr-workspace { display: grid; gap: 1rem; }
+.hr-hero { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 1.25rem; align-items: end; padding: clamp(1.25rem, 3vw, 2.25rem); border-radius: 1.25rem; color: #fff; background: radial-gradient(ellipse at 90% 5%, #615192 0, transparent 55%), linear-gradient(130deg, #292044, #423561); }
+.hr-hero-label, .hr-status { display: inline-flex; gap: .5rem; align-items: center; }
+.hr-hero-label { color: #ece4ff; font-weight: 650; }
+.hr-hero h2 { margin: .4rem 0 .7rem; font-size: clamp(1.3rem, 2.8vw, 2.15rem); }
+.hr-hero h2 span { color: #e5d9ff; font-variant-numeric: tabular-nums; }
+.hr-hero .office-field { color: #fff; }
+.hr-hero .office-field input { color: #241b36; }
+.hr-status { background: #ffffff29; border: 1px solid #ffffff45; border-radius: 99px; padding: .3rem .65rem; font-size: .88em; }
+.hr-tabs { display: flex; flex-wrap: wrap; gap: .45rem; border-bottom: 1px solid #e4ddef; padding-bottom: .55rem; }
+.hr-tabs button { display: inline-flex; align-items: center; gap: .55rem; padding: .65rem .85rem; background: transparent; border: 1px solid transparent; border-radius: .7rem; color: #4f4660; font: inherit; cursor: pointer; }
+.hr-tabs button[aria-pressed=true] { color: #4f297f; background: #efe7fc; border-color: #dbcbf0; font-weight: 700; }
+.hr-tabs button:hover, .hr-directory button:hover { border-color: #b99edc; }
+.hr-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem; }
+.hr-metric { display: grid; gap: .35rem; padding: 1rem; overflow-wrap: anywhere; border-top: 3px solid #a88ad4; }
+.hr-metric span, .hr-muted, .hr-directory button span, .hr-audit span { color: #645a71; }
+.hr-metric strong { font-size: clamp(1rem, 2vw, 1.45rem); font-variant-numeric: tabular-nums; }
+.hr-panel { padding: clamp(1rem, 2.5vw, 1.5rem); min-width: 0; }
+.hr-panel h2 { margin: 0 0 .45rem; }
+.hr-panel p { margin: .45rem 0 1rem; }
+.hr-panel fieldset.office-fields { margin: .85rem 0; border: 0; padding: 0; min-inline-size: 0; }
+.hr-panel-heading, .hr-payment { display: flex; justify-content: space-between; gap: 1rem; align-items: center; flex-wrap: wrap; }
+.hr-payment { justify-content: flex-start; align-items: end; margin-top: 1rem; }
+.hr-columns { display: grid; grid-template-columns: minmax(14rem, 1fr) minmax(0, 2fr); gap: 1rem; align-items: start; }
+.hr-directory, .hr-audit { list-style: none; padding: 0; margin: .85rem 0 0; display: grid; gap: .45rem; }
+.hr-directory button { background: white; border: 1px solid #e4ddef; border-radius: .65rem; color: inherit; font: inherit; padding: .75rem; width: 100%; cursor: pointer; display: grid; gap: .2rem; text-align: start; }
+.hr-directory button[aria-pressed=true] { border-color: #a783cf; background: #f4edfd; }
+.hr-directory span, .hr-audit span { font-size: .9em; }
+.hr-audit li { display: grid; gap: .3rem; padding-block: .6rem; border-bottom: 1px solid #e4ddef; }
+.hr-components { border: 1px solid #e4ddef; border-radius: .7rem; padding: .75rem; min-inline-size: 0; margin: 1rem 0; }
+.hr-components legend { font-weight: 700; padding-inline: .35rem; }
+.hr-component { display: flex; align-items: end; flex-wrap: wrap; gap: .65rem; margin-bottom: .75rem; }
+.hr-component .office-field { flex: 1 1 8rem; min-inline-size: 0; }
+.hr-table-wrap { overflow-x: auto; }
+.hr-table { border-collapse: collapse; width: 100%; text-align: start; }
+.hr-table th, .hr-table td { padding: .7rem; border-bottom: 1px solid #e4ddef; text-align: start; vertical-align: top; }
+.hr-table thead th { font-size: .9em; color: #4f4660; background: #f5f1fa; }
+.hr-table small { display: block; font-weight: 400; }
+.hr-table td .hr-issue { color: #8c281e; margin-bottom: .45rem; }
+.hr-finalize { margin-top: 1rem; }
+.hr-slip-lines { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1.5rem; }
+.hr-slip-lines div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .35rem; border-bottom: 1px solid #e4ddef; padding: .65rem 0; }
+.hr-slip-lines dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+@media (max-width: 750px) { .hr-columns { grid-template-columns: 1fr; } .hr-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .hr-slip-lines { grid-template-columns: 1fr; } }
+@media print {
+  body:has(.hr-payslip) * { visibility: hidden; }
+  body:has(.hr-payslip) .hr-payslip, body:has(.hr-payslip) .hr-payslip * { visibility: visible; }
+  body:has(.hr-payslip) .hr-payslip { position: absolute; inset: 0 auto auto 0; width: 100%; box-sizing: border-box; box-shadow: none; }
+  body:has(.hr-payslip) .hr-print-button { display: none; }
+}

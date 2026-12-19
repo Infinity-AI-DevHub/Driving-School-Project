@@ -22,7 +22,7 @@ const issueText = {
 } as const;
 type Issue = keyof typeof issueText;
 type Diagnostics = {
-  balance: { state:'ready'; units:number|null; expires:string|null } | { state:Issue };
+  balance: { state:'ready'; units:number|null; expires:string|null; expired?:true; expiryConflict?:true } | { state:Issue };
   lastFailure?: { issue:Issue; at:string; uncertain:boolean };
 };
 type Student = { id:string; name:string; branch:string; number:string|null };
@@ -69,13 +69,13 @@ function GatewayDiagnostics({ enabled }: { enabled:boolean }) {
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
-    const load = async () => {
+    const load = async (force=false) => {
       try {
-        const { diagnostics } = await apiRequest<{ diagnostics:Diagnostics }>(`${path}/diagnostics`,undefined,controller.signal);
+        const { diagnostics } = await apiRequest<{ diagnostics:Diagnostics }>(`${path}/diagnostics${force ? '?refresh=1' : ''}`,undefined,controller.signal);
         if (!controller.signal.aborted) { setData(diagnostics); setError(false); }
       } catch { if (!controller.signal.aborted) setError(true); }
     };
-    void load();
+    void load(revision>0);
     const timer = window.setInterval(() => { if (!document.hidden) void load(); },30_000);
     return () => { controller.abort(); window.clearInterval(timer); };
   }, [enabled,revision]);
@@ -83,6 +83,7 @@ function GatewayDiagnostics({ enabled }: { enabled:boolean }) {
   const balance = error ? undefined : data?.balance;
   const ready = balance?.state === 'ready';
   const units = ready ? balance.units : null;
+  const expired = ready && balance.expired;
   const low = units !== null && units <= 100;
   const failure = data?.lastFailure;
   return <section className="card office-section sms-panel sms-gateway-panel">
@@ -95,10 +96,12 @@ function GatewayDiagnostics({ enabled }: { enabled:boolean }) {
       <strong>{units === null ? t('Unlimited') : units.toLocaleString()}</strong>
       {balance.expires && <small><LocalText text="Balance expiry" /> · {balance.expires}</small>}
     </div>}
-    {low && <p className="sms-gateway-warning" role="status"><CircleAlert size={20} aria-hidden="true" />
-      {t('Only {count} SMS units left. Top up your Text.lk account to keep sending messages.').replace('{count}',String(units))}
+    {(expired || low) && <p className="sms-gateway-warning" role="status"><CircleAlert size={20} aria-hidden="true" />
+      {expired ? t('Your Text.lk SMS balance has expired. Top up the account before sending.') :
+        t('Only {count} SMS units left. Top up your Text.lk account to keep sending messages.').replace('{count}',String(units))}
       {' '}<a href="https://app.text.lk/" target="_blank" rel="noreferrer"><LocalText text="Open Text.lk" /></a>
     </p>}
+    {ready && balance.expiryConflict && <p className="sms-gateway-warning" role="status"><CircleAlert size={20}/><LocalText text="Text.lk reports available credit but also a past expiry date. The provider balance data is inconsistent."/> <a href="https://app.text.lk/" target="_blank" rel="noreferrer"><LocalText text="Open Text.lk"/></a></p>}
     {error ? <p className="staff-error" role="alert"><LocalText text="Gateway status could not be loaded. Try again." /></p> :
       balance && balance.state !== 'ready' ? <p className="staff-error" role="alert">{t(issueText[balance.state])}</p> :
       !data && <p role="status"><LocalText text="Checking SMS balance…" /></p>}
@@ -126,7 +129,7 @@ function SmsDesk({status}: {status:Status}) {
     <details className="card office-section sms-automation">
       <summary><span className="sms-icon"><Bell size={18} aria-hidden="true" /></span><LocalText text={"Automated notices"} /><ChevronDown className="sms-chevron" size={19} aria-hidden="true" /></summary>
       <ul>
-        <li><strong data-enabled={status.automatic}>{translateInterface(status.automatic ? 'Enabled' : 'Disabled')}</strong> <LocalText text={"· Registration confirmations, receipts, due instalments, lesson bookings and changes, 24-hour lesson reminders, exam record updates and licence issuance."} /></li>
+        <li><strong data-enabled={status.automatic}>{translateInterface(status.automatic ? 'Enabled' : 'Disabled')}</strong> <LocalText text={"· Registration welcomes, payment receipts and deadlines, bookings and changes, lesson reminders and completion, DMT dates, results and marks, paperwork and licence updates."} /></li>
         <li><strong data-enabled={status.examReminders}>{translateInterface(status.examReminders ? 'Enabled' : 'Disabled')}</strong> <LocalText text={"· Official DMT exam and retest reminders."} /></li>
         <li><strong data-enabled={status.fleetAlerts}>{translateInterface(status.fleetAlerts ? 'Enabled' : 'Disabled')}</strong> <LocalText text={"· Recent vehicle movement without an approved handover or active lesson."} /></li>
       </ul>

@@ -191,3 +191,8 @@
 .operations-assigned-branch > svg { flex-shrink: 0; }
 .operations-assigned-branch span { display: grid; min-width: 0; overflow-wrap: anywhere; }
 .operations-assigned-branch small { font-size: .73rem; color: #685780; }
+
+@media(min-width:761px){
+  .operations-shell .operations-sidebar{gap:13px}.operations-brand,.operations-sidebar-account{flex-shrink:0}.operations-sidebar .operations-desktop-nav{min-height:0;flex:1;align-content:start;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#78669a transparent}.operations-desktop-nav a svg{flex-shrink:0}
+  .operations-shell[data-sidebar-collapsed=true]{--ops-rail:75px}.operations-shell[data-sidebar-collapsed=true] .operations-sidebar{padding-inline:9px}.operations-shell[data-sidebar-collapsed=true] :is(.operations-brand,.operations-sidebar-account,.operations-desktop-nav a){justify-content:center;padding-inline:0}.operations-shell[data-sidebar-collapsed=true] .operations-brand>span:not(.operations-brand-icon),.operations-shell[data-sidebar-collapsed=true] .operations-sidebar-account>span:not(.operations-avatar),.operations-shell[data-sidebar-collapsed=true] .operations-desktop-nav a>span,.operations-shell[data-sidebar-collapsed=true] .desktop-sidebar-toggle>span{display:none}
+}

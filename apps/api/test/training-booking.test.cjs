@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
-const { readFile } = require('node:fs/promises');
+const { readFile, readdir } = require('node:fs/promises');
 const { join } = require('node:path');
 const { test } = require('node:test');
 const mysql = require('mysql2/promise');
@@ -9,6 +9,11 @@ const { scanSchema } = require('../dist/training/contracts');
 const { PracticalCurriculum, practicalTopics } = require('../dist/training/curriculum');
 const { accountDigitalId } = require('../dist/auth/digital-id');
 const { FrontDeskRecords } = require('../dist/registration/front-desk');
+const { LearnerFeedback } = require('../dist/feedback/feedback.module');
+const { DmtUpdates } = require('../dist/registration/dmt-updates');
+const { DmtRepository } = require('../dist/registration/dmt-repository');
+const { RegistrationRepository } = require('../dist/registration/repository');
+const { FleetRepository } = require('../dist/fleet/repository');
 const { VehicleHandover } = require('../dist/fleet/handover');
 const { TrainingService } = require('../dist/training/training.service');
 const { LearningService } = require('../dist/learning/learning');
@@ -32,12 +37,13 @@ test('practical bookings enforce package allowance, availability and contextual 
   let db;
   let created = false;
   try {
-    await admin.query(`CREATE DATABASE \`${schema}\` DEFAULT COLLATE utf8mb4_unicode_ci`);
+    await admin.query(`CREATE DATABASE \`${schema}\` DEFAULT COLLATE utf8mb4_0900_ai_ci`);
     created = true;
     url.pathname = '/' + schema;
     db = mysql.createPool({ uri: url.toString(), multipleStatements: true });
-    for (const file of ['001_staff', '002_registrations', '003_dmt_records', '005_student_sessions', '006_fleet', '007_training_pricing', '009_practical_training', '010_vehicle_handover', '011_digital_ids', '013_vehicle_expenses', '015_group_training', '016_front_desk', '018_cashier_tender', '019_pos_split_and_plans', '021_practical_curriculum']) {
-      await db.query(await readFile(join(__dirname, '../migrations', file + '.sql'), 'utf8'));
+    const migrations = join(__dirname, '../migrations');
+    for (const file of (await readdir(migrations)).filter((name) => /^\d+_.*\.sql$/.test(name)).sort()) {
+      await db.query(await readFile(join(migrations, file), 'utf8'));
     }
     const branch = randomUUID();
     const otherBranch = randomUUID();
@@ -58,10 +64,10 @@ test('practical bookings enforce package allowance, availability and contextual 
     await db.execute(`INSERT INTO fleet_vehicles (id,branch_id,registration_plate,plate_key,make,model,vehicle_class,fuel_type,
       starting_odometer,created_by,created_at) VALUES (?,?, 'TRAINING TEST', 'TRAINING TEST','Test','Test','A','Petrol',0,?,UTC_TIMESTAMP())`,
     [vehicle, branch, office.id]);
-    async function register() {
+    async function register(branchId = branch) {
       const [row] = await db.execute(`INSERT INTO learner_registrations (branch_id,request_id,request_hash,registered_on,full_name,
         vehicle_classes,application,created_by,created_at) VALUES (?,?,?,UTC_DATE(),'Learner','A',?,?,UTC_TIMESTAMP())`,
-      [branch, randomUUID(), 'a'.repeat(64), JSON.stringify({ pricing: { lessons: [{ code: 'A', label: 'Motorcycle', lessons: 1 }] } }), office.id]);
+      [branchId, randomUUID(), 'a'.repeat(64), JSON.stringify({ pricing: { lessons: [{ code: 'A', label: 'Motorcycle', lessons: 1 }] } }), office.id]);
       return String(row.insertId);
     }
     async function pass(id) {
@@ -171,6 +177,94 @@ test('practical bookings enforce package allowance, availability and contextual 
       await handovers.returned(office, branch, request.id, employee);
       await rejectsStatus(() => handovers.returned(office, branch, request.id, employee), 409);
     }
+
+    // Shared fleet vehicles remain unassigned and use a single handover lock across branches.
+    const fleet = new FleetRepository({ mysql: db });
+    const shared = randomUUID();
+    const pending = randomUUID();
+    const vehicleInput = {id:shared,plate:'SHARED TEST',make:'Test',model:'Test',vehicleClass:'A',fuelType:'Petrol',startingOdometer:0};
+    await fleet.create(null,owner.id,vehicleInput);
+    await db.execute(`INSERT INTO fleet_vehicles (id,registration_plate,plate_key,created_by,created_at) VALUES (?,?,?, ?,UTC_TIMESTAMP())`,[pending,'PENDING','PENDING',owner.id]);
+    const crossInstructor = await staff('instructor', otherBranch);
+    const crossLearner = await register(otherBranch);
+    const sharedLearner = await register();
+    await pass(crossLearner); await pass(sharedLearner);
+    await service.assign(outsider,{registrationId:crossLearner,classCode:'A',instructor:crossInstructor.id,vehicle:shared});
+    await service.assign(office,{registrationId:sharedLearner,classCode:'A',instructor:instructor.id,vehicle:shared});
+    assert.ok((await handovers.list(crossInstructor,otherBranch)).vehicles.some(({id,shared:flag})=>id===shared && flag));
+    assert.ok((await handovers.list(instructor,branch)).vehicles.some(({id})=>id===shared));
+    assert.ok(!(await handovers.list(owner,branch)).vehicles.some(({id})=>id===pending));
+    await rejectsStatus(()=>handovers.create(crossInstructor,otherBranch,{vehicle,purpose:'Refuelling',notes:'Wrong branch'}),409);
+    const firstRequest=await handovers.create(instructor,branch,{vehicle:shared,purpose:'Refuelling',notes:'Shared fixture'});
+    assert.ok((await handovers.list(crossInstructor,otherBranch)).vehicles.find(({id})=>id===shared).busy);
+    await rejectsStatus(()=>handovers.create(crossInstructor,otherBranch,{vehicle:shared,purpose:'Refuelling',notes:'Shared fixture'}),409);
+    await rejectsStatus(()=>handovers.release(outsider,otherBranch,firstRequest.id,employee),409);
+    await handovers.release(office,branch,firstRequest.id,employee);
+    await rejectsStatus(()=>fleet.edit(null,otherBranch,owner.id,vehicleInput),409);
+    await rejectsStatus(()=>fleet.remove(null,shared,owner.id),409);
+    await handovers.returned(office,branch,firstRequest.id,employee);
+    const crossRequest=await handovers.create(crossInstructor,otherBranch,{vehicle:shared,purpose:'Refuelling',notes:'Shared fixture'});
+    const crossQr=await accountDigitalId(db,'employee',crossInstructor.id);
+    await handovers.release(outsider,otherBranch,crossRequest.id,crossQr);
+    const roadside={id:randomUUID(),kind:'Tyre puncture repair',description:'Fixture patch',amount:'300',receipt};
+    await handovers.recordExpense(crossInstructor,otherBranch,crossRequest.id,roadside);
+    assert.equal((await handovers.expenses(outsider,otherBranch,crossRequest.id))[0].kind,'Tyre puncture repair');
+    await handovers.returned(outsider,otherBranch,crossRequest.id,crossQr);
+    const [[stillShared]]=await db.execute('SELECT branch_id AS branch FROM fleet_vehicles WHERE id=?',[shared]);
+    assert.equal(stillShared.branch,null);
+    const crossSlots=[randomUUID(),randomUUID()];
+    await db.execute(`INSERT INTO training_slots(id,branch_id,instructor_id,starts_at) VALUES (?,?,?,'2090-02-01 04:30:00'),(?,?,?,'2090-02-01 04:30:00')`,
+      [crossSlots[0],branch,instructor.id,crossSlots[1],otherBranch,crossInstructor.id]);
+    const crossBookings=await Promise.allSettled([service.book(sharedLearner,{slot:crossSlots[0],classCode:'A'}),service.book(crossLearner,{slot:crossSlots[1],classCode:'A'})]);
+    assert.equal(crossBookings.filter(({status})=>status==='fulfilled').length,1);
+    assert.equal(crossBookings.find(({status})=>status==='rejected').reason.getStatus(),409);
+    await rejectsStatus(()=>fleet.remove(null,shared,owner.id),409);
+    await fleet.remove(null,pending,owner.id);
+    assert.ok(!(await fleet.list(null)).some(({id})=>id===pending));
+
+    // A front desk officer records a historical group notebook session in one transaction.
+    const notebookLearners=[await register(),await register()];
+    for(const id of notebookLearners) await pass(id);
+    const manualStart=new Date(Date.now()-3*3600_000);manualStart.setUTCSeconds(0,0);
+    const at=minutes=>new Date(manualStart.getTime()+minutes*60_000).toISOString();
+    const manual={id:randomUUID(),branch,instructor:instructor.id,vehicle:shared,startsAt:at(0),entries:notebookLearners.map((id,index)=>({registrationId:id,startedAt:at(index*20),completedAt:at(index*20+15),topics:['Updated motorcycle curriculum'],score:index?null:82,comments:'Notebook fixture'}))};
+    await rejectsStatus(()=>service.recordManual(outsider,manual),403);
+    await rejectsStatus(()=>service.recordManual(instructor,manual),403);
+    await service.recordManual(office,manual);
+    await service.recordManual(office,manual);
+    const [[manualCount]]=await db.execute('SELECT COUNT(*) AS n FROM training_manual_entries WHERE session_id=?',[manual.id]);assert.equal(Number(manualCount.n),2);
+    assert.equal((await service.student(notebookLearners[0])).plan[0].remaining,0);
+    assert.equal((await service.student(notebookLearners[1])).bookings[0].manual,1);
+    await rejectsStatus(()=>service.recordManual(office,{...manual,id:randomUUID(),startsAt:at(60),entries:[{...manual.entries[0],startedAt:at(60),completedAt:at(75)}]}),409);
+
+    const feedback=new LearnerFeedback({mysql:db});
+    const practical=(await feedback.contexts(notebookLearners[0],'practical','SHARED'))[0];
+    assert.ok(practical && practical.score===82);
+    await rejectsStatus(()=>feedback.create(notebookLearners[1],{id:randomUUID(),category:'Complaint',subject:'Other lesson',body:'Fixture',context:{kind:'practical',id:practical.id}}),404);
+    const feedbackInput={id:randomUUID(),category:'Complaint',subject:'Notebook feedback',body:'Fixture',context:{kind:'practical',id:practical.id}};
+    const ticket=await feedback.create(notebookLearners[0],feedbackInput);
+    assert.equal(ticket.context.title,practical.title);
+    assert.equal((await feedback.create(notebookLearners[0],feedbackInput)).messages.length,1);
+    await rejectsStatus(()=>feedback.detail(ticket.id,notebookLearners[1]),404);
+    await rejectsStatus(()=>feedback.reply(ticket.id,{id:randomUUID(),body:'Unauthorised'},{registration:notebookLearners[1]}),404);
+    const replied=await feedback.reply(ticket.id,{id:randomUUID(),body:'Owner reply'},{owner:owner.id});assert.equal(replied.status,'In review');
+    assert.equal((await feedback.detail(ticket.id,notebookLearners[0])).messages.length,2);
+    assert.equal((await feedback.ownerList({search:'Notebook feedback',branch,offset:0})).items.length,1);
+    await feedback.status(ticket.id,owner.id,'Resolved');assert.equal((await feedback.detail(ticket.id,notebookLearners[0])).status,'Resolved');
+
+    const dmt=new DmtRepository({mysql:db});const updates=new DmtUpdates({mysql:db});
+    const {details,revision}=await dmt.get(branch,notebookLearners[0]);
+    const examDetails={...details,reference:null,permitReceivedOn:null,retestOn:null,written:[{date:'2026-01-01',result:'Passed',marks:38}],practical:[{date:'2090-01-01',result:'Scheduled'}]};
+    await dmt.save(branch,notebookLearners[0],owner.id,{revision,details:examDetails,notifyStudent:false,evidence:[receipt]});
+    const [[preference]]=await db.execute("SELECT enabled FROM learner_dmt_notification_preferences WHERE registration_id=? AND exam_type='practical'",[notebookLearners[0]]);assert.equal(preference.enabled,0);
+    const custom={id:randomUUID(),title:'DMT appointment note',date:'2026-12-18',notes:'Custom fixture',marks:30,notifyStudent:false,evidence:[receipt]};
+    await updates.custom(branch,notebookLearners[0],owner.id,custom);await updates.custom(branch,notebookLearners[0],owner.id,custom);
+    const history=await updates.list(branch,notebookLearners[0]);assert.equal(history.length,2);assert.ok((await updates.page(branch,notebookLearners[0],custom.id,1)).jpeg);
+    await rejectsStatus(()=>updates.page(otherBranch,notebookLearners[0],custom.id,1),404);
+    const [[notice]]=await db.execute("SELECT COUNT(*) AS n FROM sms_outbox WHERE registration_id=? AND category IN ('exam_result','dmt_custom')",[notebookLearners[0]]);assert.equal(Number(notice.n),0);
+    const directory=new RegistrationRepository({mysql:db});
+    const found=await directory.recent(branch,undefined,true,'all',{search:`RS-${notebookLearners[0].padStart(6,'0')}`,vehicleClass:'A',medium:'en',card:'pending'});assert.equal(found.items.length,1);assert.equal(found.items[0].id,notebookLearners[0]);
+    assert.equal((await directory.recent(otherBranch,undefined,false,'all',{search:`RS-${notebookLearners[0].padStart(6,'0')}`})).items.length,0);
 
     const frontDesk = new FrontDeskRecords({ mysql: db });
     const paymentLearner = await register();

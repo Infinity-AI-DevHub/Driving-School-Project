@@ -77,7 +77,7 @@ export class StaffOverview {
           (SELECT COUNT(*) FROM handovers WHERE released_at IS NULL AND requested_at>UTC_TIMESTAMP()-INTERVAL 1 HOUR) AS handoversWaiting,
           (SELECT COUNT(*) FROM handovers WHERE released_at IS NOT NULL) AS vehiclesOut,
           (SELECT COUNT(*) FROM learner_registrations r JOIN allowed a ON a.id=r.branch_id WHERE ?=1 AND ${hasOverdueInstalment}) AS overduePayments,
-          (SELECT COUNT(*) FROM fleet_vehicles v JOIN allowed a ON a.id=v.branch_id WHERE ?=1) AS vehicles,
+          (SELECT COUNT(*) FROM fleet_vehicles v JOIN allowed a ON a.id=v.branch_id WHERE v.archived_at IS NULL AND ?=1) AS vehicles,
           (SELECT COUNT(*) FROM learner_registrations r JOIN allowed a ON a.id=r.branch_id WHERE ?=1 AND r.card_issued_at IS NULL) AS cardsPending,
           (SELECT COUNT(*) FROM exams WHERE kind=1 AND result='Scheduled' AND examDate BETWEEN ? AND DATE_ADD(?, INTERVAL 6 DAY)) AS writtenScheduled,
           (SELECT COUNT(*) FROM exams WHERE kind=2 AND result='Scheduled' AND examDate BETWEEN ? AND DATE_ADD(?, INTERVAL 6 DAY)) AS practicalScheduled`,

@@ -34,6 +34,7 @@
     "redis": "^5",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7",
+    "sanitize-html": "^2.18.2",
     "sharp": "^0.35.5",
     "socket.io": "^4",
     "ws": "^8.23.1",
@@ -41,6 +42,7 @@
   },
   "devDependencies": {
     "@types/node": "^24",
+    "@types/sanitize-html": "^2.16.2",
     "@types/ws": "^8.18.2",
     "tsc-watch": "^7"
   }

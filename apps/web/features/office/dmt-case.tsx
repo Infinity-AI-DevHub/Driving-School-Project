@@ -3,7 +3,9 @@
 import { LocalText, useLocale } from '../localization/locale';
 
 import { BellRing, ClipboardCheck, FileText } from 'lucide-react';
+import { documents as requirements } from './document-requirements';
 import { useState } from 'react';
+import { DmtUpdateOptions,type DmtSubmissionOptions } from './dmt-updates';
 
 type Workflow = {
   revision: number;
@@ -17,19 +19,14 @@ type Workflow = {
 export type DmtCase = {
   workflow: Workflow;
   checklist: string[];
+  requiredDocuments: string[];
+  evidence: { type:string; page:number }[];
   signedPages: number[];
   hasLicence: boolean;
   smsEnabled: boolean;
   dispatches: { examType: string; date: string; status: string; automatic: number }[];
 };
 
-const requirements = [
-  ['photos', '5 black-and-white passport-size photos'],
-  ['birth_certificate', 'Original birth certificate'],
-  ['nic_copy', 'NIC copy'],
-  ['licence_copy', 'Existing driving licence copy'],
-  ['medical_certificate', 'Medical certificate'],
-] as const;
 const statusLabels: Record<string, string> = {
   sending: 'Sending', accepted: 'Accepted by SMS provider', rejected: 'Rejected by SMS provider', unknown: 'Check with SMS provider',
 };
@@ -37,13 +34,15 @@ const statusLabels: Record<string, string> = {
 export function DmtCasePanel({ record, busy, onSave, onDocuments }: {
   record: DmtCase;
   busy: boolean;
-  onSave: (workflow: Workflow) => void;
+  onSave: (workflow: Workflow & DmtSubmissionOptions) => void;
   onDocuments: () => void;
 }) {
   const { t: translateInterface } = useLocale();
   const [draft, setDraft] = useState(record.workflow);
-  const documents: { title: string; received: boolean }[] = requirements.filter(([key]) => key !== 'licence_copy' || record.hasLicence)
-    .map(([key, title]) => ({ title, received: record.checklist.includes(key) }));
+  const [processing,setProcessing]=useState(false);
+  const [options,setOptions]=useState<DmtSubmissionOptions>({notifyStudent:false,evidence:[]});
+  const documents: { title: string; received: boolean; missingEvidence?: boolean }[] = requirements.filter(([key]) => record.requiredDocuments.includes(key))
+    .map(([key, title]) => ({ title, received: record.checklist.includes(key) && record.evidence.some((item) => item.type === key), missingEvidence:record.checklist.includes(key) && !record.evidence.some((item) => item.type === key) }));
   documents.push({ title: 'Signed application', received: record.signedPages.length > 0 });
 
   return (
@@ -55,15 +54,15 @@ export function DmtCasePanel({ record, busy, onSave, onDocuments }: {
         <div className="dmt-case-pane">
           <h3><FileText size={18} aria-hidden="true" /> <LocalText text={"Required documents"} /></h3>
           <ul className="staff-list">
-            {documents.map(({ title, received }) => <li key={title}><strong>{title}</strong>
-              <span className="operations-status" data-tone={received ? 'success' : 'pending'}>{translateInterface(received ? 'Received' : 'Missing')}</span>
+            {documents.map(({ title, received,missingEvidence }) => <li key={title}><strong><LocalText text={title} /></strong>
+              <span className="operations-status" data-tone={received ? 'success' : 'pending'}>{translateInterface(received ? 'Received' : missingEvidence ? 'Evidence missing' : 'Missing')}</span>
             </li>)}
           </ul>
           <button type="button" className="dmt-secondary" onClick={onDocuments} disabled={busy}><LocalText text={"View branch documents"} /></button>
         </div>
         <form className="dmt-case-pane" onSubmit={(event) => {
           event.preventDefault();
-          onSave({ ...draft, licenceNumber: draft.licenceNumber?.trim() || null });
+          onSave({ ...draft,...options, licenceNumber: draft.licenceNumber?.trim() || null });
         }}>
           <h3><ClipboardCheck size={18} aria-hidden="true" /> <LocalText text={"Case tracking"} /></h3>
           <div className="dmt-case-fields">
@@ -77,7 +76,8 @@ export function DmtCasePanel({ record, busy, onSave, onDocuments }: {
             <label><LocalText text={"Licence issue date"} /><input type="date" value={draft.licenceIssuedOn ?? ''} onChange={(event) => setDraft({ ...draft, licenceIssuedOn: event.target.value || null })} /></label>
           </div>
           <p><LocalText text={"Record the licence after DMT accepts the paperwork and the learner passes the practical exam."} /></p>
-          <button type="submit" className="button-primary" disabled={busy}><LocalText text={"Save case"} /></button>
+          <DmtUpdateOptions options={options} onChange={setOptions} disabled={busy} onProcessing={setProcessing}/>
+          <button type="submit" className="button-primary" disabled={busy||processing}><LocalText text={"Save case"} /></button>
         </form>
       </div>
       <div className="dmt-case-pane">

@@ -11,18 +11,21 @@ import { apiRequest } from '../../lib/api';
 
 const demoLogin = process.env.NEXT_PUBLIC_DEMO_LOGIN_ENABLED === 'true';
 
-export function Login() {
+export function Login({ sessionEnded = false }: { sessionEnded?: boolean }) {
   const { t: translateInterface } = useLocale();
   const { t, language, setLanguage } = useLocale();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [firstPassword,setFirstPassword] = useState(false);
+  const [notice,setNotice] = useState(sessionEnded ? 'Please sign in to continue. Your session may have ended.' : '');
   const [showPassword, setShowPassword] = useState(false);
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setError('');
+    setNotice('');
     const data = new FormData(event.currentTarget);
     const identifier = String(data.get('identifier') ?? '').trim();
     const password = data.get('password');
@@ -32,11 +35,30 @@ export function Login() {
       await apiRequest(kiosk ? '/attendance/login' : staff ? '/staff/login' : '/student/login', {
         body: kiosk ? { username: identifier, password } : staff ? { email: identifier, password } : { mobile: identifier, password },
       });
+      if (!kiosk && !staff && (await apiRequest<{ mustChangePassword:boolean }>('/student/password-status')).mustChangePassword) {
+        setFirstPassword(true);
+        setBusy(false);
+        return;
+      }
       router.replace(kiosk ? '/attendance' : staff ? '/staff' : '/student/theory');
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Sign-in failed.');
       setBusy(false);
     }
+  }
+
+  async function changePassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const password = data.get('newPassword');
+    if (password !== data.get('confirmPassword')) { setError('The passwords do not match.'); return; }
+    setBusy(true); setError('');
+    try {
+      await apiRequest('/student/first-password',{ body:{ password } });
+      setFirstPassword(false);
+      setNotice('Password changed. Sign in again with your new password.');
+    } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not change your password.'); }
+    finally { setBusy(false); }
   }
 
   return (
@@ -61,10 +83,21 @@ export function Login() {
                   <option key={choice} value={choice} lang={choice}>{languages[choice]}</option>)}
               </select>
             </label>
-            <h1><LocalText text={"Sign in"} /></h1>
+            <h1><LocalText text={firstPassword ? "Change temporary password" : "Sign in"} /></h1>
             <p>{t(demoLogin ? 'Use your staff email, registered mobile number or demo username.' : 'Use your staff email or registered student mobile number.')}</p>
           </div>
-          <form className="login-form" method="post" onSubmit={signIn} aria-busy={busy}>
+          {!firstPassword && <p className="login-help"><LocalText text="Students sign in with the personal mobile number given at registration. On your first sign-in, use the temporary password from your branch, change it, then sign in again." /></p>}
+          {notice && <p className="login-help" role="status">{t(notice)}</p>}
+          {firstPassword ? <form className="login-form" onSubmit={changePassword} aria-busy={busy}>
+            {error && <p className="login-error" role="alert">{t(error)}</p>}
+            <p><LocalText text="Choose a new password with at least 15 characters." /></p>
+            {(['newPassword','confirmPassword'] as const).map((name) => <label key={name} className="login-field">
+              <span><LocalText text={name === 'newPassword' ? "New password" : "Confirm new password"} /></span>
+              <span className="login-input"><input name={name} type="password" autoComplete="new-password" minLength={15} maxLength={128} required /></span>
+            </label>)}
+            <button type="submit" className="button-primary login-submit" disabled={busy}><LocalText text="Save new password" /></button>
+            <button type="button" className="dmt-secondary" disabled={busy} onClick={() => { setFirstPassword(false); setError(''); }}><LocalText text="Back to sign in" /></button>
+          </form> : <form className="login-form" method="post" onSubmit={signIn} aria-busy={busy}>
             {error && <p className="login-error" role="alert"><CircleAlert size={18} aria-hidden="true" />{t(error)}</p>}
             <div className="login-field">
               <label htmlFor="login-identifier"><LocalText text={"Email, mobile number or kiosk username"} /></label>
@@ -89,7 +122,7 @@ export function Login() {
             <button type="submit" className="button-primary login-submit" disabled={busy}>
               {t(busy ? 'Signing in…' : 'Sign in')} <ArrowRight size={19} aria-hidden="true" />
             </button>
-          </form>
+          </form>}
           <p className="login-help"><LocalText text={"Need help signing in? Contact your branch."} /></p>
         </div>
       </div>

@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 import { LessonTelemetry } from '../gps/report';
 import { apiRequest } from '../../lib/api';
 import { BranchPicker, OperationsShell, type WorkspaceAccount } from '../office/operations-shell';
+import { NotebookSession } from './notebook-session';
 import { AttendanceScanner } from './attendance-scanner';
 import { slotTime, type Booking, type Plan } from './training-data';
 import './training.css';
@@ -60,6 +61,8 @@ function BranchWorkspace({ branch, branchName, account }: { branch: string; bran
   const [busy, setBusy] = useState(false);
   const [confirmation, setConfirmation] = useState<{ student: string; finished: boolean }>();
   const [attendance, setAttendance] = useState<Booking>();
+  const [notebook,setNotebook]=useState<{booking?:Booking}>();
+  const canNotebook=account.role==='owner'||account.role==='front_desk';
   const office = account.role !== 'instructor';
   const [view, setView] = useState<'schedule' | 'availability' | 'learners'>(() =>
     office && typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('learner') ? 'learners' : 'schedule');
@@ -111,6 +114,8 @@ function BranchWorkspace({ branch, branchName, account }: { branch: string; bran
     </dialog>}
     {notice && <p className="office-notice" role="status">{translateInterface(notice)}</p>}
     {data && <>
+      {canNotebook && !notebook && <button type="button" className="button-primary" onClick={()=>setNotebook({})}><ClipboardCheck size={18}/><LocalText text="Record notebook session"/></button>}
+      {notebook && <NotebookSession key={notebook.booking?.id??'new'} branch={branch} data={data} busy={busy} initial={notebook.booking} onClose={()=>setNotebook(undefined)} onSave={body=>void run(async()=>{await apiRequest('/staff/training/notebook',{body});setNotebook(undefined);setSessionFilter('completed');await refresh();},'Notebook session recorded.')}/>}
       <section className="staff-feature-banner">
         <div><span>{branchName}</span><h2>{translateInterface(office ? 'Branch training schedule' : 'Your training schedule')}</h2>
           <p><LocalText text={"Check bookings, publish availability and record lesson attendance."} /></p></div>
@@ -199,8 +204,10 @@ function BranchWorkspace({ branch, branchName, account }: { branch: string; bran
         {visibleBookings.map((booking) => <article className="training-session staff-session-card training-stack" key={booking.id}>
           <div className="staff-session-heading"><h3>{booking.student}</h3><span data-completed={Boolean(booking.completed)}>{translateInterface(booking.cancelled ? 'Cancelled' : booking.completed ? 'Completed' : booking.started ? 'In progress' : booking.moved ? 'Rescheduled' : 'Booked')}</span></div>
           <strong>{slotTime(booking.startsAt)}</strong>
+          {Boolean(booking.manual) && <p><LocalText text="Recorded from notebook"/> · {booking.actualStart&&slotTime(booking.actualStart)} – {booking.actualEnd&&slotTime(booking.actualEnd)}</p>}
+          {canNotebook && !booking.completed && !booking.cancelled && <button type="button" className="dmt-secondary" onClick={()=>setNotebook({booking})}><LocalText text="Record from notebook"/></button>}
           <p>{booking.instructor} · {booking.vehicle} <LocalText text={"· Class"} /> {booking.classCode}</p>
-          {booking.completed ? <><p><LocalText text={"Score"} /> {booking.score}/100 · {booking.topics?.join(', ')}</p>{booking.comments && <p>{booking.comments}</p>}{(account.role==='owner' || account.role==='instructor') && <LessonTelemetry id={booking.id} />}</> :
+          {booking.completed ? <><p><LocalText text={"Score"} /> {booking.score===null?translateInterface('Not recorded'):`${booking.score}/100`} · {booking.topics?.join(', ')}</p>{booking.comments && <p>{booking.comments}</p>}{(account.role==='owner' || account.role==='instructor') && <LessonTelemetry id={booking.id} />}</> :
             !booking.cancelled && Boolean(booking.canScan) && (account.role === 'owner' || account.id === booking.instructorId) && <>
               <button type="button" className="button-primary" disabled={busy} onClick={() => setAttendance(attendance?.id === booking.id ? undefined : booking)}>
                 <ScanLine size={18} /> {translateInterface(attendance?.id === booking.id ? 'Close scanner' : booking.started ? 'Scan student ID to finish' : 'Scan student ID to start')}

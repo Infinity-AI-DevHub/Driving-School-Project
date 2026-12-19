@@ -1,7 +1,7 @@
 export const dynamicParams = false;
 
 export function generateStaticParams() {
-  return ['lessons', 'theory', 'progress', 'profile'].map((section) => ({ section }));
+  return ['lessons', 'theory', 'progress', 'profile', 'feedback'].map((section) => ({ section }));
 }
 
 export default function StudentSectionPage() {

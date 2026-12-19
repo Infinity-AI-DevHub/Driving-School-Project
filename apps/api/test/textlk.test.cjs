@@ -68,3 +68,13 @@ test('Text.lk classifies a declined send without exposing the provider message',
   assert.equal(lastFailure.uncertain,false);
   assert.equal(lastFailure.message,undefined);
 });
+
+test('Text.lk reports conflicting expiry with remaining credit and distinguishes permission errors', async () => {
+  const gateway = new TextLkGateway('fixture-token','Demo', async (_url,options) => options.method === 'POST'
+    ? Response.json({ status:false,message:'Account balance expired' }, { status:403 })
+    : Response.json({ status:'success',data:{ remaining_balance:'1', expired_on:'1st Jan 20, 2:47 PM' } }));
+  assert.deepEqual(await gateway.send('94770000000','Fixture'),{status:'rejected'});
+  const { balance,lastFailure } = await gateway.diagnostics();
+  assert.deepEqual(balance,{state:'ready',units:1,expires:'1st Jan 20, 2:47 PM',expiryConflict:true});
+  assert.equal(lastFailure.issue,'recharge');
+});

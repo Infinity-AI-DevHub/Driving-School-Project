@@ -3,10 +3,11 @@
 import { LocalText, useLocale } from '../localization/locale';
 
 import { useRef, useState } from 'react';
+import { DmtUpdateOptions,type DmtSubmissionOptions } from './dmt-updates';
 
 const outcomes = ['Scheduled', 'Passed', 'Failed', 'Absent', 'Cancelled'] as const;
 type Outcome = typeof outcomes[number];
-type Attempt = { date: string; result: Outcome };
+type Attempt = { date: string; result: Outcome; marks?: number };
 type AttemptField = Attempt & { key: number };
 
 export type DmtDetails = {
@@ -38,11 +39,17 @@ function AttemptFields({ legend, attempts, onChange }: {
           </label>
           <label className="office-field"><span>{legend} <LocalText text={"result"} /> {index + 1}</span>
             <select value={attempt.result} onChange={(event) => {
-              onChange(attempts.map((item) => item.key === attempt.key ? { ...item, result: event.target.value as Outcome } : item));
+              onChange(attempts.map((item) => item.key === attempt.key ? { ...item, result: event.target.value as Outcome, marks: ['Passed','Failed'].includes(event.target.value) ? item.marks : undefined } : item));
             }}>
               {outcomes.map((outcome) => <option key={outcome}>{outcome}</option>)}
             </select>
           </label>
+          {['Passed','Failed'].includes(attempt.result) && <label className="office-field"><span><LocalText text="Marks (optional)" /></span>
+            <input type="number" min={0} max={100} step="any" value={attempt.marks ?? ''} onChange={(event) => {
+              const marks = event.target.value === '' ? undefined : Number(event.target.value);
+              onChange(attempts.map((item) => item.key === attempt.key ? { ...item, marks } : item));
+            }} />
+          </label>}
           <button type="button" className="dmt-secondary" aria-label={`Remove ${legend.toLowerCase()} attempt ${index + 1}`}
             onClick={() => onChange(attempts.filter(({ key }) => key !== attempt.key))}><LocalText text={"Remove"} /></button>
         </div>
@@ -60,11 +67,13 @@ export function DmtEditor({ record, learnerName, busy, onSave, onClose, onSendSm
   record: DmtRecord;
   learnerName: string;
   busy: boolean;
-  onSave: (record: Pick<DmtRecord, 'revision' | 'details'>) => void;
+  onSave: (record: Pick<DmtRecord, 'revision' | 'details'> & DmtSubmissionOptions) => void;
   onSendSms: (notice: ExamNotice) => void;
   onClose: () => void;
 }) {
   const { t: translateInterface } = useLocale();
+  const [processing,setProcessing]=useState(false);
+  const [options,setOptions]=useState<DmtSubmissionOptions>({notifyStudent:false,evidence:[]});
   const [written, setWritten] = useState(() => record.details.written.map((item, key) => ({ ...item, key })));
   const [practical, setPractical] = useState(() => record.details.practical.map((item, key) => ({ ...item, key })));
 
@@ -86,9 +95,10 @@ export function DmtEditor({ record, learnerName, busy, onSave, onClose, onSendSm
       event.preventDefault();
       const values = new FormData(event.currentTarget);
       const text = (key: string) => String(values.get(key) ?? '').trim() || null;
-      const exams = (items: AttemptField[]) => items.map(({ date, result }) => ({ date, result }));
+      const exams = (items: AttemptField[]) => items.map(({ date, result, marks }) => ({ date, result, ...(marks !== undefined && { marks }) }));
       onSave({
         revision: record.revision,
+        ...options,
         details: {
           reference: text('reference'),
           permitReceivedOn: text('permitReceivedOn'),
@@ -134,9 +144,10 @@ export function DmtEditor({ record, learnerName, busy, onSave, onClose, onSendSm
           </>
         ) : <p><LocalText text={"Save a scheduled exam or retest to send an SMS."} /></p>}
       </fieldset>
+      <DmtUpdateOptions options={options} onChange={setOptions} disabled={busy} onProcessing={setProcessing}/>
       <div className="office-actions">
         <button type="button" className="dmt-secondary" disabled={busy} onClick={onClose}><LocalText text={"Back to registrations"} /></button>
-        <button type="submit" className="button-primary" disabled={busy}>{translateInterface(busy ? 'Saving…' : 'Save DMT record')}</button>
+        <button type="submit" className="button-primary" disabled={busy||processing}>{translateInterface(busy ? 'Saving…' : 'Save DMT record')}</button>
       </div>
     </form>
   );
