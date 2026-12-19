@@ -3,7 +3,7 @@ import { z } from 'zod';
 const configSchema = z.object({
   DEMO_LOGIN_ENABLED: z.enum(['false','true']).default('false'),
   HOST: z.string().min(1).default('127.0.0.1'),
-  PORT: z.coerce.number().int().min(1).max(65535).default(3001),
+  PORT: z.coerce.number().int().min(1).max(65535).default(process.env.NODE_ENV === 'production' ? 4600 : 3001),
   WEB_ORIGIN: z.url({ protocol: /^https?$/ }).refine((url) => {
     const origin = new URL(url);
     const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname);

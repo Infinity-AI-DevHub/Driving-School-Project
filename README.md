@@ -13,7 +13,7 @@ A multi-branch driving school platform for managing enquiries, learner registrat
 
 ## Production deployment
 
-Follow the [aaPanel and PM2 deployment guide](docs/DEPLOYMENT_AAPANEL.md) for `https://app.ruwansiri.com`, including a fresh database and first-owner-only initialization.
+Follow the [aaPanel and PM2 deployment guide](docs/DEPLOYMENT_AAPANEL.md) for `https://app.ruwansiri.com`, including a fresh database and first-owner-only initialization. Copy the production environment examples, build the workspaces, and run `pm2 start ecosystem.config.cjs` to bind the web and API to loopback ports 3600 and 4600 respectively.
 
 ## Local development
 

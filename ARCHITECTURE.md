@@ -1,5 +1,7 @@
 # Architecture
 
+Production uses the root PM2 ecosystem configuration to run one Next.js instance on loopback port 3600 and one NestJS instance on loopback port 4600, behind the same HTTPS Nginx origin. The production API default is 4600; development retains its local port configuration.
+
 ## Foundation
 
 Use a TypeScript npm workspace. Next.js owns rendering and interaction. NestJS is the authority for validation, access policy and business writes. MySQL 8.4 stores durable records through the mysql2 pool. Socket.IO over WebSocket carries live updates and Redis distributes events across API instances. The initial implementation exposes process and dependency health plus a payload-free infrastructure socket. The Redis adapter is required at startup. After startup, readiness fails if either data service becomes unavailable, while the liveness route can still respond. See [NestJS WebSocket adapters](https://docs.nestjs.com/websockets/adapter).
