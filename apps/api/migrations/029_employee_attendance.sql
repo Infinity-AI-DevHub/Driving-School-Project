@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS employee_shifts (
   checked_out_at DATETIME(3),
   check_in_kiosk CHAR(36) NOT NULL,
   check_out_kiosk CHAR(36),
-  active_staff CHAR(36) GENERATED ALWAYS AS (IF(checked_out_at IS NULL,staff_id,NULL)) STORED,
+  active_staff CHAR(36) GENERATED ALWAYS AS (IF(checked_out_at IS NULL,RTRIM(staff_id),NULL)) STORED,
   UNIQUE KEY one_active_employee_shift (active_staff),
   INDEX employee_shift_history (staff_id, id),
   FOREIGN KEY (staff_id) REFERENCES staff_accounts(id),

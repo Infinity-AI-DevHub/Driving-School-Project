@@ -1,6 +1,6 @@
 # Deploy Ruwansiri on Ubuntu with aaPanel
 
-Target: `https://app.ruwansiri.com`. Project directory: `/www/wwwroot/ruwansiri`. MySQL database and username: `ruwansiri`. These instructions assume a fresh Ubuntu VPS deployment with Nginx, aaPanel, MySQL and Redis on the same server. Use Node.js 24.x and MySQL 8.4 (the version used in the project's local infrastructure). The commands below use Bash. Substitute your VPS address and actual owner email wherever indicated.
+Target: `https://app.ruwansiri.com`. Project directory: `/www/wwwroot/ruwansiri`. MySQL database and username: `ruwansiri`. These instructions assume a fresh Ubuntu VPS deployment with Nginx, aaPanel, MySQL and Redis on the same server. Use Node.js 24.x. The migrations have been verified with MySQL and MariaDB 10.11; the VPS reports MariaDB 10.11.10. The commands below use Bash. Substitute your VPS address and actual owner email wherever indicated.
 
 Use three distinct contexts throughout the guide:
 
@@ -73,16 +73,16 @@ Build on Linux so native Node packages are installed for the server architecture
 
 ## 3. Create a fresh MySQL database and configure Redis
 
-In aaPanel **Databases**, use the existing `ruwansiri` database and `ruwansiri` MySQL user. Enter the actual password in the API environment in section 4. If the database has not been initialized, confirm it is empty before running the migrations. Restrict the user's host to local access and give it privileges on the `ruwansiri` database only, including the schema operations needed for migrations. Verify TCP access locally. Choose UTF-8 (`utf8mb4`). The supplied VPS listener is MariaDB, whereas this application has been tested against MySQL 8.4. Verify the actual database version and collation support before migration. Migration 035 uses `utf8mb4_0900_ai_ci` and `JSON_TABLE`. If those features are unavailable, use a separate compatible MySQL 8.4 instance on a free local port and update `DATABASE_URL`; preserve the existing database service used by other applications.
+In aaPanel **Databases**, use the existing `ruwansiri` database and `ruwansiri` MySQL user. Enter the actual password in the API environment in section 4. If the database has not been initialized, confirm it is empty before running the migrations. Restrict the user's host to local access and give it privileges on the `ruwansiri` database only, including the schema operations needed for migrations. Verify TCP access locally. Choose UTF-8 (`utf8mb4`). The VPS uses MariaDB 10.11.10. The corrected migration runner uses the database's utf8mb4 collation for the finance views, and the generated tracker and attendance IDs use explicit trimming to avoid MariaDB padding-mode errors. All 43 migrations and owner initialization passed on isolated MariaDB 10.11.19 and local MySQL schemas. Use the existing `ruwansiri` database and its current migration history; do not recreate it when resuming a failed migration.
 
 ```bash
-mysql -h 127.0.0.1 -P 3306 -u ruwansiri -p ruwansiri -e 'SELECT 1; SELECT VERSION(); SHOW COLLATION LIKE "utf8mb4_0900_ai_ci";'
+mysql -h 127.0.0.1 -P 3306 -u ruwansiri -p ruwansiri -e 'SELECT 1; SELECT VERSION(); SELECT @@collation_database;'
 redis-cli -h 127.0.0.1 -p 6379 ping
 ```
 
-Expected results are `1` and `PONG`. If aaPanel installed its service binaries outside your PATH, use its terminal/database tools or the actual `mysql` and `redis-cli` binaries from the installed service directories. An authenticated Redis server can be checked with `redis-cli --askpass -h 127.0.0.1 -p 6379 ping`. Configure Redis authentication in aaPanel, if used, and supply its password through the environment URL. Keep both ports private. The Mac's MAMP port 8889 is specific to local development.
+The database should return `1`, its version and an `utf8mb4_*` collation; Redis should return `PONG`. If aaPanel installed its service binaries outside your PATH, use its terminal/database tools or the actual `mysql` and `redis-cli` binaries from the installed service directories. An authenticated Redis server can be checked with `redis-cli --askpass -h 127.0.0.1 -p 6379 ping`. Configure Redis authentication in aaPanel, if used, and supply its password through the environment URL. Keep both ports private. The Mac's MAMP port 8889 is specific to local development.
 
-If the server's MariaDB does not provide the required collation or fails the `JSON_TABLE` compatibility check, the project's verified database engine is MySQL 8.4. Because Docker is already present on the VPS, a separate database can be provisioned on port 3307 if it is still free, without replacing MariaDB. Use the following alternative only for a new deployment, with a fresh database:
+If the server uses an unsupported database engine or cannot provide an utf8mb4 database with `JSON_TABLE` support, MySQL 8.4 is an alternative. Because Docker is already present on the VPS, a separate database can be provisioned on port 3307 if it is still free, without replacing MariaDB. Use the following alternative only for a new deployment, with a fresh database:
 
 ```bash
 sudo ss -ltnp '( sport = :3307 )'
@@ -162,6 +162,8 @@ NODE_ENV=production npm run db:migrate -w @ruwansiri/api
 ```
 
 The commands build each workspace separately. For a small VPS, ensure the database and other processes have sufficient free memory during the build. If Linux kills the build for lack of memory, provision swap or build on a compatible Linux system. Keep the build dependencies until subsequent builds are complete.
+
+If migration 022 previously failed with MariaDB error 1901, transfer the corrected files `apps/api/migrations/022_wegagps.sql`, `apps/api/migrations/029_employee_attendance.sql` and `apps/api/src/staff/setup.ts`, rebuild the API, and rerun the migration command. Previously recorded migrations are skipped. A migration failure reports its filename and database error without printing the SQL or connection URL.
 
 Run the initial owner command once. Use a real owner email and choose a 15–128 character password. The password is read silently and is absent from the shell command history.
 

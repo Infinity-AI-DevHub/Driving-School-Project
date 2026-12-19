@@ -27,8 +27,29 @@ async function migrate() {
     const files = (await readdir(directory)).filter((name) => /^\d+_.*\.sql$/.test(name)).sort();
     for (const file of files) {
       if (appliedNames.has(file)) continue;
-      await db.query(await readFile(resolve(directory, file), 'utf8'));
-      await db.execute('INSERT INTO schema_migrations (name) VALUES (?)', [file]);
+      try {
+        let sql = await readFile(resolve(directory, file), 'utf8');
+        if (file === '035_finance.sql') {
+          const [[database]] = await db.query<(RowDataPacket & { collation: string })[]>(
+            'SELECT @@collation_database AS collation',
+          );
+          if (!/^utf8mb4_[a-z0-9_]+$/.test(database.collation)) {
+            throw new Error('The finance migration requires a database with an utf8mb4 collation.');
+          }
+          // JSON_TABLE and the existing payment columns must use the same database collation.
+          sql = sql.replaceAll('utf8mb4_0900_ai_ci', database.collation);
+        }
+        await db.query(sql);
+        await db.execute('INSERT INTO schema_migrations (name) VALUES (?)', [file]);
+      } catch (error: unknown) {
+        if (error instanceof Error && 'code' in error && typeof error.code === 'string') {
+          const detail = 'sqlMessage' in error && typeof error.sqlMessage === 'string'
+            ? error.sqlMessage.replace(/[\r\n\t]/g, ' ').slice(0, 500)
+            : 'Check the database connection and permissions.';
+          throw new Error(`Migration ${file} failed (${error.code}): ${detail}`);
+        }
+        throw error;
+      }
       process.stdout.write(`Applied ${file}\n`);
     }
   } finally {
