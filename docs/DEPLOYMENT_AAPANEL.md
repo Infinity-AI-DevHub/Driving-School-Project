@@ -219,6 +219,7 @@ location / {
     proxy_set_header X-Forwarded-For $remote_addr;
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_buffering off;
+    proxy_cache off;
 }
 location ^~ /api/v1/ {
     client_max_body_size 12m;
@@ -248,7 +249,7 @@ location = /api/v1/health/live { deny all; }
 location = /system { deny all; }
 ```
 
-The exact health locations keep infrastructure diagnostics internal. Verify local health using port 4600. Configure the site SSL tab with a Let's Encrypt certificate for `app.ruwansiri.com` after DNS resolves. Enable Force HTTPS, preserve aaPanel's generated certificate/renewal settings, and validate/reload Nginx (aaPanel Nginx panel or `nginx -t` with its installed binary). If using a CDN, bypass caching for `/api/v1/*` and authenticated HTML. Enable a suitable login request limit at the edge. The current API counts sign-in attempts by the direct socket address; behind the reverse proxy all clients share its per-audience 20-attempt/minute bucket. A trusted-proxy-aware client-IP implementation is a recommended pre-go-live follow-up for concurrent users; forwarding headers alone does not change that behavior.
+The exact health locations keep infrastructure diagnostics internal. Verify local health using port 4600. Configure the site SSL tab with a Let's Encrypt certificate for `app.ruwansiri.com` after DNS resolves. Enable Force HTTPS, preserve aaPanel's generated certificate/renewal settings, and validate/reload Nginx (aaPanel Nginx panel or `nginx -t` with its installed binary). If using a CDN, bypass caching for `/api/v1/*` and application HTML routes. The aaPanel frontend proxy must also have caching disabled; Next.js hashed `/_next/static/` files can retain immutable browser/CDN caching. If an old page remains after deployment, compare a plain URL with a unique query string and purge or disable the proxy HTML cache if the query string returns the new assets. Enable a suitable login request limit at the edge. The current API counts sign-in attempts by the direct socket address; behind the reverse proxy all clients share its per-audience 20-attempt/minute bucket. A trusted-proxy-aware client-IP implementation is a recommended pre-go-live follow-up for concurrent users; forwarding headers alone does not change that behavior.
 
 ## 8. Verify the first login and integrations
 
