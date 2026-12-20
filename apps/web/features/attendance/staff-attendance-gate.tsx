@@ -4,11 +4,17 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Clock3 } from 'lucide-react';
 import { ApiError, apiRequest } from '../../lib/api';
+import { ProfilePhotoGate } from '../identity/profile-photo-gate';
 import { DigitalId } from '../identity/digital-id';
 import { LocalText } from '../localization/locale';
 import './attendance.css';
 
 export function StaffAttendanceGate({ children }: { children: ReactNode }) {
+  const router=useRouter();
+  return <ProfilePhotoGate kind="staff" signOut={()=>{void apiRequest('/staff/logout',{method:'POST'}).finally(()=>router.replace('/login'));}}><AttendanceCheck>{children}</AttendanceCheck></ProfilePhotoGate>;
+}
+
+function AttendanceCheck({children}:{children:ReactNode}) {
   const router = useRouter();
   const [state, setState] = useState<'loading' | 'working' | 'locked' | 'error'>('loading');
   useEffect(() => {

@@ -7,7 +7,6 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 import { apiRequest } from '../../lib/api';
-import { ProfilePhotoGate } from '../identity/profile-photo-gate';
 import { DigitalId } from '../identity/digital-id';
 import { instructorTitles, type InstructorTitle } from '../identity/instructor-titles';
 import { useSidebarPreference } from '../navigation/sidebar-preference';
@@ -136,7 +135,7 @@ export function OperationsShell({ account, title, description, tools, children }
   );
   return account ? <>
     <AppearancePreferences audience="staff" />
-    <ProfilePhotoGate kind="staff" signOut={() => void signOut()}>{workspace}</ProfilePhotoGate>
+    {workspace}
   </> : workspace;
 }
 

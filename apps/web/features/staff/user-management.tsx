@@ -13,7 +13,7 @@ import { DigitalId } from '../identity/digital-id';
 import { OperationsShell, staffRoleLabels, type WorkspaceAccount, type StaffRole } from '../office/operations-shell';
 import './user-management.css';
 
-type Staff = WorkspaceAccount & { id: string; email: string; branchIds: string[] };
+type Staff = WorkspaceAccount & { id: string; email: string; mobile?:string|null; mustChangePassword?:boolean|number; branchIds: string[] };
 type Branch = { id: string; name: string };
 type Student = { id: string; reference: string; fullName: string; initialsName: string; mobile: string; email: string; branchName: string };
 type StudentPage = { items: Student[]; nextBefore?: string };
@@ -86,11 +86,11 @@ export function UserManagement() {
   function saveStaff(record: Staff, values: FormData, role: StaffRole) {
     void run(async () => {
       const updated = await apiRequest<Staff>(`/staff/accounts/${record.id}`, { body: {
-        displayName: values.get('displayName'), email: values.get('email'), role,
+        displayName: values.get('displayName'), email: values.get('email'), mobile:values.get('mobile'), role,
         branchIds: role === 'owner' ? [] : values.getAll('branchIds'),
         ...(role === 'instructor' && { instructorTitle: values.get('instructorTitle') }),
       } });
-      if (record.id === account?.id && account.email !== updated.email) {
+      if (record.id === account?.id && (account.email !== updated.email || record.mobile !== updated.mobile)) {
         router.replace('/login');
         return;
       }
@@ -98,6 +98,14 @@ export function UserManagement() {
       setDirectory((current) => current && { ...current, staff: current.staff.map((item) => item.id === updated.id ? updated : item) });
       setEditor(undefined);
       setNotice('Staff account updated.');
+    });
+  }
+
+  function resetStaffPassword(record:Staff,password:FormDataEntryValue|null) {
+    void run(async () => {
+      const delivery=await apiRequest<{smsStatus:string;emailStatus:string}>(`/staff/accounts/${record.id}/temporary-password`,{body:{password}});
+      setNotice(`Temporary password replaced. SMS: ${delivery.smsStatus}. Email: ${delivery.emailStatus}.`);
+      setEditor(undefined);
     });
   }
 
@@ -148,7 +156,7 @@ export function UserManagement() {
         </div>
         {editor ? editor.kind === 'staff' ?
           <StaffEditor key={editor.record.id} staff={editor.record} branches={directory.branches} own={editor.record.id === directory.owner.id}
-            busy={busy} onCancel={() => { setEditor(undefined); setError(''); }} onSave={saveStaff} /> :
+            busy={busy} onCancel={() => { setEditor(undefined); setError(''); }} onSave={saveStaff} onReset={resetStaffPassword} /> :
           <StudentEditor key={editor.record.id} student={editor.record} busy={busy}
             onCancel={() => { setEditor(undefined); setError(''); }} onSave={saveStudent} /> :
         <section className="card office-section users-directory">
@@ -156,7 +164,7 @@ export function UserManagement() {
             <label className="office-field"><span><LocalText text={"Search staff"} /></span><input type="search" value={staffQuery}
               placeholder={translateInterface("Name, email or job title")} onChange={(event) => setStaffQuery(event.target.value)} /></label>
             {!staff.length && <p><LocalText text={"No staff accounts match your search."} /></p>}
-            {staff.map((record) => <AccountRow key={record.id} id={record.id} kind="staff" title={record.displayName} detail={record.email}
+            {staff.map((record) => <AccountRow key={record.id} id={record.id} kind="staff" title={record.displayName} detail={`${record.email} · ${record.mobile ? mobile(record.mobile) : 'Mobile number required'}`}
               selected={selectedKeys.has(`staff:${record.id}`)} limitReached={selected.length >= maxPrintTargets}
               onSelect={(enabled) => select({ kind: 'staff', id: record.id }, enabled)}
               context={`${staffTitle(record)} · ${record.role === 'owner' ? 'All branches' :
@@ -205,9 +213,10 @@ function AccountRow({ id, kind, title, detail, context, selected, limitReached, 
   </article>;
 }
 
-function StaffEditor({ staff, branches, own, busy, onCancel, onSave }: {
+function StaffEditor({ staff, branches, own, busy, onCancel, onSave,onReset }: {
   staff: Staff; branches: Branch[]; own: boolean; busy: boolean; onCancel: () => void;
   onSave: (staff: Staff, values: FormData, role: StaffRole) => void;
+  onReset:(staff:Staff,password:FormDataEntryValue|null)=>void;
 }) {
   const { t: translateInterface } = useLocale();
   const [role, setRole] = useState(staff.role);
@@ -216,10 +225,11 @@ function StaffEditor({ staff, branches, own, busy, onCancel, onSave }: {
     onSave(staff, new FormData(event.currentTarget), role);
   }
 
-  return <form className="card office-section users-editor" onSubmit={submit}>
+  return <><form className="card office-section users-editor" onSubmit={submit}>
     <h2><LocalText text={"Edit staff account"} /></h2>
     <label className="office-field"><span><LocalText text={"Full name"} /></span><input name="displayName" defaultValue={staff.displayName} maxLength={120} required /></label>
     <label className="office-field"><span><LocalText text={"Sign-in email"} /></span><input type="email" name="email" defaultValue={staff.email} maxLength={254} required /></label>
+    <label className="office-field"><span><LocalText text="Personal mobile number" /></span><input type="tel" name="mobile" defaultValue={staff.mobile ? mobile(staff.mobile):''} maxLength={28} required /></label>
     <label className="office-field"><span><LocalText text={"Access role"} /></span><select value={role} disabled={own} onChange={(event) => setRole(event.target.value as StaffRole)}>
       {Object.entries(staffRoleLabels).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
     </select></label>
@@ -235,7 +245,11 @@ function StaffEditor({ staff, branches, own, busy, onCancel, onSave }: {
     </fieldset>}
     <div className="users-editor-actions"><button type="submit" className="button-primary" disabled={busy}><LocalText text={"Save changes"} /></button>
       <button type="button" className="dmt-secondary" disabled={busy} onClick={onCancel}><LocalText text={"Cancel"} /></button></div>
-  </form>;
+  </form>{Boolean(staff.mustChangePassword) && <form className="card office-section users-editor" onSubmit={event=>{event.preventDefault();onReset(staff,new FormData(event.currentTarget).get('password'));}}>
+    <h2>Resend temporary login details</h2>
+    <label className="office-field"><span>New temporary password (at least 10 characters)</span><input name="password" type="password" minLength={10} maxLength={128} autoComplete="new-password" required /></label>
+    <button className="button-primary" disabled={busy}>Replace password and send SMS and email</button>
+  </form>}</>;
 }
 
 function StudentEditor({ student, busy, onCancel, onSave }: {

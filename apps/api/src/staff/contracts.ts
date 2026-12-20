@@ -15,9 +15,14 @@ export const loginSchema = z.object({
   password: z.string().min(1).max(128),
 }).strict();
 
+export const staffMobileSchema = z.string().trim().max(28).transform(sriLankanMobile)
+  .pipe(z.string({error:'Enter a valid Sri Lankan mobile number.'}));
+export const staffOtpSchema = z.object({challenge:z.string().regex(/^[A-Za-z0-9_-]{43}$/),code:z.string().regex(/^\d{6}$/)}).strict();
+
 const staffFields = z.object({
   email: emailSchema,
   displayName: displayNameSchema,
+  mobile: staffMobileSchema.optional(),
   role: z.enum(roles),
   instructorTitle: instructorTitleSchema.optional(),
   branchIds: z.array(z.uuid()).max(50),
@@ -30,7 +35,8 @@ function validAccess({ role, branchIds, instructorTitle }: z.infer<typeof staffF
   return role === 'owner' ? branchIds.length === 0 : branchIds.length > 0;
 }
 
-export const staffSchema = staffFields.extend({ password: passwordSchema }).refine(validAccess);
+export const temporaryStaffPasswordSchema = z.string().min(10).max(128).refine(value=>value.trim().length>=10 && !/[\r\n]/.test(value));
+export const staffSchema = staffFields.extend({ password: temporaryStaffPasswordSchema, mobile:staffMobileSchema }).refine(validAccess);
 export const staffEditSchema = staffFields.refine(validAccess);
 
 export const studentDirectorySchema = z.object({

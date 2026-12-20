@@ -170,7 +170,7 @@ class AccountSettings {
             [change.field === 'email' ? '$.email' : '$.personalPhone',change.proposed,actor.id]);
           if (change.field === 'mobile') await db.execute('UPDATE student_accounts SET mobile=? WHERE registration_id=?', [change.proposed,actor.id]);
         }
-        if ((actor.audience === 'staff' && change.field === 'email') || (actor.audience === 'student' && change.field === 'mobile')) await this.revoke(db, actor);
+        if (actor.audience === 'staff' || (actor.audience === 'student' && change.field === 'mobile')) await this.revoke(db, actor);
       }
       await db.execute('UPDATE account_contact_changes SET status=?,reviewed_by=?,reviewed_at=UTC_TIMESTAMP() WHERE id=?', [status,owner,id]);
       await db.execute('INSERT INTO staff_audit (actor_id,action,target_id,occurred_at) VALUES (?,?,?,UTC_TIMESTAMP())',

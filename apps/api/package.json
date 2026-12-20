@@ -8,6 +8,7 @@
     "start": "node --env-file-if-exists=.env dist/main.js",
     "db:migrate": "node --env-file-if-exists=.env dist/staff/setup.js migrate",
     "staff:attendance": "node --env-file-if-exists=.env dist/staff/setup.js attendance",
+    "staff:mobile": "node --env-file-if-exists=.env dist/staff/setup.js owner-mobile",
     "staff:owner": "node --env-file-if-exists=.env dist/staff/setup.js owner",
     "test:staff": "node --test test/staff-access.test.cjs",
     "test:registration": "node --test test/registration-access.test.cjs",
@@ -31,6 +32,7 @@
     "@socket.io/redis-adapter": "^8",
     "helmet": "^8",
     "mysql2": "^3",
+    "nodemailer": "^10.6.8",
     "redis": "^5",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7",
@@ -42,6 +44,7 @@
   },
   "devDependencies": {
     "@types/node": "^24",
+    "@types/nodemailer": "^8.0.2",
     "@types/sanitize-html": "^2.16.2",
     "@types/ws": "^8.18.2",
     "tsc-watch": "^7"

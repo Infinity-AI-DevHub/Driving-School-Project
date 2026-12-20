@@ -24,6 +24,7 @@ function StudentAccountSetup({ endpoint, account, onRefresh }: { endpoint:string
   const [error,setError] = useState('');
   const [created,setCreated] = useState(false);
   const [replaceTemporary,setReplaceTemporary] = useState(false);
+  const [emailStatus,setEmailStatus]=useState<'accepted'|'failed'|'disabled'|'missing'>();
   const [smsStatus,setSmsStatus] = useState<'accepted'|'rejected'|'unknown'|'disabled'>();
   const smsMessages = {
     accepted:'Text.lk accepted the login SMS.',
@@ -35,6 +36,7 @@ function StudentAccountSetup({ endpoint, account, onRefresh }: { endpoint:string
   return <section className="card office-section">
     <h3><LocalText text="Student portal account" /></h3>
     {mobile && <p><LocalText text="Student username" /> · {mobile}</p>}
+    {emailStatus && <p role={emailStatus==='accepted' ? 'status':'alert'}>Login email: {emailStatus==='missing' ? 'registered email address required':emailStatus}</p>}
     {smsStatus && <p role={smsStatus === 'accepted' ? 'status' : 'alert'}><LocalText text={smsMessages[smsStatus]} /></p>}
     {(exists || created) && <p><LocalText text="Student account created. The student must change their temporary password at first sign-in." /></p>}
     {(exists || created) && !replaceTemporary ? account.studentAccount.pendingPasswordChange &&
@@ -66,8 +68,9 @@ function StudentAccountSetup({ endpoint, account, onRefresh }: { endpoint:string
         setBusy(true); setError('');
         try {
           const form = event.currentTarget;
-          const result = await apiRequest<{smsStatus:NonNullable<typeof smsStatus>}>(`${endpoint}/student-account`,{body:{password,replaceTemporary}});
+          const result = await apiRequest<{smsStatus:NonNullable<typeof smsStatus>;emailStatus:NonNullable<typeof emailStatus>}>(`${endpoint}/student-account`,{body:{password,replaceTemporary}});
           setSmsStatus(result.smsStatus);
+          setEmailStatus(result.emailStatus);
           setCreated(true);
           setReplaceTemporary(false);
           form.reset();
@@ -77,7 +80,7 @@ function StudentAccountSetup({ endpoint, account, onRefresh }: { endpoint:string
       }}>
         <label className="office-field"><span><LocalText text="Temporary password" /></span>
           <input name="temporaryPassword" type="password" minLength={6} maxLength={128} required autoComplete="new-password" />
-          <small><LocalText text={replaceTemporary ? "This replaces the previous temporary password." : "Use at least 6 characters. The student will receive the login details by SMS."} /></small>
+          <small><LocalText text={replaceTemporary ? "This replaces the previous temporary password." : "Use at least 6 characters. The student will receive the login details by SMS and email."} /></small>
         </label>
         <button disabled={busy} className="button-primary"><LocalText text={replaceTemporary ? "Replace password and send SMS" : "Create student account"} /></button>
         {replaceTemporary && <button type="button" className="dmt-secondary" disabled={busy} onClick={() => setReplaceTemporary(false)}><LocalText text="Cancel" /></button>}

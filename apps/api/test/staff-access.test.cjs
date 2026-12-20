@@ -1,3 +1,4 @@
+const { verifiedStaffLogin } = require('./staff-otp-login.cjs');
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 
@@ -41,8 +42,7 @@ test('an instructor sees only their branch and cannot administer accounts', asyn
   const kioskCookie = kioskLogin.headers.getSetCookie()[0].split(';')[0];
 
   const login = await request('/login', { method: 'POST', body: { email, password } });
-  assert.equal(login.status, 204);
-  const cookie = login.headers.get('Set-Cookie').split(';')[0];
+  const cookie = await verifiedStaffLogin(login,body=>request('/login/verify',{method:'POST',body}),email);
   const credential = await request('/digital-id',{ cookie });
   assert.equal(credential.status,200);
   const { qr } = await credential.json();

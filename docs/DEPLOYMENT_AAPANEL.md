@@ -169,10 +169,11 @@ Run the initial owner command once. Use a real owner email and choose a 15–128
 
 ```bash
 read -r -p 'Owner email: ' staff_setup_email
+read -r -p 'Owner mobile (07xxxxxxxx): ' staff_setup_mobile
 read -r -s -p 'Initial owner password: ' staff_setup_password
 printf '\n'
-printf '%s\n' "$staff_setup_password" | NODE_ENV=production npm run staff:owner -w @ruwansiri/api -- "$staff_setup_email" 'School Owner'
-unset staff_setup_password staff_setup_email
+printf '%s\n' "$staff_setup_password" | NODE_ENV=production npm run staff:owner -w @ruwansiri/api -- "$staff_setup_email" 'School Owner' "$staff_setup_mobile"
+unset staff_setup_password staff_setup_email staff_setup_mobile
 ```
 
 Expected output: `Initial owner created`. The owner has administrative rights across all branches. The migration files populate the business catalogues (pricing, learning materials and finance categories). They do not create demo users. Do not run `student:test-account`, `staff:attendance` or integration tests on production. Confirm account counts through aaPanel's database console:
@@ -321,3 +322,32 @@ To verify the two private port bindings on Ubuntu, use `sudo ss -ltnp` from the 
 Reference: [aaPanel Proxy Project](https://www.aapanel.com/docs/Function/proxy.html), [aaPanel App Store](https://www.aapanel.com/docs/Function/AppStore.html), [PM2 startup](https://pm2.keymetrics.io/docs/usage/startup/).
 
 These instructions were checked against the repository configuration and the public aaPanel/PM2 documentation. The VPS environment and public certificate have yet to be tested.
+
+## Staff OTP and branded email setup
+
+Before deploying migration 047, set these values in `/www/wwwroot/ruwansiri/apps/api/.env`. Use the actual mailbox password privately.
+
+```dotenv
+STAFF_OTP_SMTP_HOST=mail.ruwansiri.com
+STAFF_OTP_SMTP_PORT=465
+STAFF_OTP_SMTP_USER=noreply@ruwansiri.com
+STAFF_OTP_SMTP_PASSWORD=YOUR_MAILBOX_PASSWORD
+```
+
+Keep Text.lk enabled with the approved sender and valid token. Verify the mail host is reachable on port 465 from the VPS; if the mailbox requires STARTTLS instead use port 587. Keep the API environment file private.
+
+For an existing installation, build the API, migrate the database, and register the existing owner's mobile before restarting the API if it is missing. Migration 047 revokes old staff sessions. The owner bootstrap command only fills a missing mobile on an existing owner account.
+
+```bash
+cd /www/wwwroot/ruwansiri
+npm install
+NODE_ENV=production npm run build -w @ruwansiri/api
+NODE_ENV=production npm run build -w @ruwansiri/web
+NODE_ENV=production npm run db:migrate -w @ruwansiri/api
+# If the existing owner's mobile is missing, substitute the real owner email and number.
+NODE_ENV=production npm run staff:mobile -w @ruwansiri/api -- owner@example.test 0712345678
+pm2 restart ruwansiri-api
+pm2 restart ruwansiri-web
+```
+
+Sign in as the owner, verify the OTP arrives by both channels, and add missing staff phone numbers in Users before those accounts attempt sign-in. Create a consenting test staff account to check first-password replacement, a fresh OTP, photo setup and attendance. Confirm both SMS and mail on a test student registration in each medium. A provider-accepted response does not confirm inbox receipt.

@@ -1,11 +1,13 @@
 import type { RowDataPacket } from 'mysql2/promise';
 import { randomBytes } from 'node:crypto';
-import { ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { verify } from '@node-rs/argon2';
 import { profilePhotoStatus, profilePortrait, saveProfileCapture } from '../auth/profile-photo';
 import { accountDigitalId } from '../auth/digital-id';
 import { digest, hashPassword, limitLogin } from '../auth/credentials';
 import { Connections } from '../infrastructure/connections';
+import { StaffOtp } from './otp';
+import { sriLankanMobile } from '../messaging/textlk';
 import { StaffRepository, type StaffIdentity } from './repository';
 
 export const staffSessionDuration = 8 * 60 * 60;
@@ -14,7 +16,7 @@ export const staffSessionDuration = 8 * 60 * 60;
 export class StaffAuth {
   private readonly dummyHash = hashPassword(randomBytes(32).toString('hex'));
 
-  constructor(private readonly repository: StaffRepository, private readonly connections: Connections) {}
+  constructor(private readonly repository: StaffRepository, private readonly connections: Connections,private readonly otp:StaffOtp) {}
 
   async signIn(email: string, password: string, ip: string) {
     await limitLogin(this.connections, 'staff', email, ip);
@@ -23,20 +25,46 @@ export class StaffAuth {
     const valid = await verify(account?.passwordHash ?? await this.dummyHash, password);
     if (!account || !valid) throw new UnauthorizedException('Email or password is incorrect');
 
-    const token = randomBytes(32).toString('base64url');
-    if (!await this.repository.startSession(account.id, digest(token), staffSessionDuration, email, account.passwordHash)) {
-      throw new UnauthorizedException('Email or password is incorrect');
+    const mobile=account.mobile && sriLankanMobile(account.mobile);
+    if (!mobile) throw new ForbiddenException('A registered staff mobile number is required. Contact the owner.');
+    return this.otp.issue({id:account.id,email:account.email,mobile,passwordFingerprint:digest(account.passwordHash)});
+  }
+
+  async verifySignIn(challenge:string,code:string,ip:string) {
+    const snapshot=await this.otp.consume(challenge,code,ip);
+    const account=await this.repository.findCredential(snapshot.email);
+    if (!account || account.id!==snapshot.id || digest(account.passwordHash)!==snapshot.passwordFingerprint || account.mobile!==snapshot.mobile) {
+      throw new UnauthorizedException('Sign-in details changed. Start again.');
+    }
+    const token=randomBytes(32).toString('base64url');
+    if (!await this.repository.startSession(account.id,digest(token),staffSessionDuration,account.email,account.passwordHash,snapshot.mobile)) {
+      throw new UnauthorizedException('Sign-in details changed. Start again.');
     }
     return token;
   }
 
-  async sessionIdentity(token: string | undefined) {
+  async sessionIdentity(token: string | undefined, stage:'workspace'|'photo'|'password'='workspace') {
     const account = token ? await this.repository.findSession(digest(token)) : null;
     if (!account) throw new UnauthorizedException('Sign in with your staff account');
+    if (account.mustChangePassword && stage!=='password') throw new ForbiddenException('Change your temporary password before using the staff portal.');
+    if (stage==='workspace' && !account.capturedPortrait) throw new ForbiddenException('Set up your digital ID photo before using the staff portal.');
     if (account.role === 'front_desk' && account.branchIds.length !== 1) {
       throw new ForbiddenException('Ask the owner to assign exactly one branch to this front-desk account.');
     }
     return account;
+  }
+
+  async passwordStatus(token?:string) {
+    return {mustChangePassword:Boolean((await this.sessionIdentity(token,'password')).mustChangePassword)};
+  }
+
+  async changeFirstPassword(token:string|undefined,password:string) {
+    if (!token) throw new UnauthorizedException('Sign in with your staff account');
+    const account=await this.repository.passwordCredential(digest(token));
+    if (!account) throw new UnauthorizedException('Sign in with your staff account');
+    if (!account.pending) throw new ForbiddenException('First-time password change is not required.');
+    if (await verify(account.passwordHash,password)) throw new BadRequestException('Choose a different password from your temporary password.');
+    await this.repository.changeFirstPassword(account.id,digest(token),account.passwordHash,await hashPassword(password));
   }
 
   async canWork(account: StaffIdentity) {
@@ -87,12 +115,12 @@ export class StaffAuth {
   }
 
   async photoStatus(token?: string) {
-    const { id } = await this.getIdentity(token);
+    const { id } = await this.sessionIdentity(token,'photo');
     return profilePhotoStatus(this.connections.mysql, 'staff', id);
   }
 
   async savePhoto(token: string | undefined, jpeg: string) {
-    const { id } = await this.getIdentity(token);
+    const { id } = await this.sessionIdentity(token,'photo');
     await saveProfileCapture(this.connections.mysql, 'staff', id, jpeg);
   }
 

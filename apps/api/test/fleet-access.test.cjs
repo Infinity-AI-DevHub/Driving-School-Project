@@ -1,3 +1,4 @@
+const { verifiedStaffLogin } = require('./staff-otp-login.cjs');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { test } = require('node:test');
@@ -17,8 +18,7 @@ function request(path, { method = 'GET', cookie, body, requestOrigin = origin } 
 async function signIn(email) {
   assert.ok(email && password, 'Configure disposable staff fixture accounts.');
   const login = await request('/staff/login', { method: 'POST', body: { email, password } });
-  assert.equal(login.status, 204);
-  return login.headers.get('set-cookie').split(';')[0];
+  return verifiedStaffLogin(login,body=>request('/staff/login/verify',{method:'POST',body}),email);
 }
 
 test('fleet permissions, maintenance state and fuel records', async () => {

@@ -57,7 +57,7 @@ Initialize the first owner from a trusted terminal. Replace the example email an
 printf 'Initial owner password: ' >&2
 IFS= read -rs staff_setup_password
 printf '\n' >&2
-printf '%s\n' "$staff_setup_password" | npm run staff:owner -w @ruwansiri/api -- owner@example.test 'School Owner'
+printf '%s\n' "$staff_setup_password" | npm run staff:owner -w @ruwansiri/api -- owner@example.test 'School Owner' '0712345678'
 unset staff_setup_password
 ```
 
@@ -93,7 +93,7 @@ Run `npm run build -w @ruwansiri/api` and `npm run test:sms -w @ruwansiri/api` t
 
 ## Shared sign-in and student portal
 
-Open `/login` for all accounts. Staff sign in with their email and land at `/staff`. Students use their registered mobile number and land at `/student` in the designed learner portal. The student can view their own enrolment, written and practical exam records, licence progress and issued digital student card. The sample dashboard at `/` remains available separately. Instructor allocation and confirmed practical scheduling are available after a recorded written pass. Online payments and production activation are pending.
+Open `/login` for all accounts. Staff sign in with their email and password, then verify the one-time code sent to both their registered mobile and email. Newly created staff must replace the temporary password before signing in again with a fresh code. Staff complete digital ID setup and, except owners, check in before working. Students use their registered mobile number and land at `/student` in the designed learner portal. The student can view their own enrolment, written and practical exam records, licence progress and issued digital student card. The sample dashboard at `/` remains available separately. Instructor allocation and confirmed practical scheduling are available after a recorded written pass. Online payments and production activation are pending.
 
 For local testing, register a fictional learner using a `.example` email and a Sri Lankan mobile format, and note the numeric part of the registration reference without leading zeroes. Build the API and apply migrations. Pipe a password of 15–128 characters to `npm run student:test-account -w @ruwansiri/api -- <registration-id>` from a trusted terminal. The command requires a loopback web origin. Sign in using the registered mobile number without its leading zero. To run the integration test, set `STUDENT_TEST_MOBILE`, `STUDENT_TEST_PASSWORD` and `STUDENT_TEST_REFERENCE`, then run `npm run test:student -w @ruwansiri/api`.
 
@@ -170,7 +170,7 @@ On mobile the bottom bar shows three destinations and **More**. When a destinati
 
 Apply migration 020. Staff and students can open **Settings** from their navigation. The page supports a display name, text-size presets, reduced motion, and changing a password with the current password. Mobile uses a more compact initial text size, and **Device default** restores the responsive setting.
 
-Submit a replacement email or mobile number for owner review. Owners open **Contact approvals**, verify control of the new contact with the account holder, then approve or reject. Approval activates the contact. Changing a staff sign-in email or student sign-in mobile signs that account out. Past contact values appear only in the owner’s review history. A request to reuse a previous value requires confirmation before submission.
+Submit a replacement email or mobile number for owner review. Owners open **Contact approvals**, verify control of the new contact with the account holder, then approve or reject. Approval activates the contact. Changing a staff email or mobile, or a student sign-in mobile, signs that account out. Past contact values appear only in the owner’s review history. A request to reuse a previous value requires confirmation before submission.
 
 ### Printing identity cards
 
@@ -226,7 +226,7 @@ The staff access integration test requires a checked-out disposable instructor i
 
 Owners can review the live Text.lk balance in **SMS centre**. A balance of 100 units or less shows a top-up warning. If the balance cannot be checked, the panel reports the issue without treating it as zero credit. The latest send issue gives a safe next step. Owner **GPS tracking** shows WegaGPS session, connection, snapshot and storage warnings above the map. Temporary fleet refresh failures retry automatically, and geofence loading has a separate warning and retry so a boundary failure does not interrupt live vehicle positions.
 
-After recording a deposit or other payment, an owner or front-desk officer can open the learner's Payments panel and choose **Create student account**. The student's registered personal mobile is the username. Give the student the temporary password privately. At first sign-in, they set their own password and sign in again. Main office staff can register students and save drafts within assigned branches.
+After recording a deposit or other payment, an owner or front-desk officer can open the learner's Payments panel and choose **Create student account**. The student's registered personal mobile is the username. The system sends the temporary password to the student's registered mobile and email in their registered medium. At first sign-in, they set their own password and sign in again. Main office staff can register students and save drafts within assigned branches.
 
 Account setup sends the login URL, mobile username, temporary password, and first-sign-in instructions by Text.lk. Set `STUDENT_LOGIN_URL` to the reachable login page when the API's `WEB_ORIGIN` is local. This message uses the SMS provider setting independently of automated operational notices. The payment panel shows the provider outcome and can issue a replacement while the account is still awaiting its first password change.
 
@@ -312,3 +312,7 @@ Build both workspaces, apply migration 045, and restart the API and web PM2 proc
 ### Topic library and student preview
 
 Apply migration 046 to associate the existing imported theory and exam language versions. In **Staff → Learning materials**, each topic appears once with English, Sinhala and Tamil cards and independent publication, edit, preview and delete actions. The library uses the same Lessons, Driving tips, Road signs, Mock exams and custom category names as the learner portal, plus practical materials and category management. Search a title in any language and the complete topic is shown. A missing language can be generated or linked to an existing unlinked version of the same material type. Category selection in the editor determines where the learner sees the material. The student preview works on unsaved edits as well as existing material, using the learner's presentation and an optional narrow view. The preview does not create reading or exam activity. It uses owner-authorized media and server-sanitized HTML.
+
+## Staff OTP and account emails
+
+Configure the SMTP host, port, mailbox and password using the private API environment file. See the deployment guide. Text.lk must also be enabled for staff sign-in. Student and staff credential messages report email and SMS acceptance separately. The student receives the email in their registered learning medium, and staff receive all three languages in one email. Existing owners with no mobile can use `npm run staff:mobile -w @ruwansiri/api -- owner@example.test 0712345678` after migration. Run `node --env-file=apps/api/.env --test apps/api/test/staff-otp.test.cjs` after building the API for local delivery, Redis and disposable MySQL tests. Live HTTP staff access suites require disposable accounts with a saved ID portrait, working SMS and email and prompt for the received OTP in a terminal.

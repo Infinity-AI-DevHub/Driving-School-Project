@@ -1,3 +1,4 @@
+const { verifiedStaffLogin } = require('./staff-otp-login.cjs');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { test } = require('node:test');
@@ -34,8 +35,7 @@ test('non-owners cannot read finance data or post a transaction', {
   const api=process.env.FINANCE_TEST_API ?? 'http://localhost:3001/api/v1';
   const headers={ Origin:process.env.STAFF_TEST_WEB_ORIGIN ?? 'http://localhost:3000', 'Content-Type':'application/json' };
   const response=await fetch(api+'/staff/login',{ method:'POST',headers,body:JSON.stringify({ email:process.env.FINANCE_TEST_STAFF,password:process.env.FINANCE_TEST_PASSWORD }) });
-  assert.equal(response.status,204);
-  const cookie=response.headers.get('set-cookie').split(';')[0];
+  const cookie=await verifiedStaffLogin(response,body=>fetch(api+'/staff/login/verify',{method:'POST',headers,body:JSON.stringify(body)}),process.env.FINANCE_TEST_STAFF);
   try {
     for (const path of ['/settings','/obligations','/ledger?from=2026-12-01&to=2026-12-01','/export?from=2026-12-01&to=2026-12-01','/receipts/manual/'+randomUUID()]) {
       assert.equal((await fetch(api+'/staff/finance'+path)).status,401,path);

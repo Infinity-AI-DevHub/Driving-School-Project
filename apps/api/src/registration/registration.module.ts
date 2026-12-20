@@ -1,3 +1,4 @@
+import { CredentialsDelivery } from '../messaging/credentials-delivery';
 import { Module } from '@nestjs/common';
 import { MessagingModule } from '../messaging/messaging.module';
 import { ExamSms } from './exam-sms';
@@ -16,6 +17,6 @@ import { RegistrationRepository } from './repository';
   imports: [StaffModule, MessagingModule, PricingModule, LearningModule],
   controllers: [RegistrationController, FrontDeskController, LearnerLocationsController],
   exports: [RegistrationRepository, DmtRepository],
-  providers: [RegistrationRepository, DmtRepository, ExamSms, FrontDeskRecords, DmtCases,DmtUpdates],
+  providers: [RegistrationRepository, DmtRepository, ExamSms, FrontDeskRecords, DmtCases,DmtUpdates, CredentialsDelivery],
 })
 export class RegistrationModule {}

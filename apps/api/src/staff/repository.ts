@@ -8,6 +8,9 @@ import type { InstructorTitle, StaffEdit, StaffInput, StaffRole, StudentDirector
 export interface StaffIdentity {
   id: string;
   email: string;
+  mobile?: string|null;
+  mustChangePassword?: boolean|number;
+  capturedPortrait?:boolean|number;
   displayName: string;
   role: StaffRole;
   instructorTitle: InstructorTitle | null;
@@ -15,7 +18,7 @@ export interface StaffIdentity {
 }
 
 type StaffRow = Omit<StaffIdentity, 'branchIds'> & RowDataPacket;
-type Credential = StaffRow & { passwordHash: string };
+type Credential = StaffRow & { passwordHash: string; mobile:string|null };
 type BranchRow = RowDataPacket & { id: string; name: string };
 type BranchIdRow = RowDataPacket & { branchId: string };
 type AssignmentRow = BranchIdRow & { staffId: string };
@@ -29,14 +32,14 @@ export class StaffRepository {
 
   async findCredential(email: string) {
     const [rows] = await this.connections.mysql.execute<Credential[]>(
-      `SELECT ${identityColumns}, a.password_hash AS passwordHash FROM staff_accounts a WHERE a.email = ?`, [email],
+      `SELECT ${identityColumns}, a.password_hash AS passwordHash,a.mobile FROM staff_accounts a WHERE a.email = ?`, [email],
     );
     return rows[0];
   }
 
   async findSession(tokenHash: string): Promise<StaffIdentity | null> {
     const [rows] = await this.connections.mysql.execute<StaffRow[]>(
-      `SELECT ${identityColumns}
+      `SELECT ${identityColumns},a.mobile,a.must_change_password AS mustChangePassword,a.portrait_jpeg IS NOT NULL AS capturedPortrait
        FROM staff_sessions s JOIN staff_accounts a ON a.id = s.staff_id
        WHERE s.token_hash = ? AND s.expires_at > UTC_TIMESTAMP()`, [tokenHash],
     );
@@ -49,14 +52,14 @@ export class StaffRepository {
     return { ...account, branchIds: branches.map(({ branchId }) => branchId) };
   }
 
-  async startSession(staffId: string, tokenHash: string, durationSeconds: number, email: string, passwordHash: string) {
+  async startSession(staffId: string, tokenHash: string, durationSeconds: number, email: string, passwordHash: string, mobile:string) {
     await this.connections.mysql.execute(
       'DELETE FROM staff_sessions WHERE expires_at <= UTC_TIMESTAMP() LIMIT 100',
     );
     const [result] = await this.connections.mysql.execute<ResultSetHeader>(
       `INSERT INTO staff_sessions (token_hash, staff_id, expires_at)
-       SELECT ?, id, TIMESTAMPADD(SECOND, ?, UTC_TIMESTAMP()) FROM staff_accounts WHERE id=? AND email=? AND password_hash=?`,
-      [tokenHash, durationSeconds, staffId, email, passwordHash],
+       SELECT ?, id, TIMESTAMPADD(SECOND, ?, UTC_TIMESTAMP()) FROM staff_accounts WHERE id=? AND email=? AND password_hash=? AND mobile=?`,
+      [tokenHash, durationSeconds, staffId, email, passwordHash,mobile],
     );
     return result.affectedRows === 1;
   }
@@ -67,7 +70,7 @@ export class StaffRepository {
 
   async listStaff(): Promise<StaffIdentity[]> {
     const [[accounts], [assignments]] = await Promise.all([
-      this.connections.mysql.query<StaffRow[]>(`SELECT ${identityColumns} FROM staff_accounts a ORDER BY a.display_name, a.id`),
+      this.connections.mysql.query<StaffRow[]>(`SELECT ${identityColumns},a.mobile,a.must_change_password AS mustChangePassword FROM staff_accounts a ORDER BY a.display_name, a.id`),
       this.connections.mysql.query<AssignmentRow[]>('SELECT staff_id AS staffId, branch_id AS branchId FROM staff_branches'),
     ]);
     const branchesByStaff = new Map<string, string[]>();
@@ -103,20 +106,20 @@ export class StaffRepository {
   async createStaff(input: Omit<StaffInput, 'password'>, passwordHash: string, actorId: string) {
     const id = randomUUID();
     await this.transaction(async (db) => {
-      await this.insertAccount(db, id, input, passwordHash);
+      await this.insertAccount(db, id, input, passwordHash,true);
       for (const branchId of input.branchIds) {
         await db.execute('INSERT INTO staff_branches (staff_id, branch_id) VALUES (?, ?)', [id, branchId]);
       }
       await this.audit(db, actorId, 'staff.created', id);
     });
-    return { id, ...input, instructorTitle: input.role === 'instructor' ? input.instructorTitle ?? 'instructor' : null };
+    return { id, ...input, mustChangePassword:true, instructorTitle: input.role === 'instructor' ? input.instructorTitle ?? 'instructor' : null };
   }
 
   async updateStaff(id: string, input: StaffEdit, actor: string) {
     const instructorTitle = input.role === 'instructor' ? input.instructorTitle ?? 'instructor' : null;
     await this.transaction(async (db) => {
-      const [accounts] = await db.execute<(RowDataPacket & { id: string; role: StaffRole; email: string })[]>(
-        'SELECT id,role,email FROM staff_accounts WHERE id IN (?,?) ORDER BY id FOR UPDATE', [id, actor],
+      const [accounts] = await db.execute<(RowDataPacket & { id: string; role: StaffRole; email: string; mobile:string|null })[]>(
+        'SELECT id,role,email,mobile FROM staff_accounts WHERE id IN (?,?) ORDER BY id FOR UPDATE', [id, actor],
       );
       if (accounts.find((account) => account.id === actor)?.role !== 'owner') throw new ForbiddenException('Owner access is required.');
       const current = accounts.find((account) => account.id === id);
@@ -139,17 +142,20 @@ export class StaffRepository {
           throw new ConflictException('Resolve the account’s training assignments, upcoming sessions, or active vehicle handovers before changing access.');
         }
       }
-      await db.execute('UPDATE staff_accounts SET email=?,display_name=?,role=?,instructor_title=? WHERE id=?',
-        [input.email, input.displayName, input.role, instructorTitle, id]);
+      const mobile=input.mobile ?? current.mobile;
+      await db.execute('UPDATE staff_accounts SET email=?,mobile=?,display_name=?,role=?,instructor_title=? WHERE id=?',
+        [input.email,mobile,input.displayName,input.role,instructorTitle,id]);
+      if (mobile) await recordOwnerContactEdit(db,'staff',id,'mobile',current.mobile,mobile,actor);
       await recordOwnerContactEdit(db, 'staff', id, 'email', current.email, input.email, actor);
       for (const branch of removed) await db.execute('DELETE FROM staff_branches WHERE staff_id=? AND branch_id=?', [id, branch]);
       for (const branch of added) await db.execute('INSERT INTO staff_branches (staff_id,branch_id) VALUES (?,?)', [id, branch]);
-      if (current.role !== input.role || current.email !== input.email || removed.length || added.length) {
+      if (current.role !== input.role || current.email !== input.email || current.mobile !== mobile || removed.length || added.length) {
         await db.execute('DELETE FROM staff_sessions WHERE staff_id=?', [id]);
       }
       await this.audit(db, actor, 'staff.updated', id);
     });
-    return { id, ...input, instructorTitle };
+    const [[updated]]=await this.connections.mysql.execute<(RowDataPacket & {mobile:string|null;mustChangePassword:boolean|number})[]>('SELECT mobile,must_change_password AS mustChangePassword FROM staff_accounts WHERE id=?',[id]);
+    return { id, ...input, mobile:updated.mobile,mustChangePassword:updated.mustChangePassword, instructorTitle };
   }
 
   async listStudents({ search, branch, before }: StudentDirectoryQuery) {
@@ -231,10 +237,51 @@ export class StaffRepository {
     }
   }
 
-  private async insertAccount(db: PoolConnection, id: string, input: Omit<StaffInput, 'password'>, passwordHash: string) {
+  async passwordCredential(tokenHash:string) {
+    const [[account]]=await this.connections.mysql.execute<(RowDataPacket & {id:string;passwordHash:string;pending:number})[]>(`SELECT a.id,a.password_hash AS passwordHash,a.must_change_password AS pending FROM staff_accounts a JOIN staff_sessions s ON s.staff_id=a.id WHERE s.token_hash=? AND s.expires_at>UTC_TIMESTAMP()`,[tokenHash]);
+    return account;
+  }
+
+  async changeFirstPassword(id:string,tokenHash:string,previousHash:string,passwordHash:string) {
+    await this.transaction(async db=>{
+      const [[account]]=await db.execute<RowDataPacket[]>('SELECT id FROM staff_accounts WHERE id=? AND must_change_password=TRUE AND password_hash=? FOR UPDATE',[id,previousHash]);
+      const [[session]]=await db.execute<RowDataPacket[]>('SELECT token_hash FROM staff_sessions WHERE staff_id=? AND token_hash=? AND expires_at>UTC_TIMESTAMP() FOR UPDATE',[id,tokenHash]);
+      if (!account || !session) throw new ForbiddenException('Sign in again with your staff account.');
+      await db.execute('UPDATE staff_accounts SET password_hash=?,must_change_password=FALSE WHERE id=?',[passwordHash,id]);
+      await db.execute('DELETE FROM staff_sessions WHERE staff_id=?',[id]);
+      await this.audit(db,id,'staff.temporary_password_changed',id);
+    });
+  }
+
+  async replaceTemporaryPassword(id:string,passwordHash:string,actor:string) {
+    let contact:{email:string;mobile:string}|undefined;
+    await this.transaction(async db=>{
+      const [[account]]=await db.execute<(RowDataPacket & {email:string;mobile:string|null;pending:number})[]>('SELECT email,mobile,must_change_password AS pending FROM staff_accounts WHERE id=? FOR UPDATE',[id]);
+      if (!account?.pending || !account.mobile) throw new ConflictException('This staff account is not awaiting a temporary password change.');
+      await db.execute('UPDATE staff_accounts SET password_hash=? WHERE id=?',[passwordHash,id]);
+      await db.execute('DELETE FROM staff_sessions WHERE staff_id=?',[id]);
+      await this.audit(db,actor,'staff.temporary_password_replaced',id);
+      contact={email:account.email,mobile:account.mobile};
+    });
+    return contact!;
+  }
+
+  async bootstrapMobile(email:string,mobile:string) {
+    await this.transaction(async db=>{
+      const [[owner]]=await db.execute<RowDataPacket[]>("SELECT id FROM staff_accounts WHERE role='owner' AND email=? FOR UPDATE",[email]);
+      if (!owner) throw new NotFoundException('Owner account not found.');
+      const [result]=await db.execute<ResultSetHeader>('UPDATE staff_accounts SET mobile=? WHERE id=? AND mobile IS NULL',[mobile,owner.id]);
+      if (result.affectedRows!==1) throw new ConflictException('The owner already has a registered mobile number.');
+      await recordOwnerContactEdit(db,'staff',owner.id,'mobile',null,mobile,owner.id);
+      await db.execute('DELETE FROM staff_sessions WHERE staff_id=?',[owner.id]);
+      await this.audit(db,owner.id,'staff.mobile_bootstrap',owner.id);
+    });
+  }
+
+  private async insertAccount(db: PoolConnection, id: string, input: Omit<StaffInput, 'password'>, passwordHash: string, temporary=false) {
     await db.execute(
-      'INSERT INTO staff_accounts (id, email, display_name, role, password_hash, instructor_title) VALUES (?, ?, ?, ?, ?, ?)',
-      [id, input.email, input.displayName, input.role, passwordHash, input.instructorTitle ?? null],
+      'INSERT INTO staff_accounts (id, email, display_name, role, password_hash, instructor_title, mobile,must_change_password) VALUES (?, ?, ?, ?, ?, ?, ?,?)',
+      [id, input.email, input.displayName, input.role, passwordHash, input.instructorTitle ?? null,input.mobile,temporary],
     );
   }
 

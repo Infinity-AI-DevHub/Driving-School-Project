@@ -1,3 +1,4 @@
+import { MailService } from './mail';
 import { Injectable, Module, ServiceUnavailableException } from '@nestjs/common';
 import { config } from '../infrastructure/config';
 import { TextLkGateway } from './textlk';
@@ -18,5 +19,5 @@ export class SmsService {
   }
 }
 
-@Module({ providers: [SmsService], exports: [SmsService] })
+@Module({ providers: [SmsService,MailService], exports: [SmsService,MailService] })
 export class MessagingModule {}

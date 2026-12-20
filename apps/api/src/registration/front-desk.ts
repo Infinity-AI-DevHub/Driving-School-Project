@@ -1,3 +1,4 @@
+import { CredentialsDelivery } from '../messaging/credentials-delivery';
 import { SmsService } from '../messaging/messaging.module';
 import { config } from '../infrastructure/config';
 import { hashPassword } from '../auth/credentials';
@@ -69,7 +70,7 @@ const receiptFields = `CAST(p.receipt_number AS CHAR) AS receipt, p.kind, p.meth
 
 @Injectable()
 export class FrontDeskRecords {
-  constructor(private readonly connections: Connections, private readonly sms: SmsService) {}
+  constructor(private readonly connections: Connections, private readonly sms: SmsService,private readonly credentials?:CredentialsDelivery) {}
 
   private async transaction<T>(work: (db: PoolConnection) => Promise<T>) {
     const db = await this.connections.mysql.getConnection();
@@ -87,11 +88,12 @@ export class FrontDeskRecords {
   }
 
   private async learner(branch: string, id: string, db = this.connections.mysql as PoolConnection | Connections['mysql'], lock = false) {
-    const [[row]] = await db.execute<(RowDataPacket & { name: string; hasLicence: number; requiresGs:number; requiresServiceLetter:number; fee: string | null; personalPhone: string | null; medium: string | null })[]>(`
+    const [[row]] = await db.execute<(RowDataPacket & { name: string; hasLicence: number; requiresGs:number; requiresServiceLetter:number; fee: string | null; personalPhone: string | null; email:string|null; medium: string | null })[]>(`
       SELECT full_name AS name, JSON_UNQUOTE(JSON_EXTRACT(application,'$.hasLicence'))='true' AS hasLicence,
         COALESCE(JSON_EXTRACT(application,'$.requiresGs')=TRUE,0) AS requiresGs,
         COALESCE(JSON_EXTRACT(application,'$.requiresServiceLetter')=TRUE,0) AS requiresServiceLetter,
         JSON_UNQUOTE(JSON_EXTRACT(application,'$.personalPhone')) AS personalPhone,
+        NULLIF(JSON_UNQUOTE(JSON_EXTRACT(application,'$.email')),'null') AS email,
         JSON_UNQUOTE(JSON_EXTRACT(application,'$.theoryMedium')) AS medium,
         JSON_UNQUOTE(JSON_EXTRACT(application,'$.pricing.total')) AS fee
       FROM learner_registrations WHERE id=? AND branch_id=? ${lock ? 'FOR UPDATE' : ''}`, [id, branch]);
@@ -175,7 +177,7 @@ export class FrontDeskRecords {
 
   async createStudentAccount(branch: string, id: string, actor: string, password: string, replaceTemporary = false) {
     const passwordHash = await hashPassword(password);
-    let delivery: { recipient: string; medium: string | null };
+    let delivery: { recipient: string; email:string|null; medium: string | null };
     try {
       delivery = await this.transaction(async (db) => {
         const learner = await this.learner(branch,id,db,true);
@@ -195,17 +197,18 @@ export class FrontDeskRecords {
             [id,mobile,passwordHash]);
         }
         await this.audit(db,actor,replaceTemporary ? 'student.temporary_password_replaced' : 'student.account_created',id);
-        return { recipient: mobile, medium: learner.medium };
+        return { recipient:mobile,email:learner.email,medium:learner.medium };
       });
     } catch (error) {
       if ((error as { code?: string })?.code === 'ER_DUP_ENTRY') throw new ConflictException('This mobile number already belongs to a student account.');
       throw error;
     }
-    if (!this.sms.enabled) return { smsStatus:'disabled' as const };
+    if (this.credentials) return this.credentials.student(delivery.email,delivery.recipient,delivery.medium,password);
+    if (!this.sms.enabled) return { smsStatus:'disabled' as const,emailStatus:'disabled' as const };
     const loginUrl = config.STUDENT_LOGIN_URL ?? new URL('/login',config.WEB_ORIGIN).href;
     const message = studentLogin(delivery.medium, loginUrl, '0'+delivery.recipient.slice(2), password);
     const outcome = await this.sms.getGateway().send(delivery.recipient,message);
-    return { smsStatus:outcome.status };
+    return { smsStatus:outcome.status,emailStatus:'disabled' as const };
   }
 
   updateChecklist(branch: string, id: string, actor: string, input: z.infer<typeof checklistInput>) {

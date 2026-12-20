@@ -1,3 +1,4 @@
+const { verifiedStaffLogin } = require('./staff-otp-login.cjs');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { test } = require('node:test');
@@ -17,8 +18,7 @@ function request(path, { method = 'GET', cookie, body } = {}) {
 async function signIn(email) {
   assert.ok(email && password, 'Configure disposable registration test accounts.');
   const response = await request('/staff/login', { method: 'POST', body: { email, password } });
-  assert.equal(response.status, 204);
-  return response.headers.get('set-cookie').split(';')[0];
+  return verifiedStaffLogin(response,body=>request('/staff/login/verify',{method:'POST',body}),email);
 }
 
 test('online payments remain disabled while a provider is pending', async () => {

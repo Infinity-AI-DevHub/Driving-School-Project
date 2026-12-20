@@ -11,7 +11,7 @@ import { Connections } from '../infrastructure/connections';
 import { hashPassword } from '../auth/credentials';
 import { sriLankanMobile } from '../messaging/textlk';
 import { registrationIdSchema } from '../registration/contracts';
-import { passwordSchema, staffSchema } from './contracts';
+import { emailSchema,passwordSchema, staffMobileSchema, staffSchema } from './contracts';
 import { StaffRepository } from './repository';
 
 async function migrate() {
@@ -63,11 +63,12 @@ async function initializeOwner() {
   const parsed = staffSchema.safeParse({
     email: process.argv[3],
     displayName: process.argv[4],
-    password,
+    password:passwordSchema.parse(password),
+    mobile:process.argv[5],
     role: 'owner',
     branchIds: [],
   });
-  if (!parsed.success) throw new Error('Provide an email, display name and password of 15 to 128 characters');
+  if (!parsed.success) throw new Error('Provide an email, display name, Sri Lankan mobile number and password of 15 to 128 characters');
 
   const connections = new Connections();
   try {
@@ -124,13 +125,24 @@ async function initializeAttendanceKiosk() {
   }
 }
 
+async function bootstrapOwnerMobile() {
+  const email=emailSchema.parse(process.argv[3]);
+  const mobile=staffMobileSchema.parse(process.argv[4]);
+  const connections=new Connections();
+  try {
+    await new StaffRepository(connections).bootstrapMobile(email,mobile);
+    process.stdout.write('Owner mobile number registered\n');
+  } finally { await connections.onApplicationShutdown(); }
+}
+
 async function main() {
   switch (process.argv[2]) {
     case 'migrate': return migrate();
     case 'owner': return initializeOwner();
+    case 'owner-mobile': return bootstrapOwnerMobile();
     case 'test-student': return initializeTestStudent();
     case 'attendance': return initializeAttendanceKiosk();
-    default: throw new Error('Use the migrate, owner, test-student or attendance command');
+    default: throw new Error('Use the migrate, owner, owner-mobile, test-student or attendance command');
   }
 }
 

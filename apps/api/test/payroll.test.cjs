@@ -1,3 +1,4 @@
+const { verifiedStaffLogin } = require('./staff-otp-login.cjs');
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { calculatePay, monthWindow, summarizeAttendance } = require('../dist/hr/calculation');
@@ -59,8 +60,7 @@ test('payroll routes reject unauthenticated and non-owner requests', {
   const session = await fetch(api + '/staff/login', {
     method: 'POST', headers, body: JSON.stringify({ email: process.env.HR_TEST_STAFF, password: process.env.HR_TEST_PASSWORD }),
   });
-  assert.equal(session.status, 204);
-  const cookie = session.headers.get('set-cookie').split(';')[0];
+  const cookie=await verifiedStaffLogin(session,body=>fetch(api+'/staff/login/verify',{method:'POST',headers,body:JSON.stringify(body)}),process.env.HR_TEST_STAFF);
   const prefix = api + '/staff/hr/2026-11';
   try {
     assert.equal((await fetch(prefix)).status, 401);

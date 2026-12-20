@@ -1,0 +1,172 @@
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const { randomUUID } = require('node:crypto');
+const { createClient } = require('redis');
+const { StaffOtp } = require('../dist/staff/otp');
+const { StaffAuth } = require('../dist/staff/auth');
+const { digest, hashPassword } = require('../dist/auth/credentials');
+const { credentialEmail, staffOtpEmail } = require('../dist/messaging/email-templates');
+const { CredentialsDelivery } = require('../dist/messaging/credentials-delivery');
+const { StaffOtpDelivery } = require('../dist/messaging/staff-otp-delivery');
+
+test('credential emails contain all required details, localized instructions and escaped credentials', () => {
+  for (const medium of ['en', 'si', 'ta']) {
+    const student = credentialEmail('student', medium, 'https://app.ruwansiri.com/login', 'learner@example.test', '0711234567', 'Temp<&>123');
+    assert.match(student.html, new RegExp('lang="' + medium + '"'));
+    for (const value of ['https://app.ruwansiri.com/login','learner@example.test','0711234567','15–128','https://ruwansiri.com','https://iinfinityai.com','Infinity AI (Pvt) Ltd']) {
+      assert.ok(student.html.includes(value), value);
+      assert.ok(student.text.includes(value), value);
+    }
+    assert.ok(student.html.includes('Temp&lt;&amp;&gt;123'));
+    assert.ok(student.html.includes('cid:ruwansiri-car'));
+    assert.equal((student.html.match(/<section lang=/g) || []).length, 1);
+  }
+  const staff = credentialEmail('staff','en','https://app.ruwansiri.com','staff@example.test','0711234567','Temporary123');
+  for (const language of ['en','si','ta']) assert.ok(staff.html.includes('<section lang="' + language + '"'));
+  assert.ok(staff.text.includes('staff@example.test'));
+  assert.ok(staff.text.includes('six-digit OTP'));
+  assert.ok(staff.text.includes('attendance'));
+  const otp = staffOtpEmail('012345');
+  assert.ok(otp.html.includes('012345'));
+  assert.ok(otp.html.includes('https://iinfinityai.com'));
+  assert.ok(otp.text.includes('https://ruwansiri.com'));
+});
+
+test('credential delivery uses both independent channels and OTP requires both providers', async () => {
+  let smsBody, mailBody;
+  const sms = { enabled:true, getGateway:()=>({send:async (_recipient,body)=>{smsBody=body;return {status:'accepted'};}}) };
+  const mail = { enabled:true, send:async (_recipient,_subject,text,html)=>{mailBody={text,html};return 'accepted';} };
+  const service = new CredentialsDelivery(sms,mail);
+  assert.deepEqual(await service.student('student@example.test','94711234567','ta','Temporary123'),{smsStatus:'accepted',emailStatus:'accepted'});
+  assert.ok(mailBody.html.includes('lang="ta"'));
+  assert.match(smsBody, /[\u0b80-\u0bff]/);
+  await new StaffOtpDelivery(sms,mail).send('staff@example.test','94711234567','012345');
+  assert.ok(smsBody.includes('012345'));
+  assert.ok(mailBody.text.includes('012345'));
+  await assert.rejects(new StaffOtpDelivery(sms,{...mail,send:async()=> 'failed'}).send('staff@example.test','94711234567','012345'), {status:503});
+});
+
+test('staff password alone creates no session; Redis OTP is one-time with bounded attempts and temporary password gate', async () => {
+  const publisher = createClient({url:process.env.REDIS_URL, socket:{connectTimeout:2000,reconnectStrategy:false}});
+  publisher.on('error',()=>{});
+  await publisher.connect();
+  try {
+    const id=randomUUID(), email=id+'@example.test', password='temporary-password';
+    const account={id,email,mobile:'94711234567',passwordHash:await hashPassword(password),role:'owner',branchIds:[],mustChangePassword:true};
+    let code, session;
+    const repository={
+      findCredential:async candidate=>candidate===email?account:undefined,
+      startSession:async (_id,token)=>{session=token;return true;},
+      findSession:async token=>token===session?account:null,
+      passwordCredential:async token=>token===session?{id,passwordHash:account.passwordHash,pending:account.mustChangePassword}:undefined,
+      changeFirstPassword:async (_id,_token,_oldHash,newHash)=>{account.passwordHash=newHash;account.mustChangePassword=false;session=undefined;}
+    };
+    const conn={publisher};
+    const otp=new StaffOtp(conn,{send:async (_email,_mobile,value)=>{code=value;}});
+    const auth=new StaffAuth(repository,conn,otp);
+    const ip='test-'+id;
+    const challenge=await auth.signIn(email,password,ip);
+    assert.equal(session,undefined);
+    assert.equal(challenge.expiresIn,300);
+    assert.match(code,/^\d{6}$/);
+    await assert.rejects(auth.verifySignIn(challenge.challenge,code==='000000'?'111111':'000000',ip),{status:401});
+    const results=await Promise.allSettled([auth.verifySignIn(challenge.challenge,code,ip),auth.verifySignIn(challenge.challenge,code,ip)]);
+    assert.equal(results.filter(result=>result.status==='fulfilled').length,1);
+    const token=results.find(result=>result.status==='fulfilled').value;
+    assert.equal(session,digest(token));
+    assert.deepEqual(await auth.passwordStatus(token),{mustChangePassword:true});
+    await assert.rejects(auth.getIdentity(token),{status:403});
+    await assert.rejects(auth.changeFirstPassword(token,password),{status:400});
+    await auth.changeFirstPassword(token,'A completely new password');
+    await assert.rejects(auth.getIdentity(token),{status:401});
+    await publisher.del('ruwansiri:staff-otp:cooldown:'+id);
+    const second=await auth.signIn(email,'A completely new password',ip);
+    const wrong=code==='000000'?'111111':'000000';
+    for(let attempt=0;attempt<5;attempt++) await assert.rejects(auth.verifySignIn(second.challenge,wrong,ip),{status:401});
+    await assert.rejects(auth.verifySignIn(second.challenge,code,ip),{status:401});
+  } finally { await publisher.quit(); }
+});
+
+test('migration and real staff repository enforce new staff contact and password lifecycle', async () => {
+  const mysql = require('mysql2/promise');
+  const { readdir, readFile } = require('node:fs/promises');
+  const { join } = require('node:path');
+  const { StaffRepository } = require('../dist/staff/repository');
+  const uri = new URL(process.env.DATABASE_URL);
+  assert.ok(['localhost','127.0.0.1','[::1]'].includes(uri.hostname), 'Use a local test database');
+  const schema = 'staff_otp_test_' + randomUUID().replaceAll('-','');
+  const admin = await mysql.createConnection(uri.toString());
+  let db, created = false;
+  try {
+    await admin.query('CREATE DATABASE `' + schema + '` DEFAULT COLLATE utf8mb4_0900_ai_ci');
+    created = true;
+    uri.pathname = '/' + schema;
+    db = mysql.createPool({uri:uri.toString(),multipleStatements:true});
+    const migrations = join(__dirname,'../migrations');
+    for (const file of (await readdir(migrations)).filter(name=>/^\d+_.*\.sql$/.test(name)).sort()) {
+      await db.query(await readFile(join(migrations,file),'utf8'));
+    }
+    const repo = new StaffRepository({mysql:db});
+    await repo.initializeOwner({email:'owner@example.test',displayName:'Owner',mobile:'94711111111',role:'owner',branchIds:[]},await hashPassword('Owner example password'));
+    const owner = await repo.findCredential('owner@example.test');
+    const staff = await repo.createStaff({email:'new@example.test',displayName:'New owner',mobile:'94722222222',role:'owner',branchIds:[]},await hashPassword('Temporary example password'),owner.id);
+    const credential = await repo.findCredential(staff.email);
+    assert.equal(credential.mobile,'94722222222');
+    assert.equal(await repo.startSession(staff.id,'a'.repeat(64),3600,staff.email,credential.passwordHash,'94733333333'),false);
+    assert.equal(await repo.startSession(staff.id,'b'.repeat(64),3600,staff.email,credential.passwordHash,'94722222222'),true);
+    const identity = await repo.findSession('b'.repeat(64));
+    assert.equal(Boolean(identity.mustChangePassword),true);
+    await repo.changeFirstPassword(staff.id,'b'.repeat(64),credential.passwordHash,await hashPassword('New secure example password'));
+    assert.equal(await repo.findSession('b'.repeat(64)),null);
+    assert.equal(Boolean((await repo.listStaff()).find(item=>item.id===staff.id).mustChangePassword),false);
+    await db.execute('UPDATE staff_accounts SET mobile=NULL WHERE id=?',[owner.id]);
+    await repo.bootstrapMobile(owner.email,'94711111111');
+    assert.equal((await repo.findCredential(owner.email)).mobile,'94711111111');
+    // Run the actual HTTP controllers against the disposable schema, with delivery intercepted.
+    const { config } = require('../dist/infrastructure/config');
+    const { NestFactory } = require('@nestjs/core');
+    const { StaffModule } = require('../dist/staff/staff.module');
+    const { InfrastructureModule } = require('../dist/infrastructure/infrastructure.module');
+    const { Connections } = require('../dist/infrastructure/connections');
+    const originalUrl=config.DATABASE_URL;
+    config.DATABASE_URL=uri.toString();
+    let app;
+    try {
+      app=await NestFactory.create({module:class StaffTestModule{},imports:[InfrastructureModule,StaffModule]},{logger:false,abortOnError:false});
+      const connection=app.get(Connections);
+      await connection.connectRedis();
+      let deliveredCode;
+      app.get(StaffOtpDelivery).send=async (_email,_mobile,code)=>{deliveredCode=code;};
+      await app.listen(0,'127.0.0.1');
+      const url=await app.getUrl();
+      const request=(path,body,cookie)=>fetch(url+'/staff/'+path,{
+        method:body?'POST':'GET',
+        headers:{Origin:config.WEB_ORIGIN,'Content-Type':'application/json',...(cookie&&{Cookie:cookie})},
+        ...(body&&{body:JSON.stringify(body)})
+      });
+      const login=await request('login',{email:staff.email,password:'New secure example password'});
+      assert.equal(login.status,200);
+      assert.equal(login.headers.get('set-cookie'),null);
+      const {challenge}=await login.json();
+      assert.equal((await request('me')).status,401);
+      const verified=await request('login/verify',{challenge,code:deliveredCode});
+      assert.equal(verified.status,204);
+      const cookie=verified.headers.get('set-cookie').split(';')[0];
+      assert.equal((await request('me',null,cookie)).status,403);
+      assert.equal((await request('profile-photo',null,cookie)).status,200);
+      const jpeg=await require('sharp')({create:{width:320,height:320,channels:3,background:'#b0b0b0'}}).jpeg().toBuffer();
+      assert.equal((await request('profile-photo',{jpeg:jpeg.toString('base64')},cookie)).status,204);
+      assert.equal((await request('me',null,cookie)).status,200);
+      assert.equal((await request('logout',{},cookie)).status,204);
+      assert.equal((await request('me',null,cookie)).status,401);
+    } finally {
+      if (app) await app.close();
+      config.DATABASE_URL=originalUrl;
+    }
+
+  } finally {
+    if (db) await db.end();
+    if (created) await admin.query('DROP DATABASE `' + schema + '`');
+    await admin.end();
+  }
+});

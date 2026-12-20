@@ -1,3 +1,4 @@
+const { verifiedStaffLogin } = require('./staff-otp-login.cjs');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { test } = require('node:test');
@@ -16,8 +17,7 @@ function request(path, { method = 'GET', cookie, body } = {}) {
 async function signIn(email, password) {
   assert.ok(email && password, 'Configure disposable pricing test accounts.');
   const result = await request('/staff/login', { method: 'POST', body: { email, password } });
-  assert.equal(result.status, 204);
-  return result.headers.get('set-cookie').split(';')[0];
+  return verifiedStaffLogin(result,body=>request('/staff/login/verify',{method:'POST',body}),email);
 }
 
 test('pricing permissions, chart amounts, and historical registration snapshots', async () => {
