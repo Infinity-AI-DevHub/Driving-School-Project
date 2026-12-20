@@ -10,29 +10,31 @@ import { StaffAuth } from '../staff/auth';
 import { parse, sessionToken, verifyOrigin } from '../staff/http';
 import { StaffModule } from '../staff/staff.module';
 import { noticesEnabled, school } from './learner-notices';
+import { bookingMessage, instalmentReminder, learnerMessage, smsMedium } from './sms-templates';
 import { MessagingModule, SmsService } from './messaging.module';
 import { sriLankanMobile } from './textlk';
 
 const recipients = z.object({ studentIds: z.array(registrationIdSchema).max(50), numbers: z.array(z.string().trim().min(1).max(30)).max(50) }).strict();
-const draft = recipients.extend({ message: z.string().trim().min(1).max(480) }).strict();
+const draft = recipients.extend({ message: z.string().trim().min(1).max(480), medium:z.enum(['en','si','ta']).optional() }).strict();
 const submit = draft.extend({ id: z.uuid(), confirmed: z.literal(true), reviewedNumbers: z.array(z.string().regex(/^947\d{8}$/)).min(1).max(50) }).strict();
-const directoryQuery = z.object({ search: z.string().trim().max(160).default(''), branch: z.uuid().optional() }).strict();
+const directoryQuery = z.object({ search: z.string().trim().max(160).default(''), branch: z.uuid().optional(), medium:z.enum(['en','si','ta']).optional() }).strict();
 type Recipient = { number: string; studentId: string | null; name: string | null };
-type StudentRow = RowDataPacket & { id: string; name: string; number: string | null; branch: string };
+type StudentRow = RowDataPacket & { id: string; name: string; number: string | null; branch: string; medium: string | null };
 type Dispatch = RowDataPacket & { id: string; eventKey: string; recipient: string | null; registrationId: string | null; category: string; message: string; bookingId: string | null;
   expectedStart: string | null; expectedCancelled: number | null };
 const studentFields = `CAST(r.id AS CHAR) AS id,r.full_name AS name,b.name AS branch,
- NULLIF(JSON_UNQUOTE(JSON_EXTRACT(r.application,'$.personalPhone')),'null') AS number`;
-const localTime = new Intl.DateTimeFormat('en-LK',{ timeZone:'Asia/Colombo',dateStyle:'medium',timeStyle:'short' });
+ NULLIF(JSON_UNQUOTE(JSON_EXTRACT(r.application,'$.personalPhone')),'null') AS number,
+ JSON_UNQUOTE(JSON_EXTRACT(r.application,'$.theoryMedium')) AS medium`;
 
 const colomboDate = new Intl.DateTimeFormat('en-CA',{ timeZone:'Asia/Colombo',dateStyle:'short' });
 const colomboHour = new Intl.DateTimeFormat('en-GB',{ timeZone:'Asia/Colombo',hour:'numeric',hourCycle:'h23' });
-type InstalmentPlan = RowDataPacket & { id:string; revision:number; schedule:{ dueOn:string; amount:number }[]; baseline:number|string; paid:number|string };
+type InstalmentPlan = RowDataPacket & { id:string; revision:number; schedule:{ dueOn:string; amount:number }[] | string; baseline:number|string; paid:number|string; medium:string|null };
 const planFields = `CAST(p.registration_id AS CHAR) AS id,p.revision,p.schedule,p.baseline_paid_cents AS baseline,
   COALESCE((SELECT SUM(lp.amount_cents) FROM learner_payments lp WHERE lp.registration_id=p.registration_id),0) AS paid`;
 function instalmentOpen(plan: InstalmentPlan, date: string) {
-  return Array.isArray(plan.schedule) && plan.schedule.some((item) => item.dueOn===date) &&
-    plan.schedule.filter((item) => item.dueOn<=date).reduce((sum,item) => sum+item.amount,0) > Number(plan.paid)-Number(plan.baseline);
+  const schedule = typeof plan.schedule === 'string' ? JSON.parse(plan.schedule) as {dueOn:string;amount:number}[] : plan.schedule;
+  return Array.isArray(schedule) && schedule.some((item) => item.dueOn===date) &&
+    schedule.filter((item) => item.dueOn<=date).reduce((sum,item) => sum+item.amount,0) > Number(plan.paid)-Number(plan.baseline);
 }
 const unapprovedMovement = `g.last_fix BETWEEN UTC_TIMESTAMP()-INTERVAL 2 MINUTE AND UTC_TIMESTAMP()
   AND JSON_EXTRACT(g.last_position,'$.speed')>10
@@ -63,13 +65,14 @@ export class SmsCenter implements OnModuleInit, OnModuleDestroy {
   }
   onModuleDestroy() { this.stopping = true; clearInterval(this.timer); }
 
-  async directory({ search, branch }: z.infer<typeof directoryQuery>) {
+  async directory({ search, branch, medium }: z.infer<typeof directoryQuery>) {
     const id = /^(?:RS-)?0*([1-9]\d{0,19})$/i.exec(search)?.[1] ?? '';
     const [rows] = await this.connections.mysql.execute<StudentRow[]>(
       `SELECT ${studentFields} FROM learner_registrations r JOIN branches b ON b.id=r.branch_id
        WHERE TRUE ${branch ? 'AND r.branch_id=?' : ''} ${search ? 'AND (LOCATE(?,r.full_name)>0 OR CAST(r.id AS CHAR)=?)' : ''}
-       ORDER BY r.id DESC LIMIT 30`, [...(branch?[branch]:[]),...(search?[search,id]:[])]);
-    return rows.map((row) => ({ ...row, number: sriLankanMobile(row.number ?? '') }));
+       ${medium ? "AND CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(r.application,'$.theoryMedium')) IN ('si','ta') THEN JSON_UNQUOTE(JSON_EXTRACT(r.application,'$.theoryMedium')) ELSE 'en' END=?" : ''}
+       ORDER BY r.id DESC LIMIT 30`, [...(branch?[branch]:[]),...(search?[search,id]:[]),...(medium?[medium]:[])]);
+    return rows.map((row) => ({ ...row, number: sriLankanMobile(row.number ?? ''), medium: smsMedium(row.medium) }));
   }
 
   async preview(input: z.infer<typeof draft>) {
@@ -80,6 +83,7 @@ export class SmsCenter implements OnModuleInit, OnModuleDestroy {
         `SELECT ${studentFields} FROM learner_registrations r JOIN branches b ON b.id=r.branch_id WHERE r.id IN (?) ORDER BY r.id`, [ids]);
       if (rows.length !== ids.length) throw new BadRequestException('A selected registration is no longer available.');
       for (const row of rows) {
+        if (input.medium && smsMedium(row.medium)!==input.medium) throw new BadRequestException('The selected student has a different registered medium.');
         const number = sriLankanMobile(row.number ?? '');
         if (!number) throw new BadRequestException(`${row.name} has no valid Sri Lankan mobile number.`);
         found.set(number,{ number,studentId:row.id,name:row.name });
@@ -97,7 +101,7 @@ export class SmsCenter implements OnModuleInit, OnModuleDestroy {
   async submit(owner: string, input: z.infer<typeof submit>) {
     this.gateway.getGateway();
     const requestHash = createHash('sha256').update(JSON.stringify([owner,input.message,[...new Set(input.studentIds)].sort(),
-      [...new Set(input.numbers.map((number) => sriLankanMobile(number)))].sort()])).digest('hex');
+      [...new Set(input.numbers.map((number) => sriLankanMobile(number)))].sort(),...(input.medium?[input.medium]:[])])).digest('hex');
     const db = await this.connections.mysql.getConnection();
     try {
       await db.beginTransaction();
@@ -141,10 +145,11 @@ export class SmsCenter implements OnModuleInit, OnModuleDestroy {
   }
 
   private async scheduleReminders() {
-    const [rows] = await this.connections.mysql.execute<(RowDataPacket & { id:string; registration:string; at:string; stamp:string })[]>(
+    const [rows] = await this.connections.mysql.execute<(RowDataPacket & { id:string; registration:string; at:string; stamp:string; medium:string|null })[]>(
       `SELECT b.id,CAST(b.registration_id AS CHAR) AS registration,DATE_FORMAT(s.starts_at,'%Y-%m-%dT%H:%i:%sZ') AS at,
-       DATE_FORMAT(s.starts_at,'%Y-%m-%d %H:%i:%s') AS stamp
-       FROM training_bookings b JOIN training_slots s ON s.id=b.slot_id
+       DATE_FORMAT(s.starts_at,'%Y-%m-%d %H:%i:%s') AS stamp,
+       JSON_UNQUOTE(JSON_EXTRACT(r.application,'$.theoryMedium')) AS medium
+       FROM training_bookings b JOIN training_slots s ON s.id=b.slot_id JOIN learner_registrations r ON r.id=b.registration_id
        WHERE s.cancelled_at IS NULL AND b.started_at IS NULL AND b.booked_at<UTC_TIMESTAMP()-INTERVAL 30 MINUTE
        AND s.starts_at BETWEEN UTC_TIMESTAMP()+INTERVAL 1 HOUR AND UTC_TIMESTAMP()+INTERVAL 24 HOUR
        AND NOT EXISTS(SELECT 1 FROM sms_outbox WHERE event_key=CONCAT('lesson-reminder:',b.id,':',DATE_FORMAT(s.starts_at,'%Y-%m-%dT%H:%i:%sZ')))
@@ -154,7 +159,7 @@ export class SmsCenter implements OnModuleInit, OnModuleDestroy {
         `INSERT INTO sms_outbox (event_key,category,registration_id,message,due_at,expires_at,booking_id,expected_start,expected_cancelled)
          VALUES (?,'lesson_reminder',?,?,UTC_TIMESTAMP(),?,?,?,FALSE)
          ON DUPLICATE KEY UPDATE event_key=sms_outbox.event_key`,
-        [`lesson-reminder:${row.id}:${row.at}`,row.registration,school+`Reminder: your lesson is on ${localTime.format(new Date(row.at))}. Bring your student ID.`,
+        [`lesson-reminder:${row.id}:${row.at}`,row.registration,learnerMessage(row.medium,bookingMessage(row.at,'reminder')),
           row.stamp,row.id,row.stamp]);
     }
   }
@@ -167,7 +172,8 @@ export class SmsCenter implements OnModuleInit, OnModuleDestroy {
       const suffix=offset === 0 ? ':today' : '';
       const expires=colomboDate.format(new Date(now.getTime()+86400_000));
       const [plans]=await db.execute<InstalmentPlan[]>(
-        `SELECT ${planFields} FROM learner_payment_plans p
+        `SELECT ${planFields}, JSON_UNQUOTE(JSON_EXTRACT(r.application,'$.theoryMedium')) AS medium FROM learner_payment_plans p
+         JOIN learner_registrations r ON r.id=p.registration_id
          WHERE p.revision=(SELECT MAX(revision) FROM learner_payment_plans WHERE registration_id=p.registration_id)
          AND JSON_SEARCH(p.schedule,'one',?,NULL,'$[*].dueOn') IS NOT NULL
          AND (SELECT COALESCE(SUM(lp.amount_cents),0) FROM learner_payments lp WHERE lp.registration_id=p.registration_id)
@@ -182,7 +188,7 @@ export class SmsCenter implements OnModuleInit, OnModuleDestroy {
           `INSERT INTO sms_outbox (event_key,category,registration_id,message,due_at,expires_at)
            VALUES (?,'instalment_reminder',?,?,UTC_TIMESTAMP(),? - INTERVAL 330 MINUTE)
            ON DUPLICATE KEY UPDATE event_key=sms_outbox.event_key`,
-          [`instalment:${plan.id}:${plan.revision}:${date}${suffix}`,plan.id,school+`Friendly reminder: your training payment instalment is due ${offset === 0 ? "today" : "tomorrow"} (${date}). Please arrange your payment with your branch. Thank you!`,`${expires} 00:00:00`]);
+          [`instalment:${plan.id}:${plan.revision}:${date}${suffix}`,plan.id,learnerMessage(plan.medium,instalmentReminder(date,offset===0)),`${expires} 00:00:00`]);
       }
     }
   }

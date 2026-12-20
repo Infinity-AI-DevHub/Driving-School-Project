@@ -25,6 +25,17 @@ test('Text.lk sends the token in the Authorization header and returns the provid
   assert.deepEqual(await gateway.send('94770000000', 'Fixture notice'), { status: 'accepted', providerReference: 'fixture-id' });
 });
 
+test('Text.lk preserves Sinhala and Tamil Unicode in the plain text payload', async () => {
+  for (const message of ['ඔබගේ ලියාපදිංචිය තහවුරු කර ඇත.', 'உங்கள் பதிவு உறுதிசெய்யப்பட்டது.']) {
+    const gateway = new TextLkGateway('fixture-token','Demo',async (_url, options) => {
+      assert.equal(JSON.parse(options.body).message,message);
+      assert.equal(JSON.parse(options.body).type,'plain');
+      return Response.json({status:'success',data:{uid:'fixture'}});
+    });
+    assert.equal((await gateway.send('94770000000',message)).status,'accepted');
+  }
+});
+
 test('Text.lk rejects definitive failures and treats ambiguous responses as unknown', async () => {
   for (const [response, status] of [
     [Response.json({ status: 'error' }, { status: 401 }), 'rejected'],

@@ -6,10 +6,11 @@ import { ChevronDown, Gauge, Search } from 'lucide-react';
 import Image from 'next/image';
 import { useEffect, useId, useState } from 'react';
 import { apiRequest } from '../../lib/api';
+import { LearningAttachment, LearningVideo } from '../student/learning/learning-material';
 import './dashboard-guide.css';
 
 type Signal = { image: string; group: string; title: string; meaning: string };
-type Guide = { title:string; groups: string[]; signals: Signal[] };
+type Guide = { title:string; groups: string[]; signals: Signal[]; mediaId?:string|null; videoId?:string|null; youtubeUrl?:string|null };
 
 export function DashboardGuide() {
   const { t: translateInterface } = useLocale();
@@ -44,6 +45,8 @@ export function DashboardGuide() {
     <div id={panel} hidden={!open}>
       {error ? <p role="alert">{translateInterface(error)}</p> : !guide ? <p role="status"><LocalText text={"Loading dashboard lights…"} /></p> : <>
         <p className="dashboard-guide-note"><LocalText text={"Symbols and colours can vary by vehicle. Check your vehicle handbook or ask your instructor if a light stays on."} /></p>
+        {open && guide.mediaId && <LearningAttachment id={guide.mediaId} />}
+        {open && <LearningVideo videoId={guide.videoId} youtubeUrl={guide.youtubeUrl} />}
         <label className="dashboard-guide-search">
           <span><LocalText text={"Find a dashboard light"} /></span>
           <span><Search size={18} aria-hidden="true" /><input type="search" value={query} placeholder={translateInterface("Search all lights, e.g. oil pressure")} onChange={(event) => setQuery(event.target.value)} /></span>

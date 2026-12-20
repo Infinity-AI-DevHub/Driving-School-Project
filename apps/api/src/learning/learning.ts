@@ -46,7 +46,7 @@ export class LearningService {
     if (!row) throw new NotFoundException('Registration not found');
     const medium = media.find((value) => value === row.medium) ?? 'en';
     if (row.passed) return { medium, mode: 'passed' };
-    const entries = row.written ?? [];
+    const entries: Exam[] = typeof row.written === 'string' ? JSON.parse(row.written) : row.written ?? [];
     const failure = entries.filter(({ result }) => result === 'Failed' || result === 'Absent').at(-1);
     const retryScheduled = failure && entries.some(({ result, date }) => result === 'Scheduled' && date > failure.date);
     return { medium, mode: failure && !retryScheduled ? 'awaiting_retest' : 'study' };
@@ -60,6 +60,7 @@ export class LearningService {
       if (entry.kind !== 'theory' || (entry.category && !categories.some(({ id }) => id === entry.category))) return [];
       return [{ id:entry.legacyNumber ?? entry.id,title:entry.title,
         category:entry.category ? `custom-${entry.category}` : entry.layout ?? 'theory',
+        videoId:entry.videoId,youtubeUrl:entry.youtubeUrl,
         cards:entry.cards?.map((card,index) => index===0 && entry.mediaId ? { ...card,mediaId:entry.mediaId } : card) ?? [{ title:entry.title,explanation:entry.format==='text' ? entry.body : '',
           html:entry.format==='html' ? entry.body : null,mediaId:entry.mediaId,sign:null }] }];
     });
@@ -93,7 +94,7 @@ export class LearningService {
     const { mode,medium } = await this.access(id);
     if (mode!=='passed') throw new ForbiddenException('The school must confirm your DMT written pass first.');
     const guide = (await this.eligiblePractical(id,medium)).find((entry) => entry.kind==='practical' && entry.dashboard);
-    return guide?.kind==='practical' && guide.dashboard ? { ...guide.dashboard,title:guide.title } : null;
+    return guide?.kind==='practical' && guide.dashboard ? { ...guide.dashboard,title:guide.title,mediaId:guide.mediaId,videoId:guide.videoId,youtubeUrl:guide.youtubeUrl } : null;
   }
 
   async attachment(id:string, mediaId:string) {
@@ -103,11 +104,11 @@ export class LearningService {
       allowed = (await this.eligiblePractical(id,medium)).some((entry) => entryAttachments(entry).includes(mediaId));
     } else if (mode==='study') {
       const entries = await this.catalog.list(medium);
-      allowed = entries.some((entry) => entry.kind==='theory' && entry.mediaId===mediaId &&
+      allowed = entries.some((entry) => entry.kind==='theory' && entryAttachments(entry).includes(mediaId) &&
         (!entry.category || entries.some(({ id,kind }) => id===entry.category && kind==='category')));
       if (!allowed) {
         const [[attempt]] = await this.connections.mysql.execute<RowDataPacket[]>(
-          "SELECT id FROM student_mock_attempts WHERE registration_id=? AND JSON_SEARCH(authored_paper,'one',?,NULL,'$.questions[*].mediaId') IS NOT NULL LIMIT 1",
+          "SELECT id FROM student_mock_attempts WHERE registration_id=? AND JSON_SEARCH(authored_paper,'one',?,NULL,'$.questions[*].mediaId','$.questions[*].videoId') IS NOT NULL LIMIT 1",
           [id,mediaId]);
         allowed = Boolean(attempt);
       }
@@ -177,7 +178,7 @@ export class LearningService {
         `SELECT ${attemptColumns} FROM student_mock_attempts WHERE registration_id = CAST(? AS UNSIGNED)
          AND submitted_at IS NULL ORDER BY started_at DESC LIMIT 1`, [id],
       );
-      const active = rows[0];
+      const active = rows[0] ? this.normalizeAttempt(rows[0]) : undefined;
       if (active && !active.expired) return this.view(active);
       if (active) await this.finish(db, active);
       const entry = (await this.catalog.list(medium,db)).find((item) =>
@@ -242,7 +243,12 @@ export class LearningService {
       `SELECT ${attemptColumns} FROM student_mock_attempts WHERE registration_id = CAST(? AS UNSIGNED) AND id = ?`, [id, attemptId],
     );
     if (!rows[0]) throw new NotFoundException('Attempt not found');
-    return rows[0];
+    return this.normalizeAttempt(rows[0]);
+  }
+
+  private normalizeAttempt(row: Attempt): Attempt {
+    return { ...row, authoredPaper: typeof row.authoredPaper === 'string' ? JSON.parse(row.authoredPaper) : row.authoredPaper,
+      answers: typeof row.answers === 'string' ? JSON.parse(row.answers) : row.answers };
   }
 
   private async finish(db: Sql, attempt: Attempt) {
@@ -258,8 +264,8 @@ export class LearningService {
     return {
       id: attempt.id, title, paperNumber: attempt.paperNumber, medium: attempt.medium, expiresAt: attempt.expiresAt,
       submittedAt: attempt.submittedAt, score: attempt.score, answers: attempt.answers, serverNow: new Date().toISOString(),
-      questions: questions.map(({ question, options, sign, mediaId, correct, explanation }, index) => ({
-        question, options, sign, mediaId,
+      questions: questions.map(({ question, options, sign, mediaId, videoId, youtubeUrl, correct, explanation }, index) => ({
+        question, options, sign, mediaId, videoId, youtubeUrl,
         ...(attempt.submittedAt && attempt.answers[index] !== correct ? { correct, explanation } : {}),
       })),
     };

@@ -8,10 +8,11 @@ import { useEffect, useState } from 'react';
 import { ApiError, apiRequest } from '../../lib/api';
 import { BranchPicker, OperationsShell, type WorkspaceAccount } from '../office/operations-shell';
 import { dateToday, FleetForm, type FormKind } from './fleet-forms';
+import { VehicleBranchSelection } from './vehicle-branch-selection';
 
 type Branch = { id: string; name: string };
-type Vehicle = { id: string; plate: string; make: string; model: string; vehicleClass: string; fuelType: string; startingOdometer: number; currentOdometer: number; odometerSource?: string; inService: 0 | 1; nextServiceOn: string | null };
-type PendingVehicle = { id:string; plate:string; make:string|null; model:string|null; vehicleClass:string|null; fuelType:string|null; startingOdometer:number|null };
+type Vehicle = { id: string; branchIds:string[]; plate: string; make: string; model: string; vehicleClass: string; fuelType: string; startingOdometer: number; currentOdometer: number; odometerSource?: string; inService: 0 | 1; nextServiceOn: string | null };
+type PendingVehicle = { id:string; branchIds:string[]; plate:string; make:string|null; model:string|null; vehicleClass:string|null; fuelType:string|null; startingOdometer:number|null };
 type Maintenance = { id: string; kind: string; description: string; dueDate: string; status: string; completedOn: string | null; odometer: number | null; cost: string | null; receiptReference: string | null };
 type FuelEntry = { id: string; filledOn: string; odometer: number; litres: string; totalCost: string; notes: string | null; receiptReference: string | null };
 type History = { maintenance: Maintenance[]; fuel: FuelEntry[]; totals: { litres: string; fuelCost: string } };
@@ -62,7 +63,7 @@ export function FleetWorkspace() {
   return (
     <OperationsShell account={access ?? undefined} title={translateInterface("Fleet")}
       description="Manage vehicles, maintenance, repairs and fuel records."
-      tools={access?.branches.length ? <BranchPicker fixed={access.role === 'front_desk'} branches={access.role === 'owner' ? [{ id:'unassigned',name:translateInterface('Unassigned vehicles') },...access.branches] : access.branches} value={branch} onChange={setBranch} /> : undefined}>
+      tools={access?.branches.length ? <BranchPicker fixed={access.role === 'front_desk'} branches={access.role === 'owner' ? [{ id:'unassigned',name:translateInterface('Shared and unassigned vehicles') },...access.branches] : access.branches} value={branch} onChange={setBranch} /> : undefined}>
       {access && access.role !== 'instructor' && <p><Link href="/staff/tracking" className="dmt-secondary"><LocalText text={"Open GPS tracking"} /></Link></p>}
       {error && <p role="alert" className="staff-error">{translateInterface(error)}{needsLogin && <> <Link className="text-link" href="/login"><LocalText text={"Sign in"} /></Link></>}</p>}
       {!access && !error && <p role="status"><LocalText text={"Checking staff access…"} /></p>}
@@ -78,7 +79,7 @@ function PendingFleet({ branches, onSaved }: { branches:Branch[]; onSaved: (bran
   const { t } = useLocale();
   const [vehicles,setVehicles] = useState<PendingVehicle[]>();
   const [editor,setEditor] = useState<{ id:string; vehicle?:PendingVehicle }>();
-  const [branch,setBranch] = useState('unassigned');
+  const [branchIds,setBranchIds] = useState<string[]>([]);
   const [error,setError] = useState('');
   const [notice,setNotice] = useState('');
   const [busy,setBusy] = useState(false);
@@ -89,39 +90,35 @@ function PendingFleet({ branches, onSaved }: { branches:Branch[]; onSaved: (bran
     return () => controller.abort();
   },[]);
   return <section className="card office-section office-form">
-    <div className="section-heading"><h2><LocalText text="Unassigned vehicles" /></h2>
-      {!editor && <button className="button-primary" type="button" onClick={() => { setEditor({id:crypto.randomUUID()}); setBranch('unassigned'); setError(''); setNotice(''); }}><Plus size={18}/><LocalText text="Register vehicle" /></button>}
+    <div className="section-heading"><h2><LocalText text="Shared and unassigned vehicles" /></h2>
+      {!editor && <button className="button-primary" type="button" onClick={() => { setEditor({id:crypto.randomUUID()}); setBranchIds([]); setError(''); setNotice(''); }}><Plus size={18}/><LocalText text="Register vehicle" /></button>}
     </div>
-    <p><LocalText text="Vehicles with complete details can be borrowed from any branch when left unassigned." /></p>
+    <p><LocalText text="Shared vehicles can be assigned to all branches or only selected branches." /></p>
     {error && <p role="alert" className="staff-error">{t(error)}</p>}
     {notice && <p role="status" className="office-notice">{t(notice)}</p>}
     {!vehicles && !error && <p role="status"><LocalText text="Loading vehicles…" /></p>}
     {editor ? <>
-      <label className="office-field"><span><LocalText text="Branch" /></span>
-        <select value={branch} onChange={(event) => setBranch(event.target.value)} disabled={busy}>
-          <option value="unassigned">{t('Available to all branches')}</option>
-          {branches.map(({ id,name }) => <option key={id} value={id}>{name}</option>)}
-        </select>
-      </label>
+      <VehicleBranchSelection branches={branches} value={branchIds} onChange={setBranchIds} disabled={busy} />
       <FleetForm key={editor.id} kind="vehicle" existing={editor.vehicle} busy={busy} submitLabel={editor.vehicle ? 'Save vehicle details' : 'Register vehicle'}
         onClose={() => { setEditor(undefined); setError(''); }}
         onSave={(input) => {
           setBusy(true); setError('');
-          const vehicle = { ...input,id:editor.id };
-          const path = editor.vehicle ? `/branches/unassigned/fleet/${editor.id}/details` : `/branches/${branch}/fleet`;
-          const body = editor.vehicle ? {branch:branch === 'unassigned' ? null : branch,vehicle} : vehicle;
+          const vehicle = { ...input,id:editor.id,branchIds };
+          const branch = branchIds.length===1 ? branchIds[0] : null;
+          const path = editor.vehicle ? `/branches/unassigned/fleet/${editor.id}/details` : `/branches/${branch ?? 'unassigned'}/fleet`;
+          const body = editor.vehicle ? {branch,vehicle} : vehicle;
           void apiRequest(path,{body}).then(async () => {
-            if (branch !== 'unassigned') { onSaved(branch); return; }
+            if (branch) { onSaved(branch); return; }
             setVehicles(await apiRequest<PendingVehicle[]>('/branches/unassigned/fleet'));
             setEditor(undefined); setNotice('Saved.');
           }).catch((failure:Error) => setError(failure.message)).finally(() => setBusy(false));
         }} />
     </> : <>
-      {vehicles?.length === 0 && <p><LocalText text="No unassigned vehicles." /></p>}
+      {vehicles?.length === 0 && <p><LocalText text="No shared or unassigned vehicles." /></p>}
       <ul className="staff-list fleet-pending-list">{vehicles?.map((item) => <li key={item.id}>
-        <div><strong>{item.plate}</strong><span><LocalText text={item.make && item.model && item.vehicleClass && item.fuelType && item.startingOdometer !== null ? 'Available to all branches' : 'Vehicle details pending'} /></span></div>
+        <div><strong>{item.plate}</strong><span>{item.make && item.model && item.vehicleClass && item.fuelType && item.startingOdometer !== null ? (item.branchIds?.length ? branches.filter(branch=>item.branchIds.includes(branch.id)).map(branch=>branch.name).join(', ') : t('Available to all branches')) : t('Vehicle details pending')}</span></div>
         <div className="fleet-actions">
-          <button className="dmt-secondary" type="button" disabled={busy} onClick={() => { setEditor({id:item.id,vehicle:item}); setBranch('unassigned'); setNotice(''); }}><LocalText text="Edit vehicle details" /></button>
+          <button className="dmt-secondary" type="button" disabled={busy} onClick={() => { setEditor({id:item.id,vehicle:item}); setBranchIds(item.branchIds ?? []); setNotice(''); }}><LocalText text="Edit vehicle details" /></button>
           <DeleteVehicleButton plate={item.plate} busy={busy} onDelete={() => {
             setBusy(true); setError(''); setNotice('');
             void apiRequest(`/branches/unassigned/fleet/${item.id}/delete`,{method:'POST'}).then(() => {
@@ -140,7 +137,7 @@ function BranchFleet({ branch, branches, onBranchChange, canWrite, canRegister }
   const [vehicleId, setVehicleId] = useState('');
   const [history, setHistory] = useState<History | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
-  const [targetBranch,setTargetBranch] = useState(branch);
+  const [targetBranches,setTargetBranches] = useState<string[]>([branch]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -179,6 +176,7 @@ function BranchFleet({ branch, branches, onBranchChange, canWrite, canRegister }
   function start(kind: FormKind, id = crypto.randomUUID()) {
     setError('');
     setNotice('');
+    if (kind==='vehicle') setTargetBranches([branch]);
     setEditor({ kind, id });
   }
 
@@ -197,13 +195,14 @@ function BranchFleet({ branch, branches, onBranchChange, canWrite, canRegister }
       const { kind, id, editing } = editor;
       const base = `${endpoint}/${vehicleId}`;
       if (editing) {
-        await apiRequest(`${base}/details`, { body: { branch:targetBranch === 'unassigned' ? null : targetBranch, vehicle: { ...input,id:vehicleId } } });
-        if (targetBranch !== branch) { onBranchChange(targetBranch); return; }
+        await apiRequest(`${base}/details`, { body: { branch:targetBranches.length===1 ? targetBranches[0] : null, vehicle: { ...input,id:vehicleId,branchIds:targetBranches } } });
+        if (targetBranches.length && !targetBranches.includes(branch)) { onBranchChange(targetBranches[0]); return; }
         setEditor(null); setNotice('Saved.'); await refresh(vehicleId);
         return;
       }
       const path = kind === 'vehicle' ? endpoint : kind === 'completion' ? `${base}/maintenance/${id}` : `${base}/${kind}`;
-      await apiRequest(path, { body: kind === 'completion' ? { ...input, status: 'Completed' } : { ...input, id } });
+      await apiRequest(path, { body: kind === 'completion' ? { ...input, status: 'Completed' } : kind === 'vehicle' ? { ...input,id,branchIds:targetBranches } : { ...input, id } });
+      if (kind==='vehicle' && targetBranches.length && !targetBranches.includes(branch)) { onBranchChange(targetBranches[0]); return; }
       setEditor(null);
       setNotice('Saved.');
       await refresh(kind === 'vehicle' ? id : vehicleId);
@@ -234,13 +233,13 @@ function BranchFleet({ branch, branches, onBranchChange, canWrite, canRegister }
       {error && <p className="staff-error" role="alert">{translateInterface(error)}</p>}
       {notice && <p className="office-notice" role="status">{translateInterface(notice)}</p>}
       {!vehicles && !error && <p role="status"><LocalText text={"Loading vehicles…"} /></p>}
-      {editor ? <>{editor.editing && <label className="office-field"><span><LocalText text="Branch" /></span><select value={targetBranch} disabled={busy} onChange={(event)=>setTargetBranch(event.target.value)}><option value="unassigned">{translateInterface('Available to all branches')}</option>{branches.map(({id,name})=><option key={id} value={id}>{name}</option>)}</select></label>}<FleetForm key={editor.id} kind={editor.kind} existing={editor.editing ? vehicle : undefined} submitLabel={editor.editing ? "Save vehicle details" : undefined} busy={busy} onSave={save} onClose={() => { setEditor(null); setError(''); }} /></> :
+      {editor ? <>{editor.kind==='vehicle' && <VehicleBranchSelection branches={branches} value={targetBranches} onChange={setTargetBranches} disabled={busy} />}<FleetForm key={editor.id} kind={editor.kind} existing={editor.editing ? vehicle : undefined} submitLabel={editor.editing ? "Save vehicle details" : undefined} busy={busy} onSave={save} onClose={() => { setEditor(null); setError(''); }} /></> :
         vehicle && history ? <>
           <section className="card office-section">
             <div className="section-heading">
               <h2>{vehicle.plate}</h2>
               {canRegister && <div className="fleet-actions">
-                <button className="dmt-secondary" type="button" disabled={busy} onClick={() => { setTargetBranch(branch); setEditor({ kind:"vehicle",id:vehicle.id,editing:true }); }}><LocalText text="Edit vehicle details" /></button>
+                <button className="dmt-secondary" type="button" disabled={busy} onClick={() => { setTargetBranches(vehicle.branchIds ?? [branch]); setEditor({ kind:"vehicle",id:vehicle.id,editing:true }); }}><LocalText text="Edit vehicle details" /></button>
                 <DeleteVehicleButton plate={vehicle.plate} busy={busy} onDelete={() => remove(vehicle.id)} />
               </div>}
               <button type="button" className="dmt-secondary" disabled={busy} onClick={() => { setVehicleId(''); setNotice(''); setError(''); }}><LocalText text={"All vehicles"} /></button>
@@ -295,6 +294,7 @@ function BranchFleet({ branch, branches, onBranchChange, canWrite, canRegister }
                   <button className="dmt-secondary" disabled={busy} onClick={() => open(item.id)}><LocalText text={"View vehicle"} /></button>
                   {canRegister && <DeleteVehicleButton plate={item.plate} busy={busy} onDelete={() => remove(item.id)} />}
                 </div></div>
+                <span>{item.branchIds?.length ? branches.filter(branch=>item.branchIds.includes(branch.id)).map(branch=>branch.name).join(', ') : translateInterface('Available to all branches')}</span>
                 <span>{item.fuelType} · {Number(item.currentOdometer).toLocaleString()} km{item.inService ? ' · In service' : ''}</span>
                 {item.nextServiceOn && <span>{item.nextServiceOn < dateToday() ? 'Service overdue since' : 'Next service due'} {item.nextServiceOn}</span>}
               </li>)}

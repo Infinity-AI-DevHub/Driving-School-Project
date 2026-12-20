@@ -6,6 +6,7 @@ import { config } from '../infrastructure/config';
 import { Connections } from '../infrastructure/connections';
 import { SmsService } from '../messaging/messaging.module';
 import { sriLankanMobile } from '../messaging/textlk';
+import { examScheduled, learnerMessage } from '../messaging/sms-templates';
 import type { DmtDetails } from './dmt-contracts';
 import { DmtRepository } from './dmt-repository';
 
@@ -15,18 +16,17 @@ export const examSmsSchema = z.object({ examType: z.enum(examTypes), date: z.iso
 type ExamNotice = z.infer<typeof examSmsSchema>;
 type DispatchStatus = 'sending' | 'accepted' | 'rejected' | 'unknown';
 type DispatchRow = RowDataPacket & { status: DispatchStatus };
-type PhoneRow = RowDataPacket & { telephone: string | null };
+type PhoneRow = RowDataPacket & { telephone: string | null; medium: string | null };
 
 const sriLankaDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Colombo', dateStyle: 'short' });
 const sriLankaHour = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Colombo', hour: 'numeric', hourCycle: 'h23' });
-const examLabel = { written: 'written test', practical: 'practical test', retest: 'retest' };
 
 function scheduled(details: DmtDetails, { examType, date }: ExamNotice) {
   return examType === 'retest' ? details.retestOn === date :
     details[examType].some((attempt) => attempt.date === date && attempt.result === 'Scheduled');
 }
 
-type DueReminder = RowDataPacket & ExamNotice & { id: string; branch: string; telephone: string };
+type DueReminder = RowDataPacket & ExamNotice & { id: string; branch: string; telephone: string; medium: string | null };
 
 @Injectable()
 export class ExamSms implements OnModuleInit, OnModuleDestroy {
@@ -47,7 +47,8 @@ export class ExamSms implements OnModuleInit, OnModuleDestroy {
     }
 
     const [registrations] = await this.connections.mysql.execute<PhoneRow[]>(
-      `SELECT JSON_UNQUOTE(JSON_EXTRACT(application, '$.personalPhone')) AS telephone
+      `SELECT JSON_UNQUOTE(JSON_EXTRACT(application, '$.personalPhone')) AS telephone,
+       JSON_UNQUOTE(JSON_EXTRACT(application, '$.theoryMedium')) AS medium
        FROM learner_registrations WHERE branch_id = ? AND id = CAST(? AS UNSIGNED)`, [branchId, id],
     );
     if (!registrations.length) throw new NotFoundException('Registration not found');
@@ -84,7 +85,7 @@ export class ExamSms implements OnModuleInit, OnModuleDestroy {
       return { status: rows[0]?.status ?? 'unknown' };
     }
 
-    return this.deliver(gateway, recipient, id, { examType, date });
+    return this.deliver(gateway, recipient, id, { examType, date }, registrations[0].medium);
   }
 
   get automaticEnabled() {
@@ -109,11 +110,11 @@ export class ExamSms implements OnModuleInit, OnModuleDestroy {
       const date = sriLankaDate.format(new Date(now.getTime() + 86_400_000));
       const [due] = await this.connections.mysql.execute<DueReminder[]>(
         `WITH latest AS (
-           SELECT r.id, r.branch_id AS branch, JSON_UNQUOTE(JSON_EXTRACT(r.application,'$.personalPhone')) AS telephone, d.details
+           SELECT r.id, r.branch_id AS branch, JSON_UNQUOTE(JSON_EXTRACT(r.application,'$.personalPhone')) AS telephone, JSON_UNQUOTE(JSON_EXTRACT(r.application,'$.theoryMedium')) AS medium, d.details
            FROM learner_dmt_revisions d JOIN learner_registrations r ON r.id=d.registration_id
            WHERE d.revision=(SELECT MAX(revision) FROM learner_dmt_revisions WHERE registration_id=d.registration_id)
          ), notices AS (
-           SELECT l.id,l.branch,l.telephone, t.examType
+           SELECT l.id,l.branch,l.telephone,l.medium, t.examType
            FROM latest l CROSS JOIN (
              SELECT 'written' AS examType UNION ALL SELECT 'practical' UNION ALL SELECT 'retest'
            ) t
@@ -122,9 +123,9 @@ export class ExamSms implements OnModuleInit, OnModuleDestroy {
                JSON_EXTRACT(l.details,CONCAT('$.',t.examType)), JSON_OBJECT('date',?,'result','Scheduled')
              ))
          )
-         SELECT CAST(n.id AS CHAR) AS id,n.branch,n.telephone,n.examType,? AS date
+         SELECT CAST(n.id AS CHAR) AS id,n.branch,n.telephone,n.medium,n.examType,? AS date
          FROM notices n
-         WHERE REGEXP_LIKE(TRIM(n.telephone), '^\\+?[0-9 ()-]+$')
+         WHERE TRIM(n.telephone) REGEXP '^\\+?[0-9 ()-]+$'
            AND REGEXP_REPLACE(TRIM(n.telephone), '[ ()+-]', '') REGEXP '^(0|94|0094)?7[0-9]{8}$'
            AND (n.examType='retest' OR NOT EXISTS (
              SELECT 1 FROM latest l WHERE l.id=n.id AND JSON_UNQUOTE(JSON_EXTRACT(l.details,'$.retestOn'))=?
@@ -140,7 +141,7 @@ export class ExamSms implements OnModuleInit, OnModuleDestroy {
         if (date !== sriLankaDate.format(new Date(Date.now() + 86_400_000))) break;
         const recipient = sriLankanMobile(notice.telephone);
         if (recipient && await this.claimReminder(notice)) {
-          await this.deliver(this.sms.getGateway(), recipient, notice.id, notice);
+          await this.deliver(this.sms.getGateway(), recipient, notice.id, notice, notice.medium);
         }
       }
     } catch {
@@ -175,8 +176,8 @@ export class ExamSms implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async deliver(gateway: ReturnType<SmsService['getGateway']>, recipient: string, id: string, { examType, date }: ExamNotice) {
-    const result = await gateway.send(recipient, `Ruwansiri Driving School: Your DMT ${examLabel[examType]} is scheduled for ${date}. Contact your branch for details.`);
+  private async deliver(gateway: ReturnType<SmsService['getGateway']>, recipient: string, id: string, { examType, date }: ExamNotice, medium: unknown) {
+    const result = await gateway.send(recipient, learnerMessage(medium,examScheduled(examType,date,true)));
     await this.connections.mysql.execute(
       `UPDATE learner_sms_dispatches SET status = ?, provider_reference = ?, completed_at = UTC_TIMESTAMP()
        WHERE registration_id = CAST(? AS UNSIGNED) AND exam_type = ? AND exam_date = ?`,

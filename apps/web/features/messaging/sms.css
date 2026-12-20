@@ -85,7 +85,7 @@
 
 .sms-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
 .sms-field { display: grid; gap: 6px; min-width: 0; font-size: .875rem; font-weight: 700; }
-.sms-field input, .sms-field textarea {
+.sms-field input, .sms-field textarea, .sms-field select {
   box-sizing: border-box;
   display: block;
   width: 100%;

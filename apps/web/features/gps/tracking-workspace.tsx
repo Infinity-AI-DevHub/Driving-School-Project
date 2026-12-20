@@ -7,6 +7,7 @@ import { CarFront, Clock3, MapPin, Radio, Route } from 'lucide-react';
 import { useCallback,useEffect,useMemo,useState,type FormEvent } from 'react';
 import { ApiError, apiRequest } from '../../lib/api';
 import { FleetForm } from '../fleet/fleet-forms';
+import { VehicleBranchSelection } from '../fleet/vehicle-branch-selection';
 import { AssignedBranch, OperationsShell, type WorkspaceAccount } from '../office/operations-shell';
 import { formatMetric,formatTime,mapHistory,type Report,type Vehicle,type Zone } from './data';
 import { LessonTelemetry,PositionFacts,TelemetryReport } from './report';
@@ -289,7 +290,7 @@ function TrackerPairing({ tracker, branches, vehicles, onClose, onLinked }: {
 }) {
   const { t } = useLocale();
   const [mode, setMode] = useState<'existing' | 'new'>(vehicles.length ? 'existing' : 'new');
-  const [branch, setBranch] = useState('');
+  const [branchIds, setBranchIds] = useState<string[]>([]);
   const [target, setTarget] = useState('');
   const [confirmedDevice, setConfirmedDevice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -348,20 +349,15 @@ function TrackerPairing({ tracker, branches, vehicles, onClose, onLinked }: {
         <LocalText text={vehicle?.linked ? 'Replace tracker' : 'Link tracker'} />
       </button>
     </form> : <>
-      <label className="office-field"><span><LocalText text="Branch" /></span>
-        <select value={branch} disabled={busy} onChange={(event) => setBranch(event.target.value)}>
-          <option value=""><LocalText text="Choose a branch" /></option>
-          {branches.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </select>
-      </label>
-      {branch && <FleetForm kind="vehicle" busy={busy} initialPlate={/^[a-z0-9][a-z0-9 -]{1,22}[a-z0-9]$/i.test(tracker.name) ? tracker.name : undefined}
+      <VehicleBranchSelection branches={branches} value={branchIds} onChange={setBranchIds} disabled={busy} />
+      <FleetForm kind="vehicle" busy={busy} initialPlate={/^[a-z0-9][a-z0-9 -]{1,22}[a-z0-9]$/i.test(tracker.name) ? tracker.name : undefined}
         submitLabel="Register and link tracker" onClose={onClose}
         onSave={(input) => void save(async () => {
           const result = await apiRequest<{ id: string }>(`${base}/trackers/${tracker.id}/register`, {
-            body: { branch, vehicle: { ...input, id: requestId } },
+            body: { branch:branchIds.length===1 ? branchIds[0] : null, vehicle: { ...input, id: requestId,branchIds } },
           });
           return result.id;
-        })} />}
+        })} />
     </>}
   </section>;
 }

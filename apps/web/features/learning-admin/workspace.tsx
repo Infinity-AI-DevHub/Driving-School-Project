@@ -11,11 +11,12 @@ import './workspace.css';
 
 type Kind = 'category'|'theory'|'practical'|'exam';
 type Medium = 'en'|'si'|'ta';
-type Question = { question:string; options:string[]; correct:number; explanation:string; mediaId:string|null; sign?:string|null };
+type VideoFieldsValue = { videoId?:string|null; youtubeUrl?:string|null };
+type Question = VideoFieldsValue & { question:string; options:string[]; correct:number; explanation:string; mediaId:string|null; sign?:string|null };
 type LessonCard = { title:string; explanation:string; sign:string|null };
 type DashboardSignal = { image:string; group:string; title:string; meaning:string };
 type Dashboard = { groups:string[]; signals:DashboardSignal[] };
-type Entry = { id:number; revision:number; kind:Kind; title:string; medium:Medium; published:boolean;
+type Entry = VideoFieldsValue & { id:number; revision:number; kind:Kind; title:string; medium:Medium; published:boolean;
   legacyNumber?:number; cards?:LessonCard[]; layout?:'theory'|'instructions'|'signs'; dashboard?:Dashboard;
   body?:string; format?:'html'|'text'; mediaId?:string|null; category?:number|null; classes?:string[]; questions?:Question[] };
 const endpoint = '/staff/learning-catalog';
@@ -29,14 +30,14 @@ const kinds = [
 const initial = (kind:Kind):Entry => ({ id:0,revision:0,kind,title:'',medium:'en',published:false });
 const emptyQuestion = ():Question => ({ question:'',options:['','','',''],correct:0,explanation:'',mediaId:null });
 
-function AttachmentField({ value,onChange,busy }: { value:string|null|undefined; onChange:(id:string|null)=>void; busy:(active:boolean)=>void }) {
+function AttachmentField({ value,onChange,busy,videoOnly=false }: { value:string|null|undefined; onChange:(id:string|null)=>void; busy:(active:boolean)=>void; videoOnly?:boolean }) {
   const { t } = useLocale();
   const [uploading,setUploading] = useState(false);
   const [error,setError] = useState('');
   return <div className="author-attachment">
     <label className="office-field">
-      <span><Upload size={17} aria-hidden="true" /> <LocalText text="Image or short video" /></span>
-      <input type="file" accept="image/png,image/jpeg,image/webp,video/mp4,video/webm" disabled={uploading} onChange={async (event) => {
+      <span><Upload size={17} aria-hidden="true" /> <LocalText text={videoOnly ? "Upload video" : "Image or short video"} /></span>
+      <input type="file" accept={videoOnly ? "video/mp4,video/webm" : "image/png,image/jpeg,image/webp,video/mp4,video/webm"} disabled={uploading} onChange={async (event) => {
         const input = event.currentTarget;
         const file = input.files?.[0];
         if (!file) return;
@@ -55,12 +56,24 @@ function AttachmentField({ value,onChange,busy }: { value:string|null|undefined;
         } catch (failure) { setError(failure instanceof Error ? failure.message : 'Attachment upload failed.'); }
         finally { input.value=''; setUploading(false); busy(false); }
       }} />
-      <small><LocalText text="PNG, JPEG, WebP, MP4 or WebM. Up to 10 MB." /></small>
+      <small><LocalText text={videoOnly ? "MP4 or WebM. Up to 10 MB." : "PNG, JPEG, WebP, MP4 or WebM. Up to 10 MB."} /></small>
     </label>
     {uploading && <p role="status"><LocalText text="Uploading…" /></p>}
     {value && <button type="button" disabled={uploading} className="dmt-secondary" onClick={() => onChange(null)}><LocalText text="Remove attachment" /></button>}
     {error && <p role="alert" className="staff-error">{t(error)}</p>}
   </div>;
+}
+
+function VideoFields({ value,change,busy }: { value:VideoFieldsValue; change:(fields:VideoFieldsValue)=>void; busy:(active:boolean)=>void }) {
+  return <fieldset className="author-video-fields">
+    <legend><LocalText text="Learning video" /></legend>
+    <AttachmentField videoOnly value={value.videoId} onChange={videoId => change({videoId})} busy={busy} />
+    <label className="office-field"><span><LocalText text="YouTube video link" /></span>
+      <input type="url" maxLength={500} placeholder="https://www.youtube.com/watch?v=…" value={value.youtubeUrl ?? ''}
+        onChange={event => change({youtubeUrl:event.target.value || null})} />
+      <small><LocalText text="Students can play the linked video inside the learning material. Use a YouTube video that allows embedding." /></small>
+    </label>
+  </fieldset>;
 }
 
 function LessonEditor({ entry,change,busy }: { entry:Entry; change:(fields:Partial<Entry>)=>void; busy:(active:boolean)=>void }) {
@@ -171,7 +184,9 @@ function ExamEditor({ entry,entries,change,busy }: { entry:Entry; entries:Entry[
   const [selected,setSelected] = useState(0);
   const [reuse,setReuse] = useState('');
   const [reuseQuestion,setReuseQuestion] = useState('');
-  const [uploading,setUploading] = useState(false);
+  const [uploadCount,setUploadCount] = useState(0);
+  const uploading = uploadCount > 0;
+  const setUploading = (active:boolean) => setUploadCount(count => Math.max(0,count+(active?1:-1)));
   const question = questions[selected];
   const content = entries.find((item) => String(item.id)===reuse)?.questions ?? [];
   function edit(fields:Partial<Question>) {
@@ -209,7 +224,7 @@ function ExamEditor({ entry,entries,change,busy }: { entry:Entry; entries:Entry[
       {questions.map((_,index) => <button type="button" key={index} disabled={uploading} aria-pressed={selected===index}
         onClick={() => setSelected(index)}>{index+1}</button>)}
     </div>}
-    {question && <div className="card office-section author-question" key={selected}>
+    {question && <fieldset className="card office-section author-question" key={selected} disabled={uploading}>
       <label className="office-field"><span><LocalText text="Question" /></span>
         <textarea rows={3} maxLength={500} value={question.question} onChange={(event) => edit({ question:event.target.value })} />
       </label>
@@ -229,6 +244,7 @@ function ExamEditor({ entry,entries,change,busy }: { entry:Entry; entries:Entry[
       </label>}
       <AttachmentField value={question.mediaId} onChange={(mediaId) => edit({mediaId})}
         busy={(active) => { setUploading(active);busy(active); }} />
+      <VideoFields value={question} change={edit} busy={(active) => { setUploading(active);busy(active); }} />
       <div className="author-toolbar">
         <button type="button" disabled={uploading || selected===0} onClick={() => move(-1)}><LocalText text="Move earlier" /></button>
         <button type="button" disabled={uploading || selected===questions.length-1} onClick={() => move(1)}><LocalText text="Move later" /></button>
@@ -236,7 +252,7 @@ function ExamEditor({ entry,entries,change,busy }: { entry:Entry; entries:Entry[
           change({questions:questions.filter((_,index) => index!==selected)});setSelected(Math.max(0,selected-1));
         }}><LocalText text="Remove question" /></button>
       </div>
-    </div>}
+    </fieldset>}
   </section>;
 }
 
@@ -251,7 +267,9 @@ export function LearningAdmin() {
   const [search,setSearch] = useState('');
   const [filter,setFilter] = useState<Kind|'all'>('all');
   const [busy,setBusy] = useState(false);
-  const [uploading,setUploading] = useState(false);
+  const [uploadCount,setUploadCount] = useState(0);
+  const uploading = uploadCount > 0;
+  const setUploading = (active:boolean) => setUploadCount(count => Math.max(0,count+(active?1:-1)));
 
   useEffect(() => {
     const controller = new AbortController();
@@ -275,7 +293,7 @@ export function LearningAdmin() {
     if (!entry || busy || uploading) return;
     const { id,revision,kind,title,medium,published } = entry;
     const base = { kind,title,medium,published };
-    const lesson = { body:entry.body ?? '',format:entry.format ?? 'html',mediaId:entry.mediaId ?? null };
+    const lesson = { body:entry.body ?? '',format:entry.format ?? 'html',mediaId:entry.mediaId ?? null,videoId:entry.videoId ?? null,youtubeUrl:entry.youtubeUrl?.trim() || null };
     const payload = kind==='exam' ? { ...base,questions:entry.questions ?? [] } :
       kind==='theory' ? { ...base,...lesson,category:entry.category ?? null,cards:entry.cards,layout:entry.layout } :
       kind==='practical' ? { ...base,...lesson,classes:entry.classes ?? [],dashboard:entry.dashboard } : base;
@@ -336,8 +354,9 @@ export function LearningAdmin() {
           </label>)}
         </fieldset>}
         {entry.cards ? <ImportedLessonEditor entry={entry} change={change} busy={setUploading} /> :
-          entry.dashboard ? <DashboardEditor dashboard={entry.dashboard} change={(dashboard) => change({dashboard})} /> :
+          entry.dashboard ? <><DashboardEditor dashboard={entry.dashboard} change={(dashboard) => change({dashboard})} /><AttachmentField value={entry.mediaId} onChange={mediaId => change({mediaId})} busy={setUploading} /></> :
           (entry.kind==='theory' || entry.kind==='practical') && <LessonEditor entry={entry} change={change} busy={setUploading} />}
+        {(entry.kind==='theory' || entry.kind==='practical') && <VideoFields value={entry} change={change} busy={setUploading} />}
         {entry.kind==='exam' && <ExamEditor entry={entry} entries={entries} change={change} busy={setUploading} />}
         <label className="author-publish"><input type="checkbox" checked={entry.published} onChange={(event) => change({published:event.target.checked})} />
           <LocalText text="Publish for students" />

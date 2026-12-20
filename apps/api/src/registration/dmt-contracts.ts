@@ -19,6 +19,9 @@ export const dmtUpdateSchema = z.object({
   evidence:dmtEvidenceSchema,
   details: z.object({
     reference: z.string().trim().min(1).max(64).nullable(),
+    dsrNumber: z.string().trim().min(1).max(64).nullable().optional(),
+    mtNumber: z.string().trim().min(1).max(64).nullable().optional(),
+    certificateNumber: z.string().trim().min(1).max(64).nullable().optional(),
     permitReceivedOn: examDate.nullable(),
     retestOn: examDate.nullable(),
     written: attempts,

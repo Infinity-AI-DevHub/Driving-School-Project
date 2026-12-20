@@ -1,4 +1,6 @@
+import { vehicleAtBranch } from '../fleet/branch-availability';
 import { bookingNotices, learnerNotice } from '../messaging/learner-notices';
+import { extraLessonPayment, lessonRecorded, lessonCompleted } from '../messaging/sms-templates';
 import { createHash, randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
@@ -59,7 +61,8 @@ export class TrainingService {
        FROM learner_registrations WHERE id=? ${lock ? 'FOR UPDATE' : ''}`, [id],
     );
     if (!rows[0]) throw new NotFoundException('Registration not found.');
-    return rows[0];
+    const row = rows[0];
+    return { ...row, package: typeof row.package === 'string' ? JSON.parse(row.package) as Allowance[] : row.package };
   }
 
   private async requirePass(db: Database, id: string) {
@@ -80,7 +83,7 @@ export class TrainingService {
       FROM JSON_TABLE(?, '$[*]' COLUMNS(code VARCHAR(32) PATH '$.code')) p
       LEFT JOIN training_assignments ta ON ta.registration_id=? AND ta.class_code=CAST(p.code AS BINARY)
       LEFT JOIN staff_accounts a ON a.id=ta.instructor_id
-      LEFT JOIN fleet_vehicles v ON v.id=ta.vehicle_id AND v.archived_at IS NULL AND (v.branch_id IS NULL OR v.branch_id=?)`, [id, id, JSON.stringify(registration.package ?? []), id, registration.branch]);
+      LEFT JOIN fleet_vehicles v ON v.id=ta.vehicle_id AND v.archived_at IS NULL AND ${vehicleAtBranch('v','?')}`, [id, id, JSON.stringify(registration.package ?? []), id, registration.branch]);
     return (registration.package ?? []).map((item) => {
       const row = rows.find(({ classCode }) => classCode === item.code);
       const paid = Number(row?.extra ?? 0);
@@ -102,7 +105,7 @@ export class TrainingService {
         s.capacity-(SELECT COUNT(*) FROM training_bookings b WHERE b.slot_id=s.id) AS seats
       FROM training_assignments ta JOIN training_slots s ON s.instructor_id=ta.instructor_id AND s.branch_id=?
       JOIN staff_branches sb ON sb.staff_id=s.instructor_id AND sb.branch_id=s.branch_id
-      JOIN fleet_vehicles v ON v.id=ta.vehicle_id AND v.archived_at IS NULL AND (v.branch_id=s.branch_id OR v.branch_id IS NULL)
+      JOIN fleet_vehicles v ON v.id=ta.vehicle_id AND v.archived_at IS NULL AND ${vehicleAtBranch('v','s.branch_id')}
       WHERE ta.registration_id=? AND s.starts_at>UTC_TIMESTAMP() AND s.cancelled_at IS NULL
       AND NOT EXISTS (SELECT 1 FROM training_bookings b JOIN training_slots bs ON bs.id=b.slot_id
         WHERE bs.cancelled_at IS NULL AND bs.starts_at=s.starts_at
@@ -115,7 +118,7 @@ export class TrainingService {
 
   private async availableSlot(db: PoolConnection, input: { slot: string; branch: string; instructor: string; vehicle: string; learner: string }) {
     const [[vehicle]] = await db.execute<RowDataPacket[]>(
-      "SELECT id FROM fleet_vehicles WHERE id=? AND archived_at IS NULL AND (branch_id=? OR branch_id IS NULL) FOR UPDATE", [input.vehicle,input.branch]);
+      `SELECT v.id FROM fleet_vehicles v WHERE v.id=? AND v.archived_at IS NULL AND ${vehicleAtBranch('v','?')} FOR UPDATE`, [input.vehicle,input.branch]);
     if (!vehicle) throw new ConflictException('The assigned vehicle is no longer available at this branch.');
     const [rows] = await db.execute<(RowDataPacket & { startsAt: string })[]>(`
       SELECT DATE_FORMAT(s.starts_at,'%Y-%m-%d %H:%i:%s') AS startsAt
@@ -211,7 +214,7 @@ export class TrainingService {
       office ? db.execute<RowDataPacket[]>(`SELECT a.id,a.display_name AS name FROM staff_branches sb
         JOIN staff_accounts a ON a.id=sb.staff_id WHERE sb.branch_id=? AND a.role='instructor' ORDER BY a.display_name`, [branch]) : [[]],
       office ? db.execute<RowDataPacket[]>(`SELECT id,registration_plate AS plate,vehicle_class AS classCode
-        FROM fleet_vehicles WHERE archived_at IS NULL AND (branch_id=? OR branch_id IS NULL) AND vehicle_class IS NOT NULL ORDER BY registration_plate`, [branch]) : [[]],
+        FROM fleet_vehicles v WHERE v.archived_at IS NULL AND ${vehicleAtBranch('v','?')} AND vehicle_class IS NOT NULL ORDER BY registration_plate`, [branch]) : [[]],
     ]);
     return { slots, bookings, instructors, vehicles };
   }
@@ -222,8 +225,8 @@ export class TrainingService {
       this.checkBranch(actor, registration.branch, true);
       this.checkClass(registration, input.classCode);
       const [resources] = await db.execute<RowDataPacket[]>(`SELECT a.id FROM staff_accounts a JOIN staff_branches sb ON sb.staff_id=a.id
-        JOIN fleet_vehicles v ON (v.branch_id=sb.branch_id OR v.branch_id IS NULL) WHERE sb.branch_id=? AND a.id=? AND a.role='instructor'
-        AND v.id=? AND v.archived_at IS NULL AND v.vehicle_class=? FOR SHARE`, [registration.branch, input.instructor, input.vehicle, input.classCode]);
+        JOIN fleet_vehicles v ON ${vehicleAtBranch('v','sb.branch_id')} WHERE sb.branch_id=? AND a.id=? AND a.role='instructor'
+        AND v.id=? AND v.archived_at IS NULL AND v.vehicle_class=? LOCK IN SHARE MODE`, [registration.branch, input.instructor, input.vehicle, input.classCode]);
       if (!resources.length) throw new BadRequestException('Select a branch instructor and a vehicle of this class.');
       await db.execute(`INSERT INTO training_assignments (registration_id,class_code,instructor_id,vehicle_id,assigned_by,assigned_at)
         VALUES (?,?,?,?,?,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE instructor_id=?, vehicle_id=?, assigned_by=?, assigned_at=UTC_TIMESTAMP()`,
@@ -254,11 +257,10 @@ export class TrainingService {
         COALESCE((SELECT SUM(amount_lkr) FROM training_extra_credits WHERE registration_id=r.id),0) AS extraPaid,
         JSON_UNQUOTE(JSON_EXTRACT(application,'$.pricing.total')) AS fee
         FROM learner_registrations r WHERE id=?`,[input.registrationId]);
-      const amountLabel = (value:number) => value.toLocaleString('en-LK',{minimumFractionDigits:2,maximumFractionDigits:2});
       const packagePaid = Number(totals.paid)/100;
       const balance = Math.max(0,Number(totals.fee)-packagePaid);
       await learnerNotice(db,input.registrationId,'extra_lesson_payment',`extra-lesson-payment:${creditId}`,
-        `Thank you for your extra lesson payment of LKR ${amountLabel(input.amount)}. ${input.lessons} additional lesson(s) credited. Total paid including extra lessons: LKR ${amountLabel(packagePaid+Number(totals.extraPaid))}. Remaining package balance: LKR ${amountLabel(balance)}.`);
+        extraLessonPayment(input.amount,input.lessons,packagePaid+Number(totals.extraPaid),balance));
     });
   }
 
@@ -361,7 +363,7 @@ export class TrainingService {
       if(prior) { if(prior.hash!==hash) throw new ConflictException('This notebook submission was already used.'); return; }
       const [[instructor]]=await db.execute<RowDataPacket[]>(`SELECT a.id FROM staff_accounts a JOIN staff_branches sb ON sb.staff_id=a.id
         WHERE a.id=? AND a.role='instructor' AND sb.branch_id=?`,[input.instructor,input.branch]);
-      const [[vehicle]]=await db.execute<RowDataPacket[]>(`SELECT vehicle_class AS classCode FROM fleet_vehicles WHERE id=? AND archived_at IS NULL AND (branch_id=? OR branch_id IS NULL) FOR UPDATE`,[input.vehicle,input.branch]);
+      const [[vehicle]]=await db.execute<RowDataPacket[]>(`SELECT v.vehicle_class AS classCode FROM fleet_vehicles v WHERE v.id=? AND v.archived_at IS NULL AND ${vehicleAtBranch('v','?')} FOR UPDATE`,[input.vehicle,input.branch]);
       if(!instructor || !vehicle?.classCode) throw new BadRequestException('Select a branch instructor and an eligible vehicle.');
       let [[slot]]=await db.execute<RowDataPacket[]>(`SELECT id,branch_id AS branch,capacity FROM training_slots WHERE instructor_id=? AND open_starts_at=? FOR UPDATE`,[input.instructor,sqlTime(input.startsAt)]);
       if(slot && slot.branch!==input.branch) throw new ConflictException('The instructor already has a session at another branch at this time.');
@@ -405,7 +407,7 @@ export class TrainingService {
         await db.execute('UPDATE training_bookings SET started_at=?,completed_at=?,topics=?,score=?,comments=? WHERE id=?',[recordedStart,sqlTime(entry.completedAt),JSON.stringify(entry.topics),entry.score,entry.comments||null,booking]);
         await db.execute('INSERT INTO training_manual_entries(booking_id,session_id) VALUES (?,?)',[booking,input.id]);
         await db.execute("INSERT INTO staff_audit(actor_id,action,target_id,occurred_at) VALUES (?,'training.notebook_completed',?,UTC_TIMESTAMP())",[actor.id,booking]);
-        await learnerNotice(db,entry.registrationId,'lesson_completed',`lesson-completed:${booking}`,'Your driving lesson has been recorded. Keep practising and check your student portal for your progress.');
+        await learnerNotice(db,entry.registrationId,'lesson_completed',`lesson-completed:${booking}`,lessonRecorded);
       }
     });
   }
@@ -435,7 +437,7 @@ export class TrainingService {
         await db.execute(`UPDATE training_bookings SET completed_at=UTC_TIMESTAMP(),topics=?,score=?,comments=?
           WHERE id=?`, [JSON.stringify(input.topics), input.score, input.comments || null, booking]);
         await learnerNotice(db,row.registration,'lesson_completed',`lesson-completed:${booking}`,
-          'Well done on completing your driving lesson! Your instructor has recorded your progress. Keep practising and check your student portal for feedback.');
+          lessonCompleted);
       }
       await db.execute('INSERT INTO staff_audit (actor_id,action,target_id,occurred_at) VALUES (?,?,?,UTC_TIMESTAMP())',
         [actor.id, `training.${input.action}`, booking]);

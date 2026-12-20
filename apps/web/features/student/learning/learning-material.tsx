@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { BookOpen } from 'lucide-react';
 import { apiRequest, handleSessionExpiry } from '../../../lib/api';
-import { LocalText } from '../../localization/locale';
+import { LocalText, useLocale } from '../../localization/locale';
 import './learning.css';
 
 const api = `${process.env.NEXT_PUBLIC_API_ORIGIN ?? ''}/api/v1`;
@@ -36,7 +36,20 @@ export function LearningAttachment({ id }: { id:string }) {
   return <p><LocalText text="Attachment unavailable." /></p>;
 }
 
-type PracticalMaterial = { id:number; title:string; body:string; format:'text'|'html'; mediaId:string|null };
+export function LearningVideo({ videoId,youtubeUrl }: { videoId?:string|null; youtubeUrl?:string|null }) {
+  const { t } = useLocale();
+  const id = /^https:\/\/www\.youtube\.com\/watch\?v=([A-Za-z0-9_-]{11})$/.exec(youtubeUrl ?? '')?.[1];
+  if (!videoId && !id) return null;
+  return <div className="learning-videos">
+    {videoId && <LearningAttachment id={videoId} />}
+    {id && <iframe className="learning-youtube-player" title={t("YouTube learning video")}
+      src={`https://www.youtube-nocookie.com/embed/${id}?playsinline=1`}
+      loading="lazy" allow="encrypted-media; picture-in-picture; fullscreen" allowFullScreen
+      referrerPolicy="strict-origin-when-cross-origin" />}
+  </div>;
+}
+
+type PracticalMaterial = { id:number; title:string; body:string; format:'text'|'html'; mediaId:string|null; videoId?:string|null; youtubeUrl?:string|null };
 
 export function PracticalMaterials() {
   const [entries,setEntries] = useState<PracticalMaterial[]>([]);
@@ -57,6 +70,7 @@ export function PracticalMaterials() {
         <summary className="heading-with-icon"><BookOpen size={20} aria-hidden="true" />{item.title}</summary>
         <LessonBody {...(item.format==='html' ? { html:item.body } : { text:item.body })} />
         {item.mediaId && <LearningAttachment id={item.mediaId} />}
+        <LearningVideo videoId={item.videoId} youtubeUrl={item.youtubeUrl} />
       </details>)}
     </div>
   </section>;

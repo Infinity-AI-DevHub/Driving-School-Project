@@ -1,5 +1,6 @@
 import { normalizedEvidence,recordDmtUpdate } from './dmt-updates';
 import { learnerNotice } from '../messaging/learner-notices';
+import { examResult, examScheduled, examRemoved, dmtReference, permitUpdate, type LocalizedSms } from '../messaging/sms-templates';
 import { isDeepStrictEqual } from 'node:util';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
@@ -26,7 +27,9 @@ export class DmtRepository {
     try {
       await db.beginTransaction();
       const current = await this.lockAndGet(db, branchId, id);
-      const isSame = isDeepStrictEqual({ ...emptyDmtDetails,...current.details }, update.details);
+      const previous = { ...emptyDmtDetails,...current.details };
+      const details = { ...previous,...update.details };
+      const isSame = isDeepStrictEqual(previous, details);
       if (current.revision !== update.revision) {
         if (current.revision === update.revision + 1 && current.recordedBy === actorId && isSame) {
           const [[logged]]=await db.execute<RowDataPacket[]>("SELECT id,notify_student AS notify FROM learner_dmt_updates WHERE registration_id=? AND kind='exam' AND revision=?",[id,current.revision]);
@@ -44,46 +47,41 @@ export class DmtRepository {
         await db.execute(
           `INSERT INTO learner_dmt_revisions (registration_id, revision, details, recorded_by, recorded_at)
            VALUES (CAST(? AS UNSIGNED), ?, ?, ?, UTC_TIMESTAMP())`,
-          [id, current.revision + 1, JSON.stringify(update.details), actorId],
+          [id, current.revision + 1, JSON.stringify(details), actorId],
         );
-        await recordDmtUpdate(db,{registration:id,kind:'exam',revision:current.revision+1,title:'DMT examination record',details:update.details,notify:update.notifyStudent===true,actor:actorId,images});
-        const previous = { ...emptyDmtDetails,...current.details };
+        await recordDmtUpdate(db,{registration:id,kind:'exam',revision:current.revision+1,title:'DMT examination record',details,notify:update.notifyStudent===true,actor:actorId,images});
         const revision = current.revision + 1;
         const today = new Intl.DateTimeFormat('en-CA', { timeZone:'Asia/Colombo', dateStyle:'short' }).format(new Date());
         for (const type of ['written','practical'] as const) {
-          const label = type === 'written' ? 'written exam' : 'practical driving test';
-          for (const item of update.details[type]) {
+          for (const item of details[type]) {
             const old = previous[type].find((entry) => entry.date === item.date);
             if (isDeepStrictEqual(old,item)) continue;
             if (item.result==='Scheduled') await db.execute(`INSERT INTO learner_dmt_notification_preferences(registration_id,exam_type,exam_date,enabled) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE enabled=VALUES(enabled)`,[id,type,item.date,update.notifyStudent===true]);
             if (!update.notifyStudent) continue;
             const key = `exam-update:${id}:${type}:${item.date}:${revision}`;
-            const marks = item.marks === undefined ? '' : ` Recorded marks: ${item.marks}.`;
-            let message: string;
-            if (item.result === 'Passed') message = `Congratulations! You passed your DMT ${label} on ${item.date}.${marks} We are proud of your progress. Contact your branch for the next steps.`;
-            else if (item.result === 'Failed') message = `Your DMT ${label} result for ${item.date} is unsuccessful.${marks} Keep going! We are here to help you prepare for your next attempt.`;
-            else if (item.result === 'Scheduled' && item.date >= today) message = `Your DMT ${label} is scheduled for ${item.date}. Please contact your branch for reporting details. Good luck!`;
-            else if (item.result === 'Cancelled' || item.result === 'Absent') message = `Your DMT ${label} on ${item.date} is marked ${item.result.toLowerCase()}. Please contact your branch for next steps.`;
+            let message: LocalizedSms;
+            if (item.result === 'Scheduled' && item.date >= today) message = examScheduled(type,item.date);
+            else if (item.result !== 'Scheduled') message = examResult(type,item.date,item.result,item.marks);
             else continue;
             await learnerNotice(db,id,'exam_result',key,message);
           }
           for (const old of previous[type]) {
-            if (update.notifyStudent && old.result === 'Scheduled' && old.date >= today && !update.details[type].some((item) => item.date === old.date)) {
+            if (update.notifyStudent && old.result === 'Scheduled' && old.date >= today && !details[type].some((item) => item.date === old.date)) {
               await learnerNotice(db,id,'exam_result',`exam-removed:${id}:${type}:${old.date}:${revision}`,
-                `Your previously scheduled DMT ${label} on ${old.date} is no longer scheduled. Check with your branch for the latest details.`);
+                examRemoved(type,old.date));
             }
           }
         }
-        if (update.details.retestOn !== previous.retestOn && update.details.retestOn) await db.execute(`INSERT INTO learner_dmt_notification_preferences(registration_id,exam_type,exam_date,enabled) VALUES (?,'retest',?,?) ON DUPLICATE KEY UPDATE enabled=VALUES(enabled)`,[id,update.details.retestOn,update.notifyStudent===true]);
-        if (update.notifyStudent && update.details.retestOn !== previous.retestOn) {
-          if (update.details.retestOn && update.details.retestOn >= today) await learnerNotice(db,id,'exam_result',`retest-update:${id}:${revision}`,
-            `Your DMT retest is scheduled for ${update.details.retestOn}. Contact your branch for reporting details. We wish you success!`);
+        if (details.retestOn !== previous.retestOn && details.retestOn) await db.execute(`INSERT INTO learner_dmt_notification_preferences(registration_id,exam_type,exam_date,enabled) VALUES (?,'retest',?,?) ON DUPLICATE KEY UPDATE enabled=VALUES(enabled)`,[id,details.retestOn,update.notifyStudent===true]);
+        if (update.notifyStudent && details.retestOn !== previous.retestOn) {
+          if (details.retestOn && details.retestOn >= today) await learnerNotice(db,id,'exam_result',`retest-update:${id}:${revision}`,
+            examScheduled('retest',details.retestOn));
           else if (previous.retestOn && previous.retestOn >= today) await learnerNotice(db,id,'exam_result',`retest-update:${id}:${revision}`,
-            `Your previously scheduled retest on ${previous.retestOn} is no longer scheduled. Contact your branch for updated details.`);
+            examRemoved('retest',previous.retestOn));
         }
-        if (update.notifyStudent && update.details.reference !== previous.reference) await learnerNotice(db,id,'dmt_reference',`dmt-reference:${id}:${revision}`,'Your DMT reference record has been updated. Contact your branch for details.');
-        if (update.notifyStudent && update.details.permitReceivedOn && update.details.permitReceivedOn !== previous.permitReceivedOn) {
-          await learnerNotice(db,id,'permit_update',`permit-update:${id}:${revision}`,'Your learner permit record has been updated. Contact your branch for the next steps.');
+        if (update.notifyStudent && (['reference','dsrNumber','mtNumber','certificateNumber'] as const).some(key => details[key] !== previous[key])) await learnerNotice(db,id,'dmt_reference',`dmt-reference:${id}:${revision}`,dmtReference);
+        if (update.notifyStudent && details.permitReceivedOn && details.permitReceivedOn !== previous.permitReceivedOn) {
+          await learnerNotice(db,id,'permit_update',`permit-update:${id}:${revision}`,permitUpdate);
         }
       }
       const saved = !changed ? current : await this.latest(db, branchId, id);
@@ -118,6 +116,6 @@ export class DmtRepository {
     );
     const row = rows[0];
     if (!row) throw new NotFoundException('Registration not found');
-    return row;
+    return { ...row, revision:Number(row.revision), details: typeof row.details === 'string' ? JSON.parse(row.details) as DmtDetails : row.details };
   }
 }

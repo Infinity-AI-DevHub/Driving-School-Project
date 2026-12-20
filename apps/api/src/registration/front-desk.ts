@@ -4,6 +4,7 @@ import { hashPassword } from '../auth/credentials';
 import { sriLankanMobile } from '../messaging/textlk';
 import { hasOverdueInstalment } from './payment-due';
 import { learnerNotice, paymentConfirmation } from '../messaging/learner-notices';
+import { paymentPlan, studentLogin } from '../messaging/sms-templates';
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Header, HttpCode, Injectable, NotFoundException, Param, Post, Query, Req } from '@nestjs/common';
 import type { IncomingMessage } from 'node:http';
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
@@ -86,11 +87,12 @@ export class FrontDeskRecords {
   }
 
   private async learner(branch: string, id: string, db = this.connections.mysql as PoolConnection | Connections['mysql'], lock = false) {
-    const [[row]] = await db.execute<(RowDataPacket & { name: string; hasLicence: number; requiresGs:number; requiresServiceLetter:number; fee: string | null; personalPhone: string | null })[]>(`
+    const [[row]] = await db.execute<(RowDataPacket & { name: string; hasLicence: number; requiresGs:number; requiresServiceLetter:number; fee: string | null; personalPhone: string | null; medium: string | null })[]>(`
       SELECT full_name AS name, JSON_UNQUOTE(JSON_EXTRACT(application,'$.hasLicence'))='true' AS hasLicence,
         COALESCE(JSON_EXTRACT(application,'$.requiresGs')=TRUE,0) AS requiresGs,
         COALESCE(JSON_EXTRACT(application,'$.requiresServiceLetter')=TRUE,0) AS requiresServiceLetter,
         JSON_UNQUOTE(JSON_EXTRACT(application,'$.personalPhone')) AS personalPhone,
+        JSON_UNQUOTE(JSON_EXTRACT(application,'$.theoryMedium')) AS medium,
         JSON_UNQUOTE(JSON_EXTRACT(application,'$.pricing.total')) AS fee
       FROM learner_registrations WHERE id=? AND branch_id=? ${lock ? 'FOR UPDATE' : ''}`, [id, branch]);
     if (!row) throw new NotFoundException('Registration not found at this branch.');
@@ -173,9 +175,9 @@ export class FrontDeskRecords {
 
   async createStudentAccount(branch: string, id: string, actor: string, password: string, replaceTemporary = false) {
     const passwordHash = await hashPassword(password);
-    let recipient: string;
+    let delivery: { recipient: string; medium: string | null };
     try {
-      recipient = await this.transaction(async (db) => {
+      delivery = await this.transaction(async (db) => {
         const learner = await this.learner(branch,id,db,true);
         if (await this.paid(db,id) <= 0) throw new ConflictException('Record a payment before creating the student account.');
         const mobile = sriLankanMobile(learner.personalPhone ?? '');
@@ -193,7 +195,7 @@ export class FrontDeskRecords {
             [id,mobile,passwordHash]);
         }
         await this.audit(db,actor,replaceTemporary ? 'student.temporary_password_replaced' : 'student.account_created',id);
-        return mobile;
+        return { recipient: mobile, medium: learner.medium };
       });
     } catch (error) {
       if ((error as { code?: string })?.code === 'ER_DUP_ENTRY') throw new ConflictException('This mobile number already belongs to a student account.');
@@ -201,14 +203,8 @@ export class FrontDeskRecords {
     }
     if (!this.sms.enabled) return { smsStatus:'disabled' as const };
     const loginUrl = config.STUDENT_LOGIN_URL ?? new URL('/login',config.WEB_ORIGIN).href;
-    const message = [
-      'Ruwansiri Driving School student login',
-      loginUrl,
-      `Username: 0${recipient.slice(2)}`,
-      `Temporary password: ${password}`,
-      'Sign in, change your password, then sign in again with your new password.',
-    ].join('\n');
-    const outcome = await this.sms.getGateway().send(recipient,message);
+    const message = studentLogin(delivery.medium, loginUrl, '0'+delivery.recipient.slice(2), password);
+    const outcome = await this.sms.getGateway().send(delivery.recipient,message);
     return { smsStatus:outcome.status };
   }
 
@@ -339,7 +335,7 @@ export class FrontDeskRecords {
         [id, input.revision + 1, paid, JSON.stringify(schedule), actor]);
       await this.audit(db, actor, 'learner_payment.plan_saved', id);
       await learnerNotice(db,id,'payment_plan',`payment-plan:${id}:${input.revision+1}`,
-        `Your training payment schedule has been updated. Your next instalment is due on ${schedule[0].dueOn}. Contact your branch for the full schedule.`);
+        paymentPlan(schedule[0].dueOn));
     });
   }
 

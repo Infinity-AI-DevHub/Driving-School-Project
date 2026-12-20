@@ -1,5 +1,6 @@
 import { dmtEvidenceSchema,normalizedEvidence,recordDmtUpdate } from './dmt-updates';
 import { learnerNotice } from '../messaging/learner-notices';
+import { paperworkUpdate, licenceIssued, caseUpdated } from '../messaging/sms-templates';
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
@@ -69,13 +70,13 @@ export class DmtCases {
       await recordDmtUpdate(db,{registration:id,kind:'case',revision:current.revision+1,title:'DMT case tracking',details:snapshot,notify:input.notifyStudent===true,actor,images});
       if (input.notifyStudent && input.paperwork !== current.paperwork && input.paperwork !== 'Preparing') {
         await learnerNotice(db,id,'paperwork_update',`paperwork:${id}:${current.revision+1}`,
-          `Your DMT paperwork is ${input.paperwork.toLowerCase()}. Stay tuned for further updates.`);
+          paperworkUpdate(input.paperwork));
       }
       if (input.notifyStudent && input.licenceIssuedOn && !current.licenceIssuedOn) {
         await learnerNotice(db,id,'licence_issued',`licence-issued:${id}`,
-          'Your driving licence issuance was recorded. Contact your branch for the next steps.');
+          licenceIssued);
       }
-      if(input.notifyStudent && input.paperwork===current.paperwork && input.licenceIssuedOn===current.licenceIssuedOn) await learnerNotice(db,id,'paperwork_update',`case-update:${id}:${current.revision+1}`,'Your DMT case has been updated. Please contact your branch for further details.');
+      if(input.notifyStudent && input.paperwork===current.paperwork && input.licenceIssuedOn===current.licenceIssuedOn) await learnerNotice(db,id,'paperwork_update',`case-update:${id}:${current.revision+1}`,caseUpdated);
       const saved = await this.workflow(db, id);
       await db.commit();
       return saved;

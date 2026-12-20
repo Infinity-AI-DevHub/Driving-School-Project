@@ -1,3 +1,4 @@
+import { vehicleAtBranch } from './branch-availability';
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Header, HttpCode, Injectable, NotFoundException, Param, Post, Req } from '@nestjs/common';
 import type { IncomingMessage } from 'node:http';
@@ -22,8 +23,7 @@ const expenseSchema = z.object({
   receipt: z.string().min(4).max(80_000).regex(/^[A-Za-z0-9+/]+={0,2}$/),
 }).strict();
 
-const availableAtBranch = `(v.archived_at IS NULL AND (v.branch_id=? OR (v.branch_id IS NULL AND v.make IS NOT NULL AND v.model IS NOT NULL
-  AND v.vehicle_class IS NOT NULL AND v.fuel_type IS NOT NULL AND v.starting_odometer IS NOT NULL)))`;
+const availableAtBranch = `(v.archived_at IS NULL AND ${vehicleAtBranch('v','?')})`;
 
 const instructorEligibility = `(
   EXISTS(SELECT 1 FROM training_assignments ta JOIN learner_registrations r ON r.id=ta.registration_id

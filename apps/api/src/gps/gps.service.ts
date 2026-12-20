@@ -1,3 +1,4 @@
+import { vehicleAtBranch, vehicleBranchScope } from '../fleet/branch-availability';
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { RowDataPacket } from 'mysql2/promise';
@@ -48,26 +49,27 @@ export class FleetGps {
     if (actor.role !== 'owner' && !actor.branchIds.length) return { state: this.stream.state, vehicles: [] };
     const scope = branch ? [branch] : actor.role === 'owner' ? [] : actor.branchIds;
     const [rows] = await this.connections.mysql.execute<Vehicle[]>(
-      `SELECT v.id,v.registration_plate AS plate,v.branch_id AS branch,COALESCE(b.name,'Unassigned') AS branchName,v.make,v.model,v.vehicle_class AS classCode,
+      `SELECT v.id,v.registration_plate AS plate,v.branch_id AS branch,COALESCE(b.name,(SELECT GROUP_CONCAT(br.name ORDER BY br.name SEPARATOR ', ') FROM fleet_vehicle_branches fb JOIN branches br ON br.id=fb.branch_id WHERE fb.vehicle_id=v.id),IF(v.make IS NOT NULL AND v.model IS NOT NULL AND v.vehicle_class IS NOT NULL AND v.fuel_type IS NOT NULL AND v.starting_odometer IS NOT NULL,'All branches','Unassigned')) AS branchName,v.make,v.model,v.vehicle_class AS classCode,
        v.starting_odometer AS startingOdometer,g.device_id AS deviceId,g.device_status AS deviceStatus,
        ${dateColumn('meter.counter_fix')} AS counterAt,meter.baseline_km+meter.gained_meters/1000 AS odometer,g.last_position AS position
        FROM fleet_vehicles v LEFT JOIN branches b ON b.id=v.branch_id LEFT JOIN fleet_gps_assignments g ON g.active_vehicle=v.id
        LEFT JOIN fleet_gps_assignments meter ON meter.id=(
          SELECT MAX(id) FROM fleet_gps_assignments WHERE vehicle_id=v.id AND counter_fix IS NOT NULL
        )
-       WHERE v.archived_at IS NULL ${scope.length ? `AND v.branch_id IN (${scope.map(() => '?').join(',')})` : ''}
+       WHERE v.archived_at IS NULL ${scope.length ? `AND ${vehicleBranchScope('v',`fleet_scope.id IN (${scope.map(() => '?').join(',')})`)}` : ''}
        ${vehicle ? 'AND v.id=?' : ''} ORDER BY b.name,v.registration_plate`, [...scope,...(vehicle ? [vehicle] : [])]);
     const unlinkedTrackers = actor.role === 'owner' && !branch && !vehicle && this.provider.enabled
       ? this.stream.unlinkedTrackers(new Set(rows.flatMap(({ deviceId }) => deviceId ? [deviceId] : [])))
       : [];
     return { state: this.stream.state, diagnostics: actor.role === 'owner' ? this.stream.diagnostics : undefined, lastLiveUpdate: actor.role === 'owner' && !branch ? this.stream.lastLiveUpdate : undefined, unlinkedTrackers, vehicles: rows.map((row) => {
-      const fallback = !row.position && row.deviceId ? this.stream.unverifiedLocation(row.deviceId) : undefined;
+      const position: Fix | null = typeof row.position === 'string' ? JSON.parse(row.position) : row.position;
+      const fallback = !position && row.deviceId ? this.stream.unverifiedLocation(row.deviceId) : undefined;
       return {
         ...row, odometer: row.counterAt && row.odometer !== null ? Number(row.odometer) : null,
         deviceId: actor.role === 'owner' ? row.deviceId : undefined, linked: row.deviceId !== null,
-        position: row.position ? { ...row.position, deviceId: undefined } : fallback ?
+        position: position ? { ...position, deviceId: undefined } : fallback ?
           { ...fallback, verified:false, speed:null, heading:null, ignition:null, sensors:{} } : null,
-        stale: row.position ? Date.now()-Date.parse(row.position.at)>120_000 : fallback ? true : null,
+        stale: position ? Date.now()-Date.parse(position.at)>120_000 : fallback ? true : null,
       };
     }) };
   }
@@ -111,7 +113,7 @@ export class FleetGps {
     } finally { db.release(); }
   }
 
-  async registerTracker(actor: StaffIdentity, branch: string, deviceId: string, vehicle: VehicleInput, fleet: FleetRepository) {
+  async registerTracker(actor: StaffIdentity, branch: string | null, deviceId: string, vehicle: VehicleInput, fleet: FleetRepository) {
     if (actor.role !== 'owner') throw new ForbiddenException('Only owners can register vehicles.');
     const devices = await this.provider.listDevices();
     if (!devices.some((device) => device.id === deviceId && !device.disabled)) {
@@ -321,7 +323,7 @@ export class FleetGps {
       SELECT g.vehicle_id AS vehicleId,g.device_id AS deviceId,${dateColumn('g.linked_at')} AS linked,${dateColumn('g.unlinked_at')} AS unlinked
       FROM fleet_gps_assignments g JOIN fleet_vehicles v ON v.id=g.vehicle_id
       WHERE g.linked_at < ? AND (g.unlinked_at IS NULL OR g.unlinked_at > ?)
-        ${branch ? 'AND v.branch_id=?' : ''}
+        ${branch ? `AND ${vehicleAtBranch('v','?')}` : ''}
       ORDER BY g.linked_at LIMIT 101`,
     [to.slice(0,23).replace('T',' '),from.slice(0,23).replace('T',' '),...(branch ? [branch] : [])]);
     if (windows.length > 100) throw new BadRequestException('Choose a shorter period or a single branch.');

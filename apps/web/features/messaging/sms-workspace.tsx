@@ -25,16 +25,18 @@ type Diagnostics = {
   balance: { state:'ready'; units:number|null; expires:string|null; expired?:true; expiryConflict?:true } | { state:Issue };
   lastFailure?: { issue:Issue; at:string; uncertain:boolean };
 };
-type Student = { id:string; name:string; branch:string; number:string|null };
+type Medium = 'en'|'si'|'ta';
+type Student = { id:string; name:string; branch:string; number:string|null; medium:Medium };
 type Recipient = { number:string; studentId:string|null; name:string|null };
 type Preview = { recipients:Recipient[]; message:string };
 type Log = { id:string; category:string; status:string; number:string|null; student:string|null; updatedAt:string; providerReference:string|null };
 type Page = { items:Log[]; nextBefore?:string };
 const path='/staff/sms';
+const mediumLabels = { en:'English', si:'Sinhala', ta:'Tamil' } as const;
 const templates = [
-  { label:'Branch closure', text:'Ruwansiri Driving School: Our [branch] office will be closed on [date]. Please contact the branch to arrange a new time.' },
-  { label:'Document follow-up', text:'Ruwansiri Driving School: Please contact your branch about outstanding documents for your registration.' },
-  { label:'General announcement', text:'Ruwansiri Driving School: ' },
+  { label:'Branch closure', text:{en:'Ruwansiri Driving School: Our [branch] office will be closed on [date]. Please contact the branch to arrange a new time.',si:'රුවන්සිරි රියදුරු පාසල: අපගේ [branch] ශාඛාව [date] දින වසා තැබේ. නව වේලාවක් සඳහා ශාඛාව අමතන්න.',ta:'ருவன்சிறி சாரதி பயிற்சிப் பள்ளி: எமது [branch] கிளை [date] அன்று மூடப்படும். புதிய நேரத்திற்கு கிளையைத் தொடர்புகொள்ளுங்கள்.'} },
+  { label:'Document follow-up', text:{en:'Ruwansiri Driving School: Please contact your branch about outstanding documents for your registration.',si:'රුවන්සිරි රියදුරු පාසල: ඔබගේ ලියාපදිංචියට අවශ්‍ය ඉතිරි ලේඛන පිළිබඳ ශාඛාව අමතන්න.',ta:'ருவன்சிறி சாரதி பயிற்சிப் பள்ளி: உங்கள் பதிவுக்குத் தேவையான மீதமுள்ள ஆவணங்கள் தொடர்பாக கிளையைத் தொடர்புகொள்ளுங்கள்.'} },
+  { label:'General announcement', text:{en:'Ruwansiri Driving School: ',si:'රුවන්සිරි රියදුරු පාසල: ',ta:'ருவன்சிறி சாரதி பயிற்சிப் பள்ளி: '} },
 ];
 const statusLabels:Record<string,string> = { pending:'Queued', sending:'Sending', accepted:'Provider accepted', rejected:'Provider rejected', unknown:'Outcome uncertain', skipped:'Skipped' };
 
@@ -140,6 +142,7 @@ function SmsDesk({status}: {status:Status}) {
 function Composer({enabled}: {enabled:boolean}) {
   const { t: translateInterface } = useLocale();
   const [students,setStudents]=useState<Student[]>([]);
+  const [medium,setMedium]=useState<Medium>('en');
   const [chosen,setChosen]=useState<Student[]>([]);
   const [search,setSearch]=useState('');
   const [numbers,setNumbers]=useState('');
@@ -150,11 +153,11 @@ function Composer({enabled}: {enabled:boolean}) {
   const [notice,setNotice]=useState('');
   useEffect(() => {
     const controller=new AbortController();
-    void apiRequest<Student[]>(`${path}/students`,undefined,controller.signal).then(setStudents).catch((error:Error) => {
+    void apiRequest<Student[]>(`${path}/students?medium=${medium}`,undefined,controller.signal).then(setStudents).catch((error:Error) => {
       if (!controller.signal.aborted) setError(error.message);
     });
     return () => controller.abort();
-  },[]);
+  },[medium]);
 
   async function run(work:()=>Promise<void>) {
     setBusy(true);setError('');setNotice('');
@@ -166,9 +169,12 @@ function Composer({enabled}: {enabled:boolean}) {
   return <div className="sms-compose">
     <section className="card office-section sms-panel">
       <h2><span className="sms-icon"><UsersRound size={21} aria-hidden="true" /></span><LocalText text={"Recipients"} /></h2>
+      <label className="sms-field"><span><LocalText text="SMS language" /></span><select value={medium} disabled={busy} onChange={(event) => {
+        setMedium(event.target.value as Medium); setSearch(''); setChosen([]); setStudents([]); setMessage(''); invalidate();
+      }}>{(Object.keys(mediumLabels) as Medium[]).map(language => <option key={language} value={language}>{translateInterface(mediumLabels[language])}</option>)}</select></label>
       <form className="sms-search" onSubmit={(event) => {
         event.preventDefault();
-        void run(async () => setStudents(await apiRequest<Student[]>(`${path}/students?${new URLSearchParams({search})}`)));
+        void run(async () => setStudents(await apiRequest<Student[]>(`${path}/students?${new URLSearchParams({search,medium})}`)));
       }}>
         <label className="sms-field"><span><LocalText text={"Find registered students"} /></span><input type="search" value={search} maxLength={160}
           onChange={(event) => setSearch(event.target.value)} placeholder={translateInterface("Name or RS-000123")} /></label>
@@ -195,13 +201,13 @@ function Composer({enabled}: {enabled:boolean}) {
     <section className="card office-section sms-panel">
       <h2><span className="sms-icon"><MessageSquareText size={21} aria-hidden="true" /></span><LocalText text={"Message"} /></h2>
       <div className="sms-actions">{templates.map((item) => <button key={item.label} type="button" className="sms-secondary" disabled={busy}
-        onClick={() => { setMessage(item.text); invalidate(); }}><FileText size={15} aria-hidden="true" /><LocalText text={item.label} /></button>)}</div>
+        onClick={() => { setMessage(item.text[medium]); invalidate(); }}><FileText size={15} aria-hidden="true" /><LocalText text={item.label} /></button>)}</div>
       <label className="sms-field"><span><LocalText text={"SMS text"} /></span><textarea rows={6} maxLength={480} value={message} disabled={busy}
         onChange={(event) => { setMessage(event.target.value); invalidate(); }} /></label>
       <small className="sms-count">{message.length}<LocalText text={"/480 characters. Long or Unicode messages can use multiple SMS segments."} /></small>
       <button type="button" className="button-primary" disabled={busy || !message.trim() || (!chosen.length && !numbers.trim())}
         onClick={() => void run(async () => {
-          const input={ studentIds:chosen.map(({id})=>id),numbers:numbers.split(/[\n,;]+/).map((value)=>value.trim()).filter(Boolean),message };
+          const input={ studentIds:chosen.map(({id})=>id),numbers:numbers.split(/[\n,;]+/).map((value)=>value.trim()).filter(Boolean),message,medium };
           const result=await apiRequest<Preview>(`${path}/preview`,{body:input});
           setReview({ ...result,id:crypto.randomUUID(),studentIds:input.studentIds,numbers:input.numbers });
         })}><LocalText text={"Review message"} /><ChevronDown size={16} aria-hidden="true" /></button>
@@ -214,7 +220,7 @@ function Composer({enabled}: {enabled:boolean}) {
         <ul>{review.recipients.map(({number,name}) => <li key={number}>{name ? `${name} · ` : ''}+{number}</li>)}</ul>
         <button type="button" className="button-primary" disabled={busy || !enabled || /\[(branch|date)\]/i.test(review.message)} onClick={() => void run(async () => {
           await apiRequest(`${path}/send`,{body:{id:review.id,studentIds:review.studentIds,numbers:review.numbers,message:review.message,
-            reviewedNumbers:review.recipients.map(({number})=>number),confirmed:true}});
+            reviewedNumbers:review.recipients.map(({number})=>number),medium,confirmed:true}});
           setReview(undefined); setChosen([]); setNumbers(''); setMessage('');
           setNotice(`Queued for ${review.recipients.length} recipients. Check Send history for outcomes.`);
         })}><Send size={17} aria-hidden="true" /><LocalText text={"Confirm send"} /></button>

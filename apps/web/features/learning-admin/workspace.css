@@ -17,3 +17,6 @@
 .author-answer > input { min-width:0; padding:.55rem; border:1px solid #d9cce9; border-radius:8px; }
 .author-classes label { display:flex; align-items:center; gap:.3rem; padding:.45rem; }
 .author-attachment .office-field span { display:flex; align-items:center; gap:.45rem; }
+
+.author-video-fields { display:grid; gap:.8rem; min-width:0; border:1px solid #ddd1eb; border-radius:12px; padding:.9rem; }
+.author-video-fields legend { font-weight:700; padding-inline:.4rem; }

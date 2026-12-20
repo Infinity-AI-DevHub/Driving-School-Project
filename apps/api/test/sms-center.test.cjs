@@ -8,6 +8,9 @@ const {SmsCenter}=require('../dist/messaging/sms-center');
 const {learnerNotice,bookingNotices,registrationWelcome}=require('../dist/messaging/learner-notices');
 const {FrontDeskRecords}=require('../dist/registration/front-desk');
 const {DmtRepository}=require('../dist/registration/dmt-repository');
+const {ExamSms}=require('../dist/registration/exam-sms');
+const {learnerMessage,studentLogin}=require('../dist/messaging/sms-templates');
+const {dmtUpdateSchema}=require('../dist/registration/dmt-contracts');
 const {config}=require('../dist/infrastructure/config');
 const rejects=(action,status)=>assert.rejects(action,(error)=>error.getStatus?.()===status);
 
@@ -21,8 +24,8 @@ test('SMS outbox validates the approved recipients, records outcomes once and se
   try {
     url.pathname='/'+schema;
     db=mysql.createPool({uri:url.href,multipleStatements:true});
-    for(const migration of ['001_staff','002_registrations','003_dmt_records','005_student_sessions','006_fleet','009_practical_training','010_vehicle_handover','013_vehicle_expenses',
-      '015_group_training','016_front_desk','018_cashier_tender','019_pos_split_and_plans','020_account_settings','022_wegagps','023_sms_outbox','042_dmt_updates']){
+    for(const migration of ['001_staff','002_registrations','003_dmt_records','004_sms_delivery','005_student_sessions','006_fleet','009_practical_training','010_vehicle_handover','013_vehicle_expenses',
+      '015_group_training','016_front_desk','018_cashier_tender','019_pos_split_and_plans','020_account_settings','022_wegagps','023_sms_outbox','030_student_first_password','042_dmt_updates']){
       await db.query(await readFile(join(__dirname,'../migrations',migration+'.sql'),'utf8'));
     }
     const [branch,owner,vehicle,slot,booking]=Array.from({length:5},()=>randomUUID());
@@ -124,6 +127,47 @@ test('SMS outbox validates the approved recipients, records outcomes once and se
     assert.equal(sent.filter(({message})=>message.includes('instalment is due today')).length,1);
 
 
+    for (const [index,medium,script] of [[3,'en',/[a-z]/i],[4,'si',/[\u0D80-\u0DFF]/],[5,'ta',/[\u0B80-\u0BFF]/]]) {
+      const number=`9470000000${index}`;
+      const [registration]=await db.execute(`INSERT INTO learner_registrations(branch_id,request_id,request_hash,registered_on,full_name,vehicle_classes,application,created_by,created_at)
+        VALUES (?,?,?,UTC_DATE(),?,'B',JSON_OBJECT('personalPhone',?,'theoryMedium',?,'pricing',JSON_OBJECT('total',10000)),?,UTC_TIMESTAMP())`,
+        [branch,randomUUID(),'a'.repeat(64),`Fixture ${medium}`,`070000000${index}`,medium,owner]);
+      const id=String(registration.insertId);
+      const connection=await db.getConnection();
+      try { await connection.beginTransaction(); await learnerNotice(connection,id,'registration',`registration:${id}`,registrationWelcome('RS-000123')); await connection.commit(); }
+      finally {connection.release();}
+      await desk.takePayment(branch,id,owner,{...deposit,id:randomUUID()});
+      await desk.createStudentAccount(branch,id,owner,'password123');
+      const dmtFields={reference:null,permitReceivedOn:null,retestOn:null,written:[],practical:[],dsrNumber:'0001',mtNumber:'MT/123',certificateNumber:'CERT-42'};
+      const added=await dmt.save(branch,id,owner,dmtUpdateSchema.parse({revision:0,details:dmtFields}));
+      assert.equal(added.details.dsrNumber,'0001');
+      const edited=await dmt.save(branch,id,owner,dmtUpdateSchema.parse({revision:1,details:{...dmtFields,dsrNumber:'0002',certificateNumber:null}}));
+      assert.equal(edited.details.dsrNumber,'0002'); assert.equal(edited.details.certificateNumber,null);
+      const legacy={reference:null,permitReceivedOn:null,retestOn:null,written:[{date:future,result:'Scheduled'}],practical:[]};
+      const saved=await dmt.save(branch,id,owner,{revision:2,details:legacy,notifyStudent:true});
+      assert.equal(saved.details.mtNumber,'MT/123');assert.equal(saved.details.dsrNumber,'0002');
+      await rejects(()=>dmt.save(branch,id,owner,{revision:1,details:{...legacy,mtNumber:'stale'}}),409);
+      const exam=new ExamSms(fake,dmt,{mysql:db,publisher:{withCommandOptions:()=>({eval:async()=>1})}});
+      await exam.send(branch,id,owner,{examType:'written',date:future});
+      const studentSlot=randomUUID(), studentBooking=randomUUID();
+      await db.execute('INSERT INTO training_slots(id,branch_id,instructor_id,starts_at) VALUES (?,?,?,UTC_TIMESTAMP()+INTERVAL ? HOUR)',[studentSlot,branch,owner,10+index]);
+      await db.execute("INSERT INTO training_bookings(id,registration_id,class_code,slot_id,vehicle_id,booked_at) VALUES (?,?,'B',?,?,UTC_TIMESTAMP()-INTERVAL 2 HOUR)",[studentBooking,id,studentSlot,vehicle]);
+      const bookingConnection=await db.getConnection();try{await bookingNotices(bookingConnection,[studentBooking],'booked');}finally{bookingConnection.release();}
+      await db.execute('INSERT INTO learner_payment_plans(registration_id,revision,baseline_paid_cents,schedule,recorded_by,recorded_at) VALUES (?,1,0,?,?,UTC_TIMESTAMP())',[id,JSON.stringify([{dueOn:tomorrow,amount:500000}]),owner]);
+      await center.scheduleInstalmentReminders(new Date(Date.parse(tomorrow+'T10:00:00+05:30')-86400000));
+      const [[queued]]=await db.execute('SELECT message FROM sms_outbox WHERE event_key=?',[`registration:${id}`]);
+      assert.equal(queued.message,learnerMessage(medium,registrationWelcome('RS-000123')));
+      await center.run(); await center.run();
+      const received=sent.filter(item=>item.number===number).map(item=>item.message);
+      assert.ok(received.length>=7,`${medium}: ${received.length} received`);
+      assert.ok(received.every(message=>script.test(message.includes(': ') ? message.slice(message.indexOf(': ')+2) : message)),`Wrong medium ${medium}`);
+      assert.ok(received.includes(studentLogin(medium,config.STUDENT_LOGIN_URL ?? new URL('/login',config.WEB_ORIGIN).href,`070000000${index}`,'password123')));
+      const filtered=await center.directory({search:`Fixture ${medium}`,medium});
+      assert.equal(filtered[0].medium,medium);
+      if(medium!=='en')await rejects(()=>center.preview({studentIds:[id],numbers:[],message:'Example',medium:'en'}),400);
+      const [[history]]=await db.execute('SELECT details FROM learner_dmt_revisions WHERE registration_id=? AND revision=1',[id]);
+      assert.equal((typeof history.details==='string'?JSON.parse(history.details):history.details).dsrNumber,'0001');
+    }
   } finally {
     if(db) await db.end();
     await connection.query(`DROP DATABASE \`${schema}\``);

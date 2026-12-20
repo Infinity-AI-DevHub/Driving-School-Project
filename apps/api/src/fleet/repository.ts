@@ -1,13 +1,15 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { Connections } from '../infrastructure/connections';
+import { vehicleAtBranch } from './branch-availability';
 import type { FuelInput, MaintenanceInput, MaintenanceUpdate, VehicleInput } from './contracts';
 
 type VehicleRow = RowDataPacket & { id: string; fuelType: VehicleInput['fuelType']; startingOdometer: number };
 type MaintenanceRow = RowDataPacket & { status: 'Scheduled' | MaintenanceUpdate['status'] };
 
 const vehicleColumns = `v.id, v.registration_plate AS plate, v.make, v.model, v.vehicle_class AS vehicleClass,
-                         v.fuel_type AS fuelType, v.starting_odometer AS startingOdometer`;
+                         v.fuel_type AS fuelType, v.starting_odometer AS startingOdometer, v.branch_id AS homeBranch,
+                         (SELECT GROUP_CONCAT(fb.branch_id ORDER BY fb.branch_id) FROM fleet_vehicle_branches fb WHERE fb.vehicle_id=v.id) AS assignedBranches`;
 
 @Injectable()
 export class FleetRepository {
@@ -26,24 +28,49 @@ export class FleetRepository {
           WHERE m.vehicle_id = v.id AND m.status IN ('Scheduled', 'In service')) AS nextServiceOn
        FROM fleet_vehicles v LEFT JOIN fleet_gps_assignments g ON g.id=(
          SELECT MAX(id) FROM fleet_gps_assignments WHERE vehicle_id=v.id AND counter_fix IS NOT NULL
-       ) WHERE v.branch_id <=> ? AND v.archived_at IS NULL ORDER BY v.registration_plate, v.id`,
-      [branchId],
+       ) WHERE ${branchId === null ? 'v.branch_id IS NULL' : vehicleAtBranch('v','?')} AND v.archived_at IS NULL ORDER BY v.registration_plate, v.id`,
+      branchId === null ? [] : [branchId],
     );
-    return rows.map((row) => ({ ...row, currentOdometer: row.currentOdometer == null ? null : Number(row.currentOdometer) }));
+    return rows.map((row) => ({ ...row, branchIds:row.homeBranch ? [row.homeBranch] : String(row.assignedBranches ?? '').split(',').filter(Boolean), currentOdometer: row.currentOdometer == null ? null : Number(row.currentOdometer) }));
   }
 
-  async create(branchId: string | null, actor: string, input: VehicleInput, db: Pick<PoolConnection, 'execute'> = this.connections.mysql) {
-    if (branchId !== null) {
-      const [branches] = await db.execute<RowDataPacket[]>('SELECT id FROM branches WHERE id = ?', [branchId]);
-      if (!branches.length) throw new NotFoundException('Branch not found');
+  private async validateBranches(db: Pick<PoolConnection,'execute'>, ids: string[]) {
+    for (const id of ids) {
+      const [[branch]] = await db.execute<RowDataPacket[]>('SELECT id FROM branches WHERE id=?',[id]);
+      if (!branch) throw new NotFoundException('Branch not found');
     }
+  }
+
+  private async saveAssignments(db: Pick<PoolConnection,'execute'>, vehicle: string, ids: string[]) {
+    await db.execute('DELETE FROM fleet_vehicle_branches WHERE vehicle_id=?',[vehicle]);
+    if (ids.length > 1) for (const id of ids) {
+      await db.execute('INSERT INTO fleet_vehicle_branches(vehicle_id,branch_id) VALUES (?,?)',[vehicle,id]);
+    }
+  }
+
+  async create(branchId: string | null, actor: string, input: VehicleInput, db?: Pick<PoolConnection, 'execute'>): Promise<{ id:string }> {
+    if (!db) {
+      const connection = await this.connections.mysql.getConnection();
+      try {
+        await connection.beginTransaction();
+        const result = await this.create(branchId,actor,input,connection);
+        await connection.commit();
+        return result;
+      } catch(error) { await connection.rollback();throw error; }
+      finally { connection.release(); }
+    }
+    const ids = input.branchIds ?? (branchId ? [branchId] : []);
+    const home = ids.length===1 ? ids[0] : null;
+    await this.validateBranches(db,ids);
     try {
       await db.execute(
         `INSERT INTO fleet_vehicles
           (id, branch_id, registration_plate, plate_key, make, model, vehicle_class, fuel_type, starting_odometer, created_by, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())`,
-        [input.id, branchId, input.plate, input.plate.replace(/[ -]/g, ''), input.make, input.model, input.vehicleClass, input.fuelType, input.startingOdometer, actor],
+        [input.id, home, input.plate, input.plate.replace(/[ -]/g, ''), input.make, input.model, input.vehicleClass, input.fuelType, input.startingOdometer, actor],
       );
+      await this.saveAssignments(db,input.id,ids);
+      await db.execute("INSERT INTO staff_audit(actor_id,action,target_id,occurred_at,details) VALUES (?,'fleet.vehicle_registered',?,UTC_TIMESTAMP(),?)",[actor,input.id,JSON.stringify({plate:input.plate,branch:home,branchIds:ids})]);
     } catch (error) {
       this.rethrowDuplicate(error, 'A vehicle with this plate is already registered, or this request was already saved.');
     }
@@ -55,30 +82,32 @@ export class FleetRepository {
     try {
       await db.beginTransaction();
       const [[current]] = await db.execute<RowDataPacket[]>(
-        'SELECT branch_id AS branch,registration_plate AS plate,make,model,vehicle_class AS vehicleClass,fuel_type AS fuelType,starting_odometer AS startingOdometer FROM fleet_vehicles WHERE id=? AND branch_id <=> ? AND archived_at IS NULL FOR UPDATE', [input.id,currentBranch]);
+        `SELECT v.branch_id AS branch,v.registration_plate AS plate,v.make,v.model,v.vehicle_class AS vehicleClass,v.fuel_type AS fuelType,v.starting_odometer AS startingOdometer FROM fleet_vehicles v WHERE v.id=? AND ${currentBranch===null ? 'v.branch_id IS NULL' : vehicleAtBranch('v','?')} AND v.archived_at IS NULL FOR UPDATE`, [input.id,...(currentBranch ? [currentBranch] : [])]);
       if (!current) throw new NotFoundException('Vehicle not found');
-      if (branch !== null) {
-        const [[target]] = await db.execute<RowDataPacket[]>('SELECT id FROM branches WHERE id=?', [branch]);
-        if (!target) throw new NotFoundException('Branch not found');
-      }
-      if (current.branch !== branch || current.vehicleClass !== input.vehicleClass) {
+      const [assignments] = await db.execute<RowDataPacket[]>('SELECT branch_id AS id FROM fleet_vehicle_branches WHERE vehicle_id=? ORDER BY branch_id',[input.id]);
+      const beforeIds: string[] = current.branch ? [current.branch] : assignments.map(row=>row.id);
+      const ids = input.branchIds ?? (branch===current.branch ? beforeIds : branch ? [branch] : []);
+      branch = ids.length===1 ? ids[0] : null;
+      await this.validateBranches(db,ids);
+      if (JSON.stringify([...beforeIds].sort()) !== JSON.stringify([...ids].sort()) || current.vehicleClass !== input.vehicleClass) {
         const [[active]] = await db.execute<RowDataPacket[]>(`SELECT id FROM vehicle_handovers WHERE vehicle_id=? AND returned_at IS NULL
           AND (released_at IS NOT NULL OR requested_at>UTC_TIMESTAMP()-INTERVAL 1 HOUR) LIMIT 1`, [input.id]);
         if (active) throw new ConflictException('Return the vehicle before changing its branch or class.');
         const [[incompatible]]=await db.execute<RowDataPacket[]>(`SELECT b.id FROM training_bookings b JOIN training_slots s ON s.id=b.slot_id
           WHERE b.vehicle_id=? AND b.completed_at IS NULL AND s.cancelled_at IS NULL
-          AND (b.started_at IS NOT NULL OR s.starts_at>=UTC_TIMESTAMP()) AND ((? IS NOT NULL AND s.branch_id<>?) OR b.class_code<>?) LIMIT 1`,
-          [input.id,branch,branch,input.vehicleClass]);
+          AND (b.started_at IS NOT NULL OR s.starts_at>=UTC_TIMESTAMP()) AND (${ids.length ? `s.branch_id NOT IN (${ids.map(()=>'?').join(',')}) OR ` : ''}b.class_code<>?) LIMIT 1`,
+          [input.id,...ids,input.vehicleClass]);
         if(incompatible) throw new ConflictException('Resolve the incompatible active or upcoming lesson before changing this vehicle.');
       }
       await db.execute(`UPDATE fleet_vehicles SET branch_id=?, registration_plate=?, plate_key=?, make=?, model=?,
         vehicle_class=?, fuel_type=?, starting_odometer=? WHERE id=?`,
       [branch,input.plate,input.plate.replace(/[ -]/g,''),input.make,input.model,input.vehicleClass,input.fuelType,input.startingOdometer,input.id]);
+      await this.saveAssignments(db,input.id,ids);
       await db.execute(`UPDATE fleet_gps_assignments SET baseline_km=IF(baseline_km IS NULL,?,baseline_km+?)
         WHERE vehicle_id=? AND (baseline_km IS NULL OR active_vehicle IS NOT NULL)`,
       [input.startingOdometer,input.startingOdometer - (current.startingOdometer ?? input.startingOdometer),input.id]);
       await db.execute("INSERT INTO staff_audit (actor_id,action,target_id,occurred_at,details) VALUES (?,'fleet.vehicle_details_updated',?,UTC_TIMESTAMP(),?)",
-        [actor,input.id,JSON.stringify({ plate:input.plate, before:current, after:{ ...input, branch } })]);
+        [actor,input.id,JSON.stringify({ plate:input.plate, before:{...current,branchIds:beforeIds}, after:{ ...input, branch, branchIds:ids } })]);
       await db.commit();
       return { id:input.id };
     } catch (error) {
@@ -92,8 +121,8 @@ export class FleetRepository {
     try {
       await db.beginTransaction();
       const [[vehicle]] = await db.execute<RowDataPacket[]>(
-        'SELECT registration_plate AS plate, archived_at AS archivedAt FROM fleet_vehicles WHERE id=? AND branch_id <=> ? FOR UPDATE',
-        [vehicleId, branchId]);
+        `SELECT registration_plate AS plate, archived_at AS archivedAt FROM fleet_vehicles v WHERE id=? AND ${branchId===null ? 'v.branch_id IS NULL' : vehicleAtBranch('v','?')} FOR UPDATE`,
+        [vehicleId,...(branchId ? [branchId] : [])]);
       if (!vehicle) throw new NotFoundException('Vehicle not found');
       if (vehicle.archivedAt) { await db.commit(); return { id: vehicleId }; }
       const [[handover]] = await db.execute<RowDataPacket[]>(`SELECT id FROM vehicle_handovers WHERE vehicle_id=? AND returned_at IS NULL
@@ -202,7 +231,7 @@ export class FleetRepository {
 
   private async vehicle(db: Pick<PoolConnection, 'execute'>, branchId: string, vehicleId: string, lock: boolean) {
     const [rows] = await db.execute<VehicleRow[]>(
-      `SELECT ${vehicleColumns} FROM fleet_vehicles v WHERE v.branch_id = ? AND v.id = ? AND v.archived_at IS NULL ${lock ? 'FOR UPDATE' : ''}`,
+      `SELECT ${vehicleColumns} FROM fleet_vehicles v WHERE ${vehicleAtBranch('v','?')} AND v.id = ? AND v.archived_at IS NULL ${lock ? 'FOR UPDATE' : ''}`,
       [branchId, vehicleId],
     );
     const vehicle = rows[0];

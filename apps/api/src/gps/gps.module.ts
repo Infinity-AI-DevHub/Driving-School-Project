@@ -121,7 +121,7 @@ class GpsController {
     verifyOrigin(req);
     const actor = await this.actor(req);
     if (actor.role !== 'owner') throw new ForbiddenException('Only owners can register vehicles.');
-    const { branch, vehicle } = parse(z.object({ branch: z.uuid(), vehicle: vehicleSchema }).strict(), body);
+    const { branch, vehicle } = parse(z.object({ branch: z.uuid().nullable(), vehicle: vehicleSchema }).strict(), body);
     await this.pricing.assertActiveClass(vehicle.vehicleClass);
     return this.gps.registerTracker(actor, branch, parse(providerId,id), vehicle, this.fleetRepository);
   }

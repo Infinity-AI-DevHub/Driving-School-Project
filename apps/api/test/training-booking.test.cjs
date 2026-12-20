@@ -183,7 +183,14 @@ test('practical bookings enforce package allowance, availability and contextual 
     const shared = randomUUID();
     const pending = randomUUID();
     const vehicleInput = {id:shared,plate:'SHARED TEST',make:'Test',model:'Test',vehicleClass:'A',fuelType:'Petrol',startingOdometer:0};
-    await fleet.create(null,owner.id,vehicleInput);
+    const excludedBranch=randomUUID();
+    await db.execute('INSERT INTO branches(id,name) VALUES (?,?)',[excludedBranch,'Not assigned']);
+    await fleet.create(null,owner.id,{...vehicleInput,branchIds:[branch,otherBranch]});
+    const globalVehicle=randomUUID();
+    await fleet.create(null,owner.id,{...vehicleInput,id:globalVehicle,plate:'GLOBAL TEST',branchIds:[]});
+    assert.ok((await handovers.list(owner,excludedBranch)).vehicles.some(({id})=>id===globalVehicle));
+    assert.ok(!(await handovers.list(owner,excludedBranch)).vehicles.some(({id})=>id===shared));
+    await rejectsStatus(()=>handovers.create(owner,excludedBranch,{vehicle:shared,purpose:'Refuelling',notes:'Excluded branch'}),409);
     await db.execute(`INSERT INTO fleet_vehicles (id,registration_plate,plate_key,created_by,created_at) VALUES (?,?,?, ?,UTC_TIMESTAMP())`,[pending,'PENDING','PENDING',owner.id]);
     const crossInstructor = await staff('instructor', otherBranch);
     const crossLearner = await register(otherBranch);

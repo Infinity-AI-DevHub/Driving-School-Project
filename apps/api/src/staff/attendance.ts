@@ -1,6 +1,6 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { verify } from '@node-rs/argon2';
-import { Body, ConflictException, Controller, ForbiddenException, Get, Header, HttpCode, Injectable, Param, Post, Req, Res, UnauthorizedException } from '@nestjs/common';
+import { Body, ConflictException, Controller, ForbiddenException, Get, Header, HttpCode, Injectable, NotFoundException, Param, Post, Req, Res, UnauthorizedException } from '@nestjs/common';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
@@ -14,6 +14,8 @@ import { parse, sessionCookie, sessionToken, verifyOrigin } from './http';
 const kioskCookie = new URL(config.WEB_ORIGIN).protocol === 'https:' ? '__Host-ruwansiri-attendance' : 'ruwansiri-attendance';
 const kioskDuration = 12 * 60 * 60;
 const credentials = z.object({ username:z.string().trim().toLowerCase().regex(/^[a-z0-9_-]{1,64}$/), password:z.string().min(1).max(128) }).strict();
+const kioskUsername = z.string().trim().toLowerCase().regex(/^attendance(?:-[a-z0-9_-]{1,53})?$/);
+export const kioskAccountInput = z.object({ username:kioskUsername, branchId:z.uuid(), password:z.string().min(15).max(128) }).strict();
 const punch = z.object({ action:z.enum(['in','out']), qr:employeeQr }).strict();
 const dates = "DATE_FORMAT(s.checked_in_at,'%Y-%m-%dT%H:%i:%s.%fZ') AS checkedIn, DATE_FORMAT(s.checked_out_at,'%Y-%m-%dT%H:%i:%s.%fZ') AS checkedOut";
 type Kiosk = RowDataPacket & { id: string; branchId: string; branchName: string };
@@ -63,7 +65,7 @@ export class EmployeeAttendance {
         'SELECT id,display_name AS name,role FROM staff_accounts WHERE digital_id=? FOR UPDATE',[qr.split(':')[2]]);
       if (!employee || employee.role === 'owner') throw new ForbiddenException('This ID is not eligible for employee attendance.');
       const [[membership]] = await db.execute<RowDataPacket[]>(
-        'SELECT staff_id FROM staff_branches WHERE staff_id=? AND branch_id=? FOR SHARE',[employee.id,kiosk.branchId]);
+        'SELECT staff_id FROM staff_branches WHERE staff_id=? AND branch_id=? LOCK IN SHARE MODE',[employee.id,kiosk.branchId]);
       if (!membership) throw new ForbiddenException('This employee is assigned to a different branch.');
       const [[open]] = await db.execute<Shift[]>(
         `SELECT CAST(s.id AS CHAR) AS id, s.branch_id AS branchId, ${dates} FROM employee_shifts s WHERE s.active_staff=?`,[employee.id]);
@@ -89,6 +91,26 @@ export class EmployeeAttendance {
     } finally {
       db.release();
     }
+  }
+
+  async createKiosk(actor: string, input: z.infer<typeof kioskAccountInput>) {
+    const passwordHash = await hashPassword(input.password);
+    const id = randomUUID();
+    const db = await this.connections.mysql.getConnection();
+    try {
+      await db.beginTransaction();
+      const [[branch]] = await db.execute<RowDataPacket[]>('SELECT name FROM branches WHERE id=? FOR UPDATE',[input.branchId]);
+      if (!branch) throw new NotFoundException('Branch not found.');
+      await db.execute('INSERT INTO attendance_kiosks(id,username,branch_id,password_hash) VALUES (?,?,?,?)',
+        [id,input.username,input.branchId,passwordHash]);
+      await db.execute("INSERT INTO staff_audit(actor_id,action,target_id,occurred_at) VALUES (?,'attendance.device_created',?,UTC_TIMESTAMP())",[actor,id]);
+      await db.commit();
+      return { id,username:input.username,branchName:branch.name };
+    } catch (error) {
+      await db.rollback();
+      if ((error as { code?:string })?.code==='ER_DUP_ENTRY') throw new ConflictException('That attendance username is already in use.');
+      throw error;
+    } finally { db.release(); }
   }
 
   async kioskAccounts() {
@@ -159,6 +181,14 @@ export class AttendanceController {
   async devices(@Req() req: IncomingMessage) {
     await this.owner(req);
     return this.attendance.kioskAccounts();
+  }
+
+  @Post('devices')
+  @Header('Cache-Control','no-store')
+  async createDevice(@Req() req: IncomingMessage,@Body() body: unknown) {
+    verifyOrigin(req);
+    const actor = await this.owner(req);
+    return this.attendance.createKiosk(actor.id,parse(kioskAccountInput,body));
   }
 
   @Post('devices/:id/revoke')

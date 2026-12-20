@@ -61,7 +61,7 @@ rsync -av --exclude='node_modules/' --exclude='.next/' --exclude='dist/' \
   ruwansiri@VPS_IP:/www/wwwroot/ruwansiri/
 ```
 
-If the repository is already cloned on the VPS, synchronize the updated `ecosystem.config.cjs`, production environment examples, and API configuration from the current checkout before continuing. The deployment must contain `apps/api/migrations` (through 043 at the time of writing), `apps/api/scripts`, `apps/web/public`, the application source and root package lock. Local credentials, development database dumps, fixture accounts and generated builds stay on the development machine. Verify the uploaded project from the application terminal:
+If the repository is already cloned on the VPS, synchronize the updated `ecosystem.config.cjs`, production environment examples, and API configuration from the current checkout before continuing. The deployment must contain `apps/api/migrations` (through 044 at the time of writing), `apps/api/scripts`, `apps/web/public`, the application source and root package lock. Local credentials, development database dumps, fixture accounts and generated builds stay on the development machine. Verify the uploaded project from the application terminal:
 
 ```bash
 cd /www/wwwroot/ruwansiri

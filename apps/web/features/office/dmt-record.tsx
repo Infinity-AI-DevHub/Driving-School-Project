@@ -12,6 +12,9 @@ type AttemptField = Attempt & { key: number };
 
 export type DmtDetails = {
   reference: string | null;
+  dsrNumber?: string | null;
+  mtNumber?: string | null;
+  certificateNumber?: string | null;
   permitReceivedOn: string | null;
   retestOn: string | null;
   written: Attempt[];
@@ -101,6 +104,9 @@ export function DmtEditor({ record, learnerName, busy, onSave, onClose, onSendSm
         ...options,
         details: {
           reference: text('reference'),
+          dsrNumber: text('dsrNumber'),
+          mtNumber: text('mtNumber'),
+          certificateNumber: text('certificateNumber'),
           permitReceivedOn: text('permitReceivedOn'),
           retestOn: text('retestOn'),
           written: exams(written),
@@ -110,6 +116,15 @@ export function DmtEditor({ record, learnerName, busy, onSave, onClose, onSendSm
     }}>
       <h2><LocalText text={"DMT record ·"} /> {learnerName}</h2>
       <fieldset className="dmt-edit-fields" disabled={busy}>
+        <fieldset className="staff-branches dmt-attempts">
+          <legend><LocalText text="DMT identification numbers" /></legend>
+          <div className="office-fields">
+            {(['dsrNumber','mtNumber','certificateNumber'] as const).map((field) => <label className="office-field" key={field}>
+              <span><LocalText text={{dsrNumber:'DSR Number',mtNumber:'MT Number',certificateNumber:'Certificate Number'}[field]} /></span>
+              <input name={field} maxLength={64} defaultValue={record.details[field] ?? ''} />
+            </label>)}
+          </div>
+        </fieldset>
         <div className="office-fields">
           <label className="office-field"><span><LocalText text={"SM/MT reference"} /></span>
             <input name="reference" maxLength={64} defaultValue={record.details.reference ?? ''} />

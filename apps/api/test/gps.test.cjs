@@ -151,7 +151,7 @@ test('GPS enforces vehicle and lesson access and carries tracked mileage forward
   try {
     uri.pathname = '/' + schema;
     db = mysql.createPool({ uri: uri.toString(), multipleStatements: true });
-    for (const name of ['001_staff','002_registrations','006_fleet','009_practical_training','010_vehicle_handover','015_group_training','022_wegagps','025_pending_fleet_details','026_fleet_audit_details','027_gps_report_schedule','043_fleet_vehicle_archive']) {
+    for (const name of ['001_staff','002_registrations','006_fleet','009_practical_training','010_vehicle_handover','015_group_training','022_wegagps','025_pending_fleet_details','026_fleet_audit_details','027_gps_report_schedule','043_fleet_vehicle_archive','044_vehicle_branch_assignments']) {
       await db.query(await readFile(join(__dirname,'../migrations',name+'.sql'),'utf8'));
     }
     const [branch,otherBranch,ownerId,teacherId,vehicle,slot,booking] = Array.from({ length:7 },() => randomUUID());
@@ -227,15 +227,23 @@ test('GPS enforces vehicle and lesson access and carries tracked mileage forward
     assert.equal(Number(newAssignment.baseline_km),8001.5);
     provider.listDevices = async () => [{ id: '124' }, { id: '999' }];
     const repository = new FleetRepository({ mysql: db });
+    const excludedBranch=randomUUID();
+    await db.execute('INSERT INTO branches(id,name) VALUES (?,?)',[excludedBranch,'Excluded branch']);
     const registration = { id: randomUUID(), plate: 'GPS-NEW', make: 'Fixture', model: 'Vehicle',
       vehicleClass: 'A', fuelType: 'Petrol', startingOdometer: 12500 };
     await rejectsStatus(() => gps.registerTracker(desk,branch,'999',registration,repository),403);
     await rejectsStatus(() => gps.registerTracker(owner,branch,'124',registration,repository),409);
     assert.ok(!(await repository.list(branch)).some(({ id }) => id === registration.id));
-    assert.deepEqual(await gps.registerTracker(owner,branch,'999',registration,repository),{ id:registration.id });
+    assert.deepEqual(await gps.registerTracker(owner,null,'999',{...registration,branchIds:[branch,otherBranch]},repository),{ id:registration.id });
     const added = (await gps.fleet(owner)).vehicles.find(({ id }) => id === registration.id);
     assert.equal(added.deviceId,'999');
     assert.equal(added.startingOdometer,12500);
+    assert.ok((await repository.list(branch)).some(item=>item.id===registration.id));
+    assert.ok((await repository.list(otherBranch)).some(item=>item.id===registration.id));
+    assert.ok(!(await repository.list(excludedBranch)).some(item=>item.id===registration.id));
+    assert.ok((await gps.fleet(outsider,otherBranch)).vehicles.some(item=>item.id===registration.id));
+    assert.ok(!(await gps.fleet({...desk,branchIds:[excludedBranch]})).vehicles.some(item=>item.id===registration.id));
+    await rejectsStatus(()=>repository.history(excludedBranch,registration.id),404);
     provider.listDevices = async () => [{ id:'88',name:'IMPORT-88',status:'online' },
       { id:'89',name:'IMPORT-89' }, { id:'90',name:'IMPORT-89' }];
     provider.latest = async () => [{ ...latest,deviceId:'88' }];

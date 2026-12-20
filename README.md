@@ -208,7 +208,7 @@ Users can switch between English, Sinhala and Tamil in **Settings → Interface 
 
 Owners can use **GPS tracking → Fleet insights** to compare linked-vehicle activity and view tracker health. Select a tracker and open **Tracker history** to load its route, scrub replay, inspect events and geofence visits, or download XLSX, CSV, KML and GPX. On the fleet map, select a geofence to filter last-known vehicle positions by its boundary.
 
-Open **Fleet → Unassigned vehicles** to complete an imported vehicle’s details. Verify the plate and enter the make, model, class, fuel type and opening odometer. Choose a branch or Available to all branches. Its tracker stays linked when the record moves into the branch.
+Open **Fleet → Unassigned vehicles** to complete an imported vehicle’s details. Verify the plate and enter the make, model, class, fuel type and opening odometer. Choose selected branches or Available to all branches. Its tracker stays linked when the record moves into the branch.
 
 In **GPS tracking → Fleet insights**, load a three- or seven-day trend. The current day is partial. Under **All branches**, enable daily fleet reports to receive the previous completed Sri Lanka day's report in the same workspace. Tracker health includes raw readings where available and a read-only provider capability check.
 
@@ -218,7 +218,7 @@ The staff home page opens role-specific tasks. Front desk staff can save one inc
 
 ### Employee attendance
 
-Apply migration 029. Provision a dedicated account for the selected branch with `npm run staff:attendance -w @ruwansiri/api -- <branch-uuid> attendance`, passing the password through standard input. Additional kiosk usernames start with `attendance-`. Sign in through the shared login on the branch phone. Choose **Check in** or **Check out**, then scan the employee's digital or printed ID. Allow camera access on the phone and use HTTPS outside localhost.
+Apply migration 029. As the owner, open **Staff attendance → Attendance phones → Create attendance account**, select a branch, and set a username and password (at least 15 characters). The existing trusted terminal command `npm run staff:attendance -w @ruwansiri/api -- <branch-uuid> attendance` remains available. Additional kiosk usernames start with `attendance-`. Sign in through the shared login on the branch phone. Choose **Check in** or **Check out**, then scan the employee's digital or printed ID. Allow camera access on the phone and use HTTPS outside localhost.
 
 Employees who are signed in but off shift can open their digital ID from the attendance lock screen. The portal unlocks once the scan is recorded. Active sessions lose staff access after check-out. Owners are exempt and can review recent shifts or sign out a phone from **Staff attendance**. Student lesson attendance remains in Practical training.
 
@@ -234,7 +234,7 @@ Account setup sends the login URL, mobile username, temporary password, and firs
 
 Apply migration 031 and open **Staff → Learning materials** as the owner. Add a topic category, theory lesson, practical material, or mock exam. Choose the language, save a draft, then select **Publish for students** when ready. Theory lessons can go in the default Theory list or a published category. Practical materials appear after the written pass and only for learners registered in a selected vehicle class.
 
-Use the visual editor for headings, emphasis, lists, quotes, code and tables. Use **HTML source** or **Import HTML** for a standalone HTML file. Attach a PNG, JPEG, WebP, MP4 or WebM file up to 10 MB to a lesson or question. Imported formatting is rendered inside the existing lesson cards.
+Use the visual editor for headings, emphasis, lists, quotes, code and tables. Use **HTML source** or **Import HTML** for a standalone HTML file. Attach a PNG, JPEG, WebP, MP4 or WebM file up to 10 MB to a lesson, dashboard guide or question. The separate Learning video section accepts an MP4/WebM upload and a YouTube video link, alongside any existing illustration. Students play the video directly in the lesson, dashboard guide or mock question. Public or unlisted YouTube videos must permit embedding. Imported formatting is rendered inside the existing lesson cards.
 
 The mock exam editor supports adding, reordering, removing and copying questions from another exam. Complete 40 questions before publishing. Students use the existing 60-minute timer and 30-mark pass threshold. Edits apply to future attempts. Previous attempts retain their original questions and grading.
 
@@ -276,7 +276,7 @@ With Text.lk and `SMS_AUTOMATION_ENABLED=true`, new registrations queue a welcom
 
 ### Shared fleet and notebook training
 
-Owners can register a vehicle from any branch fleet or from **Fleet → Unassigned vehicles**. Select **Available to all branches** for a shared vehicle. Complete its make, model, class, fuel type and opening odometer before borrowing. Branch-authorized staff can approve collection and return through the existing employee-ID workflow. The borrowing branch remains on the handover and finance expense without changing the vehicle’s permanent assignment. Instructors can choose roadside expense categories including tyre inflation, puncture repairs, towing and cleaning, with receipt photos.
+Owners can register a vehicle from any branch fleet or from **Fleet → Unassigned vehicles**. Select **Available to all branches** for an unrestricted shared vehicle or **Selected branches only** and check one or more branches. Both the Fleet registration and GPS register-and-link forms have the same selector. Apply migration 044 for the selection table. Complete its make, model, class, fuel type and opening odometer before borrowing. Branch-authorized staff can approve collection and return through the existing employee-ID workflow. The borrowing branch remains on the handover and finance expense without changing the vehicle’s permanent assignment. Instructors can choose roadside expense categories including tyre inflation, puncture repairs, towing and cleaning, with receipt photos.
 
 Owners can edit or delete vehicle registrations from assigned or unassigned fleet lists. Authorized staff retain their existing vehicle view and branch-scoped operational access. Deleting a vehicle requires confirmation, removes it from the active registry and closes its GPS assignment while preserving past lessons, expenses and audit history. Resolve open handovers, active or upcoming lessons and outstanding maintenance first. An archived plate can be registered again explicitly.
 
@@ -288,8 +288,12 @@ Students open **Feedback & support** to submit a complaint, suggestion, question
 
 The branch register supports server-side search by learner name, registration number, recorded phone and NIC. Combine class, language, card and registration-date filters with the existing DMT queues. Desktop staff and learner sidebars have independent scrolling and an expanded/collapsed preference saved in the browser.
 
+### Learner SMS language
+
+Automatic learner messages, including first-login credentials, welcome messages, payment receipts and reminders, booking changes and completion, and DMT notices, use the learner's registered theory medium (Sinhala, English or Tamil). Existing registrations with missing medium use English. The owner SMS centre filters registered recipients by the chosen SMS language and offers matching translated templates. Staff write free-form messages in the chosen language and can review the final text before sending. Existing queued messages retain the original prepared text; no historical messages are resent.
+
 ### DMT update evidence and notification choices
 
-The examination record accepts optional numeric marks on passed or failed attempts. On each exam or case update, the officer can choose to notify the student by SMS and attach up to three images. **DMT update history** retains the revision, actor, images and notification choice. Custom records have a title, date, optional marks and notes, with their own evidence and SMS choice. New scheduled exam dates saved without SMS notification are excluded from automatic exam reminders. Explicit manual exam SMS remains available through its existing action.
+The examination record accepts optional numeric marks on passed or failed attempts. The DMT identification numbers section stores separate optional DSR Number, MT Number and Certificate Number fields. Authorized main-office and owner users may add, change or clear those values in a later revision. The existing SM/MT reference remains available. On each exam or case update, the officer can choose to notify the student by SMS and attach up to three images. **DMT update history** retains the revision, actor, images and notification choice. Custom records have a title, date, optional marks and notes, with their own evidence and SMS choice. New scheduled exam dates saved without SMS notification are excluded from automatic exam reminders. Explicit manual exam SMS remains available through its existing action.
 
 Text.lk balance diagnostics show positive remaining credit alongside a conflicting past expiry reported by the provider. A confirmed low-unit warning still appears at 100 or fewer units, and Refresh status obtains a fresh provider response. Provider acceptance and delivery status remain separate.

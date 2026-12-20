@@ -8,6 +8,7 @@ export const fleetId = z.uuid();
 
 export const vehicleSchema = z.object({
   id: fleetId,
+  branchIds: z.array(fleetId).max(50).refine(ids => new Set(ids).size === ids.length).optional(),
   plate: text(24).transform((value) => value.toUpperCase()),
   make: text(60),
   model: text(60),

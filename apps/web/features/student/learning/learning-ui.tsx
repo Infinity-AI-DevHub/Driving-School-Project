@@ -6,16 +6,16 @@ import { useCallback, useEffect, useState } from 'react';
 import { ApiError, apiRequest } from '../../../lib/api';
 import type { StudentProfile } from '../student-data';
 import { ExamAttempts } from '../sections';
-import { LearningAttachment, LessonBody } from './learning-material';
+import { LearningAttachment, LearningVideo, LessonBody } from './learning-material';
 import './learning.css';
 
 type Medium = StudentProfile['learning']['medium'];
 type StudyTab = 'theory' | 'instructions' | 'signs' | 'exams' | `custom-${number}`;
-type Lecture = { id: number; title: string; category: Exclude<StudyTab,'exams'>; cards: { title: string; explanation: string; sign: string | null; html?:string|null; mediaId?:string|null }[] };
+type Lecture = { id: number; title: string; videoId?:string|null; youtubeUrl?:string|null; category: Exclude<StudyTab,'exams'>; cards: { title: string; explanation: string; sign: string | null; html?:string|null; mediaId?:string|null }[] };
 type Reading = { id: number; activeSeconds: number; readAt: string | null };
 type Summary = { id: string; paperNumber: number; submittedAt: string | null; expiresAt: string; score: number | null };
 type Overview = { medium: Medium; lectures: Lecture[]; reading: Reading[]; attempts: Summary[]; paperCount: number; categories?: {id:number;title:string}[]; papers?: {id:number;title:string|null}[]; questionCount: number; durationMinutes: number; passMark: number };
-type Attempt = Summary & { title?:string; serverNow: string; answers: Record<string, number>; questions: { question: string; options: string[]; sign: string | null; mediaId?:string|null; correct?: number; explanation?: string }[] };
+type Attempt = Summary & { title?:string; serverNow: string; answers: Record<string, number>; questions: { question: string; options: string[]; sign: string | null; mediaId?:string|null; videoId?:string|null; youtubeUrl?:string|null; correct?: number; explanation?: string }[] };
 
 const copy = {
   en: {
@@ -284,6 +284,7 @@ export function LearningUi({ student, refreshAccess }: { student: StudentProfile
               lesson.category === 'instructions' ? <CarFront size={25} /> : <BookOpen size={25} />}</span>
             <div><h1>{lesson.title}</h1><span><Clock3 size={15} />{t.activeReading} · {duration(reading?.activeSeconds ?? 0)}</span></div>
           </header>
+          <LearningVideo videoId={lesson.videoId} youtubeUrl={lesson.youtubeUrl} />
           {lesson.category === 'signs' && <label className="office-field learning-sign-search">
             <span>{searchLabels[student.learning.medium]}</span>
             <input type="search" value={signSearch} onChange={(event) => setSignSearch(event.target.value)} />
@@ -309,6 +310,7 @@ export function LearningUi({ student, refreshAccess }: { student: StudentProfile
               <article key={position} className="card detail-card learning-review-item">
                 <h3>{position + 1}. {item.question}</h3>
                 {item.sign && <Sign kind={item.sign} />}{item.mediaId && <LearningAttachment id={item.mediaId} />}
+                <LearningVideo videoId={item.videoId} youtubeUrl={item.youtubeUrl} />
                 <p>{t.yourAnswer} · {attempt.answers[position] === undefined ? t.unanswered : item.options[attempt.answers[position]]}</p>
                 <p><strong>{t.correctAnswer}</strong> · {item.options[item.correct]}</p>
                 <p>{item.explanation}</p>
@@ -325,6 +327,7 @@ export function LearningUi({ student, refreshAccess }: { student: StudentProfile
                   <p className="learning-question-count">{index + 1} / {attempt.questions.length} · {labels.questions}</p>
                   <h2>{current.question}</h2>
                   {current.sign && <Sign kind={current.sign} />}{current.mediaId && <LearningAttachment id={current.mediaId} />}
+                  <LearningVideo videoId={current.videoId} youtubeUrl={current.youtubeUrl} />
                   <div className="learning-options">
                     {current.options.map((option, choice) => (
                       <button key={choice} type="button" aria-pressed={attempt.answers[index] === choice} disabled={busy || remaining === 0}

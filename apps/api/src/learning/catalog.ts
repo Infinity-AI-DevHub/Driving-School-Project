@@ -14,6 +14,24 @@ import { media, questionCount, type Medium } from './content';
 const title = z.string().trim().min(1).max(180);
 const bodyText = z.string().trim().max(50_000);
 const attachment = z.uuid().nullable();
+export function canonicalYouTubeUrl(value: string) {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.username || url.password || url.port) return null;
+    const host = url.hostname.toLowerCase();
+    const parts = url.pathname.split('/').filter(Boolean);
+    const youtubeHosts = ['youtube.com','www.youtube.com','m.youtube.com'];
+    let id: string | null | undefined;
+    if (host === 'youtu.be' && parts.length === 1) id = parts[0];
+    else if (youtubeHosts.includes(host) && url.pathname === '/watch') id = url.searchParams.get('v');
+    else if ((youtubeHosts.includes(host) || host === 'www.youtube-nocookie.com') && parts.length === 2 && ['embed','shorts','live'].includes(parts[0])) id = parts[1];
+    return id && /^[A-Za-z0-9_-]{11}$/.test(id) ? `https://www.youtube.com/watch?v=${id}` : null;
+  } catch { return null; }
+}
+const videoFields = {
+  videoId: attachment.optional(),
+  youtubeUrl: z.string().trim().max(500).refine(value => canonicalYouTubeUrl(value) !== null, 'Enter a valid YouTube video link.').transform(value => canonicalYouTubeUrl(value)).nullable().optional(),
+};
 const sign = z.string().regex(/^[A-Za-z0-9_.-]{1,180}\.webp$/).nullable();
 const cards = z.array(z.object({
   title, explanation:z.string().max(6000), sign,
@@ -28,10 +46,10 @@ const dashboard = z.object({
 const question = z.object({
   question:z.string().trim().max(500),
   options:z.array(z.string().trim().max(250)).length(4),
-  correct:z.number().int().min(0).max(3), explanation:z.string().trim().max(500), mediaId:attachment, sign:sign.optional(),
+  correct:z.number().int().min(0).max(3), explanation:z.string().trim().max(500), mediaId:attachment, sign:sign.optional(), ...videoFields,
 }).strict();
 const common = { title, medium:z.enum(media), published:z.boolean() };
-const lesson = { body:bodyText.optional(), format:z.enum(['text','html']).optional(), mediaId:attachment.optional() };
+const lesson = { body:bodyText.optional(), format:z.enum(['text','html']).optional(), mediaId:attachment.optional(), ...videoFields };
 export const entryInput = z.discriminatedUnion('kind',[
   z.object({ ...common, kind:z.literal('category') }).strict(),
   z.object({ ...common, ...lesson, kind:z.literal('theory'), category:z.number().int().min(1).nullable(), layout:z.enum(['theory','instructions','signs']).optional(), cards:cards.optional() }).strict(),
@@ -44,12 +62,18 @@ type CatalogRow = RowDataPacket & Pick<LearningEntry,'id'|'kind'|'title'|'medium
 const catalogId = z.coerce.number().int().min(1).max(4294967295);
 const saveInput = z.object({ revision:z.number().int().positive(), entry:entryInput }).strict();
 const columns = 'id,kind,medium,title,published,content,revision';
-const unpack = (row: CatalogRow): LearningEntry => ({ ...row.content,id:row.id,kind:row.kind,
+const unpack = (row: CatalogRow): LearningEntry => ({ ...(typeof row.content === 'string' ? JSON.parse(row.content) : row.content),id:row.id,kind:row.kind,
   title:row.title,medium:row.medium,published:Boolean(row.published),revision:row.revision }) as LearningEntry;
 
+function entryVideoIds(entry: LearningEntry) {
+  if (entry.kind === 'exam') return entry.questions.flatMap(({ videoId }) => videoId ? [videoId] : []);
+  return 'videoId' in entry && entry.videoId ? [entry.videoId] : [];
+}
+
 export function entryAttachments(entry: LearningEntry) {
-  if (entry.kind === 'exam') return entry.questions.flatMap(({ mediaId }) => mediaId ? [mediaId] : []);
-  return 'mediaId' in entry && entry.mediaId ? [entry.mediaId] : [];
+  const images = entry.kind === 'exam' ? entry.questions.flatMap(({ mediaId }) => mediaId ? [mediaId] : []) :
+    'mediaId' in entry && entry.mediaId ? [entry.mediaId] : [];
+  return [...images,...entryVideoIds(entry)];
 }
 
 @Injectable()
@@ -69,11 +93,11 @@ export class LearningCatalog {
         allowedTags:['p','br','h1','h2','h3','h4','h5','h6','strong','b','em','i','u','s','del','sub','sup','ul','ol','li','blockquote','pre','code','hr','table','thead','tbody','tfoot','tr','th','td'],
         allowedAttributes:{ th:['colspan','rowspan'],td:['colspan','rowspan'],ol:['start'] },
       }).trim();
-      if (entry.published && !body) throw new BadRequestException('Add readable lesson content before publishing.');
+      if (entry.published && !body && !entry.mediaId && !entry.videoId && !entry.youtubeUrl) throw new BadRequestException('Add readable lesson content before publishing.');
       entry = { ...entry, body };
     }
     const { title,medium,kind,published,...content } = entry;
-    if (published && ((entry.kind==='theory' && !entry.body && !entry.cards?.length) || (entry.kind==='practical' && !entry.body && !entry.dashboard))) throw new BadRequestException('Add lesson content before publishing.');
+    if (published && ((entry.kind==='theory' && !entry.body && !entry.cards?.length && !entry.mediaId && !entry.videoId && !entry.youtubeUrl) || (entry.kind==='practical' && !entry.body && !entry.dashboard && !entry.mediaId && !entry.videoId && !entry.youtubeUrl))) throw new BadRequestException('Add lesson content before publishing.');
     if (entry.kind === 'practical' && published && !entry.classes.length && !entry.dashboard) {
       throw new BadRequestException('Select at least one vehicle class before publishing.');
     }
@@ -89,7 +113,7 @@ export class LearningCatalog {
       await db.beginTransaction();
       if (entry.kind === 'theory' && entry.category != null) {
         const [[category]] = await db.execute<RowDataPacket[]>(
-          "SELECT id FROM learning_catalog WHERE id=? AND kind='category' AND medium=? AND (published=TRUE OR ?=FALSE) FOR SHARE",
+          "SELECT id FROM learning_catalog WHERE id=? AND kind='category' AND medium=? AND (published=TRUE OR ?=FALSE) LOCK IN SHARE MODE",
           [entry.category,medium,published]);
         if (!category) throw new BadRequestException('Select a category in this language and publish it before publishing the lesson.');
       }
@@ -101,8 +125,10 @@ export class LearningCatalog {
       const attachments = [...new Set(entryAttachments({ ...entry,id:0,revision:0 }))];
       if (attachments.length) {
         const [matches] = await db.execute<RowDataPacket[]>(
-          `SELECT id FROM learning_media WHERE id IN (${attachments.map(() => '?').join(',')})`,attachments);
+          `SELECT id,mime FROM learning_media WHERE id IN (${attachments.map(() => '?').join(',')})`,attachments);
         if (matches.length !== attachments.length) throw new BadRequestException('Upload the missing attachments again.');
+        const videoIds = entryVideoIds({ ...entry,id:0,revision:0 });
+        if (matches.some(asset => videoIds.includes(asset.id) && !String(asset.mime).startsWith('video/'))) throw new BadRequestException('Upload an MP4 or WebM video.');
       }
       let legacyNumber: number | undefined;
       if (existing) {
@@ -111,7 +137,7 @@ export class LearningCatalog {
           throw new ConflictException('This entry changed. Reload it before saving.');
         }
         legacyNumber = unpack(current).legacyNumber;
-        if ((legacyNumber !== undefined || (kind==='practical' && 'dashboard' in current.content)) && current.medium !== medium) {
+        if ((legacyNumber !== undefined || (kind==='practical' && 'dashboard' in unpack(current))) && current.medium !== medium) {
           throw new BadRequestException('Keep the original language for imported materials.');
         }
       }

@@ -242,3 +242,7 @@
 .learning-authored-body :is(th,td) { padding:.4rem .6rem; border:1px solid #ded8ee; }
 .learning-authored-text { white-space:pre-wrap; overflow-wrap:anywhere; }
 .learning-authored-media { display:block; width:auto; max-width:100%; max-height:28rem; border-radius:12px; margin:.75rem 0; }
+
+.learning-videos { display:grid; gap:.75rem; min-width:0; margin-block: .8rem; }
+.learning-videos video { width:100%; max-height:34rem; background:#171717; }
+.learning-youtube-player { display:block; width:100%; min-height:200px; aspect-ratio:16/9; border:0; border-radius:12px; background:#171717; }

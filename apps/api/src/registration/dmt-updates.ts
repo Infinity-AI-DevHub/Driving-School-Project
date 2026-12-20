@@ -5,6 +5,7 @@ import sharp from 'sharp';
 import { z } from 'zod';
 import { Connections } from '../infrastructure/connections';
 import { learnerNotice } from '../messaging/learner-notices';
+import { customDmtUpdate } from '../messaging/sms-templates';
 
 export const dmtEvidenceSchema=z.array(z.string().min(4).max(80_000).regex(/^[A-Za-z0-9+/]+={0,2}$/)).max(3).optional();
 export const customDmtSchema=z.object({id:z.uuid(),title:z.string().trim().min(1).max(160),date:z.iso.date(),notes:z.string().trim().max(1500),
@@ -35,7 +36,7 @@ export class DmtUpdates {
       (SELECT COUNT(*) FROM learner_dmt_update_evidence e WHERE e.update_id=u.id) AS pages
       FROM learner_dmt_updates u JOIN learner_registrations r ON r.id=u.registration_id JOIN staff_accounts a ON a.id=u.recorded_by
       WHERE r.branch_id=? AND r.id=? ORDER BY u.recorded_at DESC,u.id DESC`,[branch,registration]);
-    return rows;
+    return rows.map(row => ({ ...row, details: typeof row.details === 'string' ? JSON.parse(row.details) : row.details }));
   }
   async page(branch:string,registration:string,id:string,page:number){
     const [[row]]=await this.connections.mysql.execute<(RowDataPacket&{jpeg:Buffer})[]>(`SELECT e.jpeg FROM learner_dmt_update_evidence e
@@ -52,7 +53,7 @@ export class DmtUpdates {
       if(existing){const [priorImages]=await db.execute<(RowDataPacket&{jpeg:Buffer})[]>('SELECT jpeg FROM learner_dmt_update_evidence WHERE update_id=? ORDER BY page',[input.id]);
         if(existing.registration!==registration||existing.kind!=='custom'||existing.actor!==actor||existing.title!==input.title||Boolean(existing.notify)!==input.notifyStudent||existing.details.date!==details.date||existing.details.notes!==details.notes||existing.details.marks!==details.marks||priorImages.length!==images.length||priorImages.some((row,index)=>!row.jpeg.equals(images[index])))throw new ConflictException('This DMT submission was already used.');
       }else{await recordDmtUpdate(db,{id:input.id,registration,kind:'custom',revision:null,title:input.title,details,notify:input.notifyStudent,actor,images});
-        if(input.notifyStudent)await learnerNotice(db,registration,'dmt_custom',`dmt-custom:${input.id}`,`Your DMT record was updated: ${input.title} (${input.date}).${input.marks===null?'':` Recorded marks: ${input.marks}.`} Please contact your branch for details.`);
+        if(input.notifyStudent)await learnerNotice(db,registration,'dmt_custom',`dmt-custom:${input.id}`,customDmtUpdate(input.title,input.date,input.marks));
       }
       await db.commit();return {id:input.id};
     }catch(error){await db.rollback();throw error;}finally{db.release();}
