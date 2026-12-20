@@ -10,14 +10,14 @@ import { LearningAttachment, LearningVideo } from '../student/learning/learning-
 import './dashboard-guide.css';
 
 type Signal = { image: string; group: string; title: string; meaning: string };
-type Guide = { title:string; groups: string[]; signals: Signal[]; mediaId?:string|null; videoId?:string|null; youtubeUrl?:string|null };
+export type Guide = { title:string; groups: string[]; signals: Signal[]; mediaId?:string|null; videoId?:string|null; youtubeUrl?:string|null };
 
-export function DashboardGuide() {
+export function DashboardGuide({previewGuide}:{previewGuide?:Guide} = {}) {
   const { t: translateInterface } = useLocale();
   const panel = useId();
-  const [open, setOpen] = useState(false);
-  const [guide, setGuide] = useState<Guide|null>();
-  const [group, setGroup] = useState('');
+  const [open, setOpen] = useState(!!previewGuide);
+  const [guide, setGuide] = useState<Guide|null|undefined>(previewGuide);
+  const [group, setGroup] = useState(previewGuide?.groups[0] ?? '');
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
   const search = query.trim().toLowerCase();
@@ -25,6 +25,7 @@ export function DashboardGuide() {
     `${signal.title} ${signal.meaning}`.toLowerCase().includes(search) : signal.group === group);
 
   useEffect(() => {
+    if (previewGuide) return;
     const controller = new AbortController();
     void apiRequest<{ guide:Guide|null }>('/student/training/dashboard-guide',undefined,controller.signal)
       .then(({ guide }) => {
@@ -33,7 +34,7 @@ export function DashboardGuide() {
         setGroup(guide?.groups[0] ?? '');
       }).catch((failure:Error) => { if (!controller.signal.aborted) setError(failure.message); });
     return () => controller.abort();
-  }, []);
+  }, [previewGuide]);
   if (guide === null || (!guide && !error)) return null;
 
   return <section className="card detail-card dashboard-guide">
@@ -45,8 +46,8 @@ export function DashboardGuide() {
     <div id={panel} hidden={!open}>
       {error ? <p role="alert">{translateInterface(error)}</p> : !guide ? <p role="status"><LocalText text={"Loading dashboard lights…"} /></p> : <>
         <p className="dashboard-guide-note"><LocalText text={"Symbols and colours can vary by vehicle. Check your vehicle handbook or ask your instructor if a light stays on."} /></p>
-        {open && guide.mediaId && <LearningAttachment id={guide.mediaId} />}
-        {open && <LearningVideo videoId={guide.videoId} youtubeUrl={guide.youtubeUrl} />}
+        {open && guide.mediaId && <LearningAttachment id={guide.mediaId} preview={!!previewGuide} />}
+        {open && <LearningVideo videoId={guide.videoId} youtubeUrl={guide.youtubeUrl} preview={!!previewGuide} />}
         <label className="dashboard-guide-search">
           <span><LocalText text={"Find a dashboard light"} /></span>
           <span><Search size={18} aria-hidden="true" /><input type="search" value={query} placeholder={translateInterface("Search all lights, e.g. oil pressure")} onChange={(event) => setQuery(event.target.value)} /></span>

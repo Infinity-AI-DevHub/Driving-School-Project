@@ -1,8 +1,8 @@
 import sanitizeHtml from 'sanitize-html';
 import { randomUUID } from 'node:crypto';
-import { BadRequestException, Body, type CanActivate, ConflictException, Controller, type ExecutionContext, ForbiddenException, Get, Header, Injectable, NotFoundException, Param, Post, Req, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Body, type CanActivate, ConflictException, Controller, type ExecutionContext, ForbiddenException, Get, Header, Injectable, NotFoundException, Param, Post, Req, Res, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import type { IncomingMessage } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import { Connections } from '../infrastructure/connections';
@@ -27,6 +27,12 @@ export function canonicalYouTubeUrl(value: string) {
     else if ((youtubeHosts.includes(host) || host === 'www.youtube-nocookie.com') && parts.length === 2 && ['embed','shorts','live'].includes(parts[0])) id = parts[1];
     return id && /^[A-Za-z0-9_-]{11}$/.test(id) ? `https://www.youtube.com/watch?v=${id}` : null;
   } catch { return null; }
+}
+export function sanitizeLearningHtml(value:string) {
+  return sanitizeHtml(value,{
+        allowedTags:['p','br','h1','h2','h3','h4','h5','h6','strong','b','em','i','u','s','del','sub','sup','ul','ol','li','blockquote','pre','code','hr','table','thead','tbody','tfoot','tr','th','td'],
+        allowedAttributes:{ th:['colspan','rowspan'],td:['colspan','rowspan'],ol:['start'] },
+  }).trim();
 }
 const videoFields = {
   videoId: attachment.optional(),
@@ -63,7 +69,7 @@ const catalogId = z.coerce.number().int().min(1).max(4294967295);
 const saveInput = z.object({ revision:z.number().int().positive(), entry:entryInput }).strict();
 const columns = 'id,kind,medium,title,published,content,revision';
 const unpack = (row: CatalogRow): LearningEntry => ({ ...(typeof row.content === 'string' ? JSON.parse(row.content) : row.content),id:row.id,kind:row.kind,
-  title:row.title,medium:row.medium,published:Boolean(row.published),revision:row.revision }) as LearningEntry;
+  title:row.title,medium:row.medium,published:Boolean(row.published),revision:Number(row.revision) }) as LearningEntry;
 
 function entryVideoIds(entry: LearningEntry) {
   if (entry.kind === 'exam') return entry.questions.flatMap(({ videoId }) => videoId ? [videoId] : []);
@@ -74,6 +80,31 @@ export function entryAttachments(entry: LearningEntry) {
   const images = entry.kind === 'exam' ? entry.questions.flatMap(({ mediaId }) => mediaId ? [mediaId] : []) :
     'mediaId' in entry && entry.mediaId ? [entry.mediaId] : [];
   return [...images,...entryVideoIds(entry)];
+}
+
+export function streamLearningMedia(request:IncomingMessage,response:ServerResponse,asset:{mime:string;bytes:Buffer}) {
+    response.setHeader('Content-Type',asset.mime);
+    response.setHeader('Cache-Control','private, no-store');
+    response.setHeader('Cross-Origin-Resource-Policy','same-site');
+    response.setHeader('Accept-Ranges','bytes');
+    const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range ?? '');
+    if (range && (range[1] || range[2])) {
+      const start = range[1] ? Number(range[1]) : Math.max(0,asset.bytes.length-Number(range[2]));
+      const end = range[1] && range[2] ? Math.min(Number(range[2]),asset.bytes.length-1) : asset.bytes.length-1;
+      if (start > end || !Number.isSafeInteger(start)) {
+        response.statusCode = 416;
+        response.setHeader('Content-Range',`bytes */${asset.bytes.length}`);
+        response.end();
+        return;
+      }
+      response.statusCode = 206;
+      response.setHeader('Content-Range',`bytes ${start}-${end}/${asset.bytes.length}`);
+      response.setHeader('Content-Length',end-start+1);
+      response.end(asset.bytes.subarray(start,end+1));
+      return;
+    }
+    response.setHeader('Content-Length',asset.bytes.length);
+    response.end(asset.bytes);
 }
 
 @Injectable()
@@ -87,12 +118,15 @@ export class LearningCatalog {
     return rows.map(unpack);
   }
 
-  async save(entry: z.infer<typeof entryInput>, existing?: { id:number; revision:number }) {
+  async get(id:number, db:Pick<PoolConnection,'execute'> = this.connections.mysql, lock=false) {
+    const [[row]] = await db.execute<CatalogRow[]>(`SELECT ${columns} FROM learning_catalog WHERE id=?${lock ? ' FOR UPDATE' : ''}`, [id]);
+    if (!row) throw new NotFoundException('Learning entry not found.');
+    return unpack(row);
+  }
+
+  async save(entry: z.infer<typeof entryInput>, existing?: { id:number; revision:number }, transaction?: PoolConnection) {
     if ('format' in entry && entry.format === 'html' && entry.body) {
-      const body = sanitizeHtml(entry.body,{
-        allowedTags:['p','br','h1','h2','h3','h4','h5','h6','strong','b','em','i','u','s','del','sub','sup','ul','ol','li','blockquote','pre','code','hr','table','thead','tbody','tfoot','tr','th','td'],
-        allowedAttributes:{ th:['colspan','rowspan'],td:['colspan','rowspan'],ol:['start'] },
-      }).trim();
+      const body = sanitizeLearningHtml(entry.body);
       if (entry.published && !body && !entry.mediaId && !entry.videoId && !entry.youtubeUrl) throw new BadRequestException('Add readable lesson content before publishing.');
       entry = { ...entry, body };
     }
@@ -108,9 +142,9 @@ export class LearningCatalog {
         entry.questions.some(({question,options}) => !question || options.some((option) => !option)))) {
       throw new BadRequestException('Complete all 40 questions and answer options before publishing.');
     }
-    const db = await this.connections.mysql.getConnection();
+    const db = transaction ?? await this.connections.mysql.getConnection();
     try {
-      await db.beginTransaction();
+      if (!transaction) await db.beginTransaction();
       if (entry.kind === 'theory' && entry.category != null) {
         const [[category]] = await db.execute<RowDataPacket[]>(
           "SELECT id FROM learning_catalog WHERE id=? AND kind='category' AND medium=? AND (published=TRUE OR ?=FALSE) LOCK IN SHARE MODE",
@@ -133,8 +167,12 @@ export class LearningCatalog {
       let legacyNumber: number | undefined;
       if (existing) {
         const [[current]] = await db.execute<CatalogRow[]>(`SELECT ${columns} FROM learning_catalog WHERE id=? FOR UPDATE`,[existing.id]);
-        if (!current || current.revision!==existing.revision || current.kind!==kind) {
+        if (!current || Number(current.revision)!==existing.revision || current.kind!==kind) {
           throw new ConflictException('This entry changed. Reload it before saving.');
+        }
+        if (current.medium !== medium) {
+          const [[linked]] = await db.execute<RowDataPacket[]>('SELECT source_id FROM learning_translation_links WHERE source_id=? OR target_id=? LIMIT 1',[existing.id,existing.id]);
+          if (linked) throw new BadRequestException('Keep the original language for linked translations.');
         }
         legacyNumber = unpack(current).legacyNumber;
         if ((legacyNumber !== undefined || (kind==='practical' && 'dashboard' in unpack(current))) && current.medium !== medium) {
@@ -153,10 +191,10 @@ export class LearningCatalog {
         [result] = await db.execute<ResultSetHeader>(
           'INSERT INTO learning_catalog (kind,medium,title,published,content) VALUES (?,?,?,?,?)',[kind,medium,title,published,payload]);
       }
-      await db.commit();
+      if (!transaction) await db.commit();
       return { ...entry,legacyNumber,id:existing?.id ?? result.insertId,revision:existing ? existing.revision+1 : 1 };
-    } catch (error) { await db.rollback(); throw error; }
-    finally { db.release(); }
+    } catch (error) { if (!transaction) await db.rollback(); throw error; }
+    finally { if (!transaction) db.release(); }
   }
 
   async remove(id:number, revision:number) {
@@ -170,6 +208,16 @@ export class LearningCatalog {
         await db.execute(
           `UPDATE learning_catalog SET content=JSON_SET(content,'$.category',CAST('null' AS JSON)),revision=revision+1
            WHERE kind='theory' AND JSON_EXTRACT(content,'$.category')=CAST(? AS UNSIGNED)`,[id]);
+      }
+      // A topic survives deletion of its original language. Promote the oldest remaining version.
+      const [versions] = await db.execute<(RowDataPacket & { targetId:number; medium:Medium })[]>(
+        'SELECT target_id AS targetId,medium FROM learning_translation_links WHERE source_id=? ORDER BY target_id FOR UPDATE',[id]);
+      if (versions.length) {
+        await db.execute('DELETE FROM learning_translation_links WHERE source_id=?',[id]);
+        const [anchor,...remaining] = versions;
+        for (const version of remaining) {
+          await db.execute('INSERT INTO learning_translation_links (source_id,target_id,medium) VALUES (?,?,?)',[anchor.targetId,version.targetId,version.medium]);
+        }
       }
       await db.execute('DELETE FROM learning_catalog WHERE id=?',[id]);
       await db.commit();
@@ -229,6 +277,21 @@ export class LearningCatalogController {
   async list(@Req() req:IncomingMessage) {
     await this.authorize(req);
     return this.catalog.list();
+  }
+
+  @Post('preview')
+  @Header('Cache-Control','no-store')
+  async preview(@Req() req:IncomingMessage,@Body() body:unknown) {
+    verifyOrigin(req);
+    await this.authorize(req);
+    const {html,youtubeUrls}=parse(z.object({html:z.string().max(50_000).optional(),youtubeUrls:z.array(z.string().max(500)).max(41)}).strict(),body);
+    return {html:html===undefined ? undefined : sanitizeLearningHtml(html),youtubeUrls:youtubeUrls.map(canonicalYouTubeUrl)};
+  }
+
+  @Get('media/:id')
+  async previewMedia(@Req() req:IncomingMessage,@Param('id') id:string,@Res() response:ServerResponse) {
+    await this.authorize(req);
+    streamLearningMedia(req,response,await this.catalog.attachment(parse(z.uuid(),id)));
   }
 
   @Post()

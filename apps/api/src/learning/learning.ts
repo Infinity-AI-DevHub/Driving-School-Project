@@ -1,3 +1,4 @@
+import { LearningTranslation, LearningTranslationController } from './translation';
 import { StaffModule } from '../staff/staff.module';
 import { entryAttachments, LearningCatalog, LearningCatalogController, LearningUploadGuard, type AuthoredPaper } from './catalog';
 import { randomUUID } from 'node:crypto';
@@ -293,5 +294,5 @@ export class LearningService {
   }
 }
 
-@Module({ imports:[StaffModule], controllers:[LearningCatalogController], providers: [LearningService,LearningCatalog,LearningUploadGuard], exports: [LearningService] })
+@Module({ imports:[StaffModule], controllers:[LearningCatalogController,LearningTranslationController], providers: [LearningService,LearningCatalog,LearningUploadGuard,LearningTranslation], exports: [LearningService] })
 export class LearningModule {}

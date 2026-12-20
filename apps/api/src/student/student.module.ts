@@ -1,3 +1,4 @@
+import { streamLearningMedia } from '../learning/catalog';
 import { randomBytes } from 'node:crypto';
 import {
   BadRequestException, Body, Controller, ForbiddenException, Get, Header, HttpCode, Inject, Injectable, Module, NotFoundException, Param, Post, Req, Res, UnauthorizedException,
@@ -241,28 +242,7 @@ class StudentController {
   @Get('learning/media/:id')
   async learningMedia(@Req() request: IncomingMessage, @Param('id') id:string, @Res() response:ServerResponse) {
     const asset = await this.learning.attachment(await this.registrationId(request),parse(z.uuid(),id));
-    response.setHeader('Content-Type',asset.mime);
-    response.setHeader('Cache-Control','private, no-store');
-    response.setHeader('Cross-Origin-Resource-Policy','same-site');
-    response.setHeader('Accept-Ranges','bytes');
-    const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range ?? '');
-    if (range && (range[1] || range[2])) {
-      const start = range[1] ? Number(range[1]) : Math.max(0,asset.bytes.length-Number(range[2]));
-      const end = range[1] && range[2] ? Math.min(Number(range[2]),asset.bytes.length-1) : asset.bytes.length-1;
-      if (start > end || !Number.isSafeInteger(start)) {
-        response.statusCode = 416;
-        response.setHeader('Content-Range',`bytes */${asset.bytes.length}`);
-        response.end();
-        return;
-      }
-      response.statusCode = 206;
-      response.setHeader('Content-Range',`bytes ${start}-${end}/${asset.bytes.length}`);
-      response.setHeader('Content-Length',end-start+1);
-      response.end(asset.bytes.subarray(start,end+1));
-      return;
-    }
-    response.setHeader('Content-Length',asset.bytes.length);
-    response.end(asset.bytes);
+    streamLearningMedia(request,response,asset);
   }
 
   @Post('learning/read')

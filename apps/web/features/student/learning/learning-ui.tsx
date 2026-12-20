@@ -1,12 +1,12 @@
 'use client';
 
-import Image from 'next/image';
 import { ArrowLeft, ArrowRight, BookOpen, CarFront, Check, ChevronRight, ClipboardCheck, Clock3, FileQuestion, Signpost } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, apiRequest } from '../../../lib/api';
 import type { StudentProfile } from '../student-data';
 import { ExamAttempts } from '../sections';
-import { LearningAttachment, LearningVideo, LessonBody } from './learning-material';
+import { LearningAttachment, LearningVideo } from './learning-material';
+import { Sign, LearningTopicHeader, LearningTopicCards, LearningQuestionCard } from './learning-display';
 import './learning.css';
 
 type Medium = StudentProfile['learning']['medium'];
@@ -121,9 +121,6 @@ function duration(seconds: number) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-function Sign({ kind }: { kind: string }) {
-  return <Image className="theory-sign-image" src={`/road-signs/library/${encodeURIComponent(kind)}`} width={120} height={120} alt="" unoptimized />;
-}
 
 const instructionLabels = {
   en: 'Driving instructions',
@@ -279,22 +276,13 @@ export function LearningUi({ student, refreshAccess }: { student: StudentProfile
       {student.learning.mode === 'awaiting_retest' ? <section className="card detail-card"><p>{t.resitMessage}</p></section> :
         lesson ? <>
           <button className="learning-secondary learning-back" onClick={backToLearning}><ArrowLeft size={17} />{t.back}</button>
-          <header className="learning-topic-hero" data-kind={lesson.category}>
-            <span className="learning-topic-icon">{lesson.category === 'signs' ? <Signpost size={25} /> :
-              lesson.category === 'instructions' ? <CarFront size={25} /> : <BookOpen size={25} />}</span>
-            <div><h1>{lesson.title}</h1><span><Clock3 size={15} />{t.activeReading} · {duration(reading?.activeSeconds ?? 0)}</span></div>
-          </header>
+          <LearningTopicHeader title={lesson.title} category={lesson.category} readingLabel={`${t.activeReading} · ${duration(reading?.activeSeconds ?? 0)}`} />
           <LearningVideo videoId={lesson.videoId} youtubeUrl={lesson.youtubeUrl} />
           {lesson.category === 'signs' && <label className="office-field learning-sign-search">
             <span>{searchLabels[student.learning.medium]}</span>
             <input type="search" value={signSearch} onChange={(event) => setSignSearch(event.target.value)} />
           </label>}
-          <div className={lesson.category === 'signs' ? 'learning-sign-grid' : 'learning-grid'}>
-            {visibleCards.map((card) => <article className="card detail-card learning-lecture" key={card.sign ?? card.title}>
-              {card.sign && <Sign kind={card.sign} />}
-              <div>{card.html === undefined && <h3>{card.title}</h3>}{card.html !== undefined ? <LessonBody text={card.explanation} html={card.html} /> : card.explanation && <p>{card.explanation}</p>}{card.mediaId && <LearningAttachment id={card.mediaId} />}</div>
-            </article>)}
-          </div>
+          <LearningTopicCards cards={visibleCards} category={lesson.category} />
           {visibleCards.length === 0 && <p>{emptySigns[student.learning.medium]}</p>}
           <button className="button-primary learning-mark-read" type="button" disabled={busy || !!reading?.readAt}
             onClick={() => void run(() => recordReading(lesson.id, true))}><Check size={18} />{reading?.readAt ? t.read : t.markRead}</button>
@@ -323,20 +311,8 @@ export function LearningUi({ student, refreshAccess }: { student: StudentProfile
             </div>
             <div className="learning-exam-layout">
               <div className="learning-exam-main">
-                <section className="card detail-card learning-question-card">
-                  <p className="learning-question-count">{index + 1} / {attempt.questions.length} · {labels.questions}</p>
-                  <h2>{current.question}</h2>
-                  {current.sign && <Sign kind={current.sign} />}{current.mediaId && <LearningAttachment id={current.mediaId} />}
-                  <LearningVideo videoId={current.videoId} youtubeUrl={current.youtubeUrl} />
-                  <div className="learning-options">
-                    {current.options.map((option, choice) => (
-                      <button key={choice} type="button" aria-pressed={attempt.answers[index] === choice} disabled={busy || remaining === 0}
-                        onClick={() => void run(async () => showAttempt(await apiRequest<Attempt>(
-                          `/student/learning/attempts/${attempt.id}/answer`, { body: { question: index, choice } },
-                        ), performance.now()))}><strong>{'ABCD'[choice]}</strong><span>{option}</span></button>
-                    ))}
-                  </div>
-                </section>
+                <LearningQuestionCard question={current} index={index} total={attempt.questions.length} questionLabel={labels.questions} choice={attempt.answers[index]} disabled={busy || remaining===0}
+                  onChoice={choice=>void run(async()=>showAttempt(await apiRequest<Attempt>(`/student/learning/attempts/${attempt.id}/answer`,{body:{question:index,choice}}),performance.now()))} />
                 <div className="learning-exam-actions">
                   <button className="learning-secondary" onClick={() => goToQuestion(index - 1)} disabled={index === 0}><ArrowLeft size={16} />{t.previous}</button>
                   <button className="learning-secondary" onClick={() => goToQuestion(index + 1)} disabled={index === attempt.questions.length - 1}>{t.next}<ArrowRight size={16} /></button>

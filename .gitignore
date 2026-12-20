@@ -8,3 +8,5 @@ next-env.d.ts
 !.env.production.example
 outputs/
 .DS_Store
+
+__pycache__/

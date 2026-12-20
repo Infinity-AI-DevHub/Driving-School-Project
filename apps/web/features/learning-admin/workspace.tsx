@@ -1,25 +1,33 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
-import { BookOpen, ClipboardList, FileCode2, Folders, Plus, Trash2, Upload } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { BookOpen, ClipboardList, FileCode2, Folders, Languages, Eye, Plus, Trash2, Upload } from 'lucide-react';
 import { apiRequest, handleSessionExpiry } from '../../lib/api';
 import { OperationsShell, type WorkspaceAccount } from '../office/operations-shell';
 import { LocalText, useLocale } from '../localization/locale';
 import type { Catalog, VehicleClass } from '../pricing/catalog';
 import { RichLessonEditor } from './editor';
+import { groupTopics, topicMedia, type Medium, type TopicLink } from './topic-groups';
+import { LearningPreview } from './preview';
 import './workspace.css';
 
 type Kind = 'category'|'theory'|'practical'|'exam';
-type Medium = 'en'|'si'|'ta';
 type VideoFieldsValue = { videoId?:string|null; youtubeUrl?:string|null };
 type Question = VideoFieldsValue & { question:string; options:string[]; correct:number; explanation:string; mediaId:string|null; sign?:string|null };
 type LessonCard = { title:string; explanation:string; sign:string|null };
 type DashboardSignal = { image:string; group:string; title:string; meaning:string };
 type Dashboard = { groups:string[]; signals:DashboardSignal[] };
-type Entry = VideoFieldsValue & { id:number; revision:number; kind:Kind; title:string; medium:Medium; published:boolean;
+export type Entry = VideoFieldsValue & { id:number; revision:number; kind:Kind; title:string; medium:Medium; published:boolean;
   legacyNumber?:number; cards?:LessonCard[]; layout?:'theory'|'instructions'|'signs'; dashboard?:Dashboard;
   body?:string; format?:'html'|'text'; mediaId?:string|null; category?:number|null; classes?:string[]; questions?:Question[] };
 const endpoint = '/staff/learning-catalog';
+const translationEndpoint = '/staff/learning-translations';
+type TranslationStatus = {
+  enabled:boolean;
+  jobs:{ sourceId:number; revision:number; status:'queued'|'running'|'completed'|'failed'; error:string|null }[];
+  links:TopicLink[];
+};
+const languageNames:Record<Medium,string> = { en:'English',si:'Sinhala',ta:'Tamil' };
 const kinds = [
   { kind:'category', name:'Topic category', Icon:Folders },
   { kind:'theory', name:'Theory lesson', Icon:BookOpen },
@@ -257,16 +265,23 @@ function ExamEditor({ entry,entries,change,busy }: { entry:Entry; entries:Entry[
 }
 
 export function LearningAdmin() {
-  const { t } = useLocale();
+  const { language,t } = useLocale();
   const [account,setAccount] = useState<WorkspaceAccount>();
   const [entries,setEntries] = useState<Entry[]>([]);
+  const [loaded,setLoaded] = useState(false);
   const [classes,setClasses] = useState<VehicleClass[]>([]);
   const [entry,setEntry] = useState<Entry>();
   const [error,setError] = useState('');
   const [notice,setNotice] = useState('');
   const [search,setSearch] = useState('');
-  const [filter,setFilter] = useState<Kind|'all'>('all');
+  const [filter,setFilter] = useState('all');
+  const [preview,setPreview] = useState<Entry>();
+  const [previewBusy,setPreviewBusy] = useState(false);
   const [busy,setBusy] = useState(false);
+  const [translation,setTranslation] = useState<TranslationStatus>();
+  const [autoTranslate,setAutoTranslate] = useState(true);
+  const [translationError,setTranslationError] = useState('');
+  const linkSignature = useRef<string | undefined>(undefined);
   const [uploadCount,setUploadCount] = useState(0);
   const uploading = uploadCount > 0;
   const setUploading = (active:boolean) => setUploadCount(count => Math.max(0,count+(active?1:-1)));
@@ -282,10 +297,53 @@ export function LearningAdmin() {
         apiRequest<Entry[]>(endpoint,undefined,controller.signal),
         apiRequest<Catalog>('/pricing',undefined,controller.signal),
       ]);
-      if (!controller.signal.aborted) { setEntries(items);setClasses(catalog.vehicleClasses); }
+      if (!controller.signal.aborted) { setEntries(items);setClasses(catalog.vehicleClasses);setLoaded(true); }
     })().catch((failure:Error) => { if (!controller.signal.aborted) setError(failure.message); });
     return () => controller.abort();
   }, []);
+  useEffect(() => {
+    if (account?.role !== 'owner') return;
+    const controller = new AbortController();
+    let checking = false;
+    async function refresh() {
+      if (checking) return;
+      checking = true;
+      try {
+        const status = await apiRequest<TranslationStatus>(translationEndpoint,undefined,controller.signal);
+        if (controller.signal.aborted) return;
+        const signature = JSON.stringify(status.links);
+        if (linkSignature.current !== undefined && signature !== linkSignature.current) {
+          const items = await apiRequest<Entry[]>(endpoint,undefined,controller.signal);
+          if (!controller.signal.aborted) setEntries(items);
+        }
+        linkSignature.current = signature;
+        setTranslation(status);
+        setTranslationError('');
+      } catch (failure) {
+        if (!controller.signal.aborted) setTranslationError(failure instanceof Error ? failure.message : 'Translation is unavailable.');
+      } finally { checking=false; }
+    }
+    void refresh();
+    const timer=setInterval(() => void refresh(),5000);
+    return () => { controller.abort();clearInterval(timer); };
+  }, [account?.role]);
+
+  async function queueTranslation(item:Entry) {
+    await apiRequest(translationEndpoint,{body:{id:item.id,revision:item.revision}});
+    setTranslation(current => current && ({ ...current,jobs:[...current.jobs.filter(job => job.sourceId!==item.id),{
+      sourceId:item.id,revision:item.revision,status:'queued',error:null,
+    }] }));
+  }
+
+  async function translate(item:Entry) {
+    setBusy(true);setError('');setNotice('');
+    try {
+      await queueTranslation(item);
+      setNotice('Translations queued. You can keep working while the server generates drafts.');
+    } catch (failure) { setError(failure instanceof Error ? failure.message : 'Translation is unavailable.'); }
+    finally { setBusy(false); }
+  }
+
   const change = (fields:Partial<Entry>) => setEntry((current) => current && { ...current,...fields });
 
   async function save(event:FormEvent<HTMLFormElement>) {
@@ -299,11 +357,18 @@ export function LearningAdmin() {
       kind==='practical' ? { ...base,...lesson,classes:entry.classes ?? [],dashboard:entry.dashboard } : base;
     setBusy(true);setError('');setNotice('');
     try {
-      const saved = await apiRequest<Entry>(id ? `${endpoint}/${id}/update` : endpoint,
+      const generate = !id && autoTranslate && !!translation?.enabled;
+      const saved = await apiRequest<Entry>(id ? `${endpoint}/${id}/update` : generate ? `${translationEndpoint}/create` : endpoint,
         { body:id ? { entry:payload,revision } : payload });
       setEntries((items) => [...items.filter((item) => item.id!==saved.id),saved].sort((a,b) => a.id-b.id));
-      setEntry(undefined);
+      setEntry(undefined);setPreview(undefined);
       setNotice('Learning entry saved.');
+      if (generate) {
+        setTranslation(current => current && ({ ...current,jobs:[...current.jobs,{
+          sourceId:saved.id,revision:saved.revision,status:'queued',error:null,
+        }] }));
+        setNotice('Translations queued. You can keep working while the server generates drafts.');
+      }
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not save this entry.'); }
     finally { setBusy(false); }
   }
@@ -313,36 +378,93 @@ export function LearningAdmin() {
     setBusy(true);setError('');setNotice('');
     try {
       await apiRequest(`${endpoint}/${item.id}/delete`,{body:{ revision:item.revision }});
-      setEntries((items) => items.filter(({id}) => id!==item.id));
+      const [items,status]=await Promise.all([apiRequest<Entry[]>(endpoint),apiRequest<TranslationStatus>(translationEndpoint)]);
+      setEntries(items);setTranslation(status);linkSignature.current=JSON.stringify(status.links);
       setNotice('Learning entry deleted.');
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not delete this entry.'); }
     finally { setBusy(false); }
   }
 
+  async function linkVersion(source:Entry,target:Entry) {
+    setBusy(true);setError('');setNotice('');
+    try {
+      const linked=await apiRequest<TopicLink>(`${translationEndpoint}/link`,{body:{source:{id:source.id,revision:source.revision},target:{id:target.id,revision:target.revision}}});
+      setTranslation(current=>current && ({...current,links:[...current.links,linked]}));
+      setNotice('Language version linked.');
+    } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not link language version.'); }
+    finally { setBusy(false); }
+  }
+
+  const groups=groupTopics(entries,translation?.links ?? []);
+  const standalone=groups.filter(group=>group.versions.length===1).map(group=>group.root);
+  const categoryGroups=groups.filter(group=>group.root.kind==='category');
+  const query=search.trim().toLocaleLowerCase();
+  function sectionKey(item:Entry) {
+    if (item.kind==='theory') {
+      const category=categoryGroups.find(group=>group.versions.some(version=>version.id===item.category));
+      return category ? `custom-${category.root.id}` : item.layout ?? 'theory';
+    }
+    return item.kind;
+  }
+  const sections=[
+    {id:'theory',label:'Lessons'}, {id:'instructions',label:'Driving tips'}, {id:'signs',label:'Road signs'}, {id:'exam',label:'Mock exams'},
+    {id:'practical',label:'Practical learning materials'}, {id:'category',label:'Topic categories'},
+    ...categoryGroups.map(({root,versions})=>({id:`custom-${root.id}`,label:(versions.find(version=>version.medium===language) ?? root).title})),
+  ];
+  const visible=groups.filter(group=>(filter==='all' || sectionKey(group.root)===filter) && group.versions.some(version=>version.title.toLocaleLowerCase().includes(query)));
+
+  async function openPreview(item:Entry) {
+    setPreviewBusy(true);setError('');
+    try {
+      const urls=[item.youtubeUrl ?? '',...(item.questions ?? []).map(question=>question.youtubeUrl ?? '')];
+      const result=await apiRequest<{html?:string;youtubeUrls:(string|null)[]}>(`${endpoint}/preview`,{body:{html:item.format==='html' ? item.body ?? '' : undefined,youtubeUrls:urls}});
+      setPreview({...item,body:item.format==='html' ? result.html : item.body,youtubeUrl:result.youtubeUrls[0],questions:item.questions?.map((question,index)=>({...question,youtubeUrl:result.youtubeUrls[index+1]}))});
+    } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not load preview.'); }
+    finally { setPreviewBusy(false); }
+  }
+  function startEntry(kind:Kind) {
+    let next=initial(kind);
+    if (kind==='theory') {
+      const selected=categoryGroups.find(group=>filter===`custom-${group.root.id}`);
+      const category=selected && (selected.versions.find(version=>version.medium==='en') ?? selected.root);
+      if (category) next={...next,medium:category.medium,category:category.id};
+      else if (filter==='instructions' || filter==='signs') next={...next,layout:filter};
+    }
+    setEntry(next);setPreview(undefined);setAutoTranslate(true);setError('');setNotice('');
+  }
+
+  useEffect(()=>{ if (preview) document.querySelector('.author-preview')?.scrollIntoView({block:'start',behavior:'smooth'}); },[preview]);
+  function edit(item:Entry) { setEntry(item);setPreview(undefined);setError('');setNotice(''); }
+
   return <OperationsShell account={account} title="Learning materials" description="Manage theory lessons, practical materials and mock exams.">
     {error && <p className="staff-error" role="alert">{t(error)}</p>}
     {notice && <p role="status" className="office-notice">{t(notice)}</p>}
+    {preview && <LearningPreview entry={preview} category={preview.category ? 'custom' : preview.layout ?? 'theory'} close={()=>setPreview(undefined)} /> }
     {!account && !error && <p role="status"><LocalText text="Loading learning materials…" /></p>}
     {account?.role !== 'owner' ? account && <p><LocalText text="Only the owner can manage learning materials." /></p> :
       entry ? <form className="card office-section author-form" key={`${entry.kind}-${entry.id}`} onSubmit={(event) => void save(event)}>
         <div className="section-heading"><h2><LocalText text={kinds.find(({kind}) => kind===entry.kind)!.name} /></h2>
-          <button type="button" className="dmt-secondary" disabled={busy || uploading} onClick={() => { setError('');setEntry(undefined); }}><LocalText text="Back to materials" /></button>
+          <div className="author-toolbar"><button type="button" disabled={busy || uploading || previewBusy} onClick={()=>void openPreview(entry)}><Eye size={17} aria-hidden="true" /> <LocalText text="Preview as student" /></button>
+          <button type="button" className="dmt-secondary" disabled={busy || uploading} onClick={() => { setError('');setEntry(undefined);setPreview(undefined); }}><LocalText text="Back to materials" /></button></div>
         </div>
         <div className="author-fields">
           <label className="office-field"><span><LocalText text="Title" /></span>
             <input value={entry.title} maxLength={180} required onChange={(event) => change({title:event.target.value})} />
           </label>
           <label className="office-field"><span><LocalText text="Language" /></span>
-            <select value={entry.medium} disabled={entry.legacyNumber !== undefined || !!entry.dashboard} onChange={(event) => change({medium:event.target.value as Medium,category:null})}>
+            <select value={entry.medium} disabled={entry.legacyNumber !== undefined || !!entry.dashboard || !!translation?.links.some(link => link.sourceId===entry.id || link.targetId===entry.id)} onChange={(event) => change({medium:event.target.value as Medium,category:null})}>
               <option value="en">{t('English')}</option><option value="si">{t('Sinhala')}</option><option value="ta">{t('Tamil')}</option>
             </select>
           </label>
         </div>
-        {entry.kind==='theory' && <label className="office-field"><span><LocalText text="Topic category" /></span>
-          <select value={entry.category ?? ''} onChange={(event) => change({ category:Number(event.target.value)||null })}>
-            <option value="">{t(entry.layout === 'signs' ? 'Road signs' : entry.layout === 'instructions' ? 'Driving instructions' : 'Theory learning')}</option>
-            {entries.filter((item) => item.kind==='category' && item.medium===entry.medium).map((item) =>
-              <option key={item.id} value={item.id}>{item.title}</option>)}
+        {entry.kind==='theory' && <label className="office-field"><span><LocalText text="Student category" /></span>
+          <select aria-label={t('Student category')} value={entry.category ? `custom-${entry.category}` : entry.layout ?? 'theory'} onChange={event=>{
+            const value=event.target.value;
+            if (value.startsWith('custom-')) change({category:Number(value.slice(7)),layout:'theory'});
+            else change({category:null,layout:value as 'theory'|'instructions'|'signs'});
+          }}>
+            <option value="theory">{t('Lessons')}</option><option value="instructions">{t('Driving tips')}</option><option value="signs">{t('Road signs')}</option>
+            {entries.filter(item=>item.kind==='category' && item.medium===entry.medium).map(item=><option key={item.id} value={`custom-${item.id}`}>{item.title}</option>)}
           </select>
         </label>}
         {entry.kind==='practical' && <fieldset className="author-classes">
@@ -361,34 +483,72 @@ export function LearningAdmin() {
         <label className="author-publish"><input type="checkbox" checked={entry.published} onChange={(event) => change({published:event.target.checked})} />
           <LocalText text="Publish for students" />
         </label>
+        {!entry.id && <div className="author-translation-settings">
+          <label className="author-publish"><input type="checkbox" checked={autoTranslate && !!translation?.enabled} disabled={!translation?.enabled}
+            onChange={event => setAutoTranslate(event.target.checked)} /> <Languages size={18} aria-hidden="true" /> <LocalText text="Automatically generate the other two languages" /></label>
+          <small><LocalText text={translation?.enabled ? 'Translations are saved as editable drafts. Review them before publishing.' : 'Translation is unavailable. Check the server setup.'} /></small>
+        </div>}
         <button className="button-primary" type="submit" disabled={busy || uploading}><LocalText text="Save learning entry" /></button>
       </form> : <>
         <section className="card office-section">
           <h2><LocalText text="Add learning content" /></h2>
           <div className="author-chooser">{kinds.map(({kind,name,Icon}) => <button type="button" key={kind} className="dmt-secondary"
-            onClick={() => { setEntry(initial(kind));setError('');setNotice(''); }}><Icon size={22} aria-hidden="true" /><LocalText text={name} /></button>)}</div>
+            onClick={() => startEntry(kind)}><Icon size={22} aria-hidden="true" /><LocalText text={name} /></button>)}</div>
         </section>
         <section className="card office-section">
           <h2><LocalText text="Published materials and drafts" /></h2>
+          {translationError && <p role="alert" className="staff-error">{t(translationError)}</p>}
+          {translation && !translation.enabled && <p className="office-notice"><LocalText text="Translation is unavailable. Check the server setup." /></p>}
+          {translation?.enabled && <p className="author-translation-hint"><Languages size={18} aria-hidden="true" /> <LocalText text="Translations are saved as editable drafts. Review them before publishing." /></p>}
           <div className="author-fields">
             <label className="office-field"><span><LocalText text="Find content" /></span>
               <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
             </label>
-            <label className="office-field"><span><LocalText text="Content type" /></span>
-              <select value={filter} onChange={(event) => setFilter(event.target.value as Kind|'all')}>
-                <option value="all">{t('All content')}</option>
-                {kinds.map(({kind,name}) => <option key={kind} value={kind}>{t(name)}</option>)}
-              </select>
-            </label>
+
           </div>
-          <ul className="staff-list">
-            {entries.filter((item) => (filter==='all' || filter===item.kind) && item.title.toLowerCase().includes(search.trim().toLowerCase())).map((item) =>
-              <li key={item.id}><div><strong>{item.title}</strong><small>{t(item.published ? 'Published' : 'Draft')} · {item.medium.toUpperCase()}{item.legacyNumber !== undefined && ` · #${item.legacyNumber}`}</small></div>
-                <div className="author-toolbar">
-                  <button type="button" disabled={busy} onClick={() => { setEntry(item);setError('');setNotice(''); }}><LocalText text="Edit" /></button>
-                  <button type="button" disabled={busy} onClick={() => void remove(item)}><Trash2 size={16} aria-hidden="true" /> <LocalText text="Delete" /></button>
-                </div></li>)}
-          </ul>
+          <nav className="author-category-tabs" aria-label={t('Student category')}>
+            {[{id:'all',label:'All content'},...sections].map(section=><button type="button" key={section.id} aria-pressed={filter===section.id} onClick={()=>setFilter(section.id)}>{section.id.startsWith('custom-') ? section.label : t(section.label)}</button>)}
+          </nav>
+          {!loaded || !translation ? <p role="status"><LocalText text="Loading learning materials…" /></p> : <div className="author-topic-library">
+            <p className="author-topic-count"><strong>{visible.length}</strong> <LocalText text="Topics" /> · {visible.reduce((count,group)=>count+group.versions.length,0)} <LocalText text="Language versions" /></p>
+            {visible.length===0 && <p className="author-topic-empty"><LocalText text="No matching learning materials." /></p>}
+            {sections.map(section=>{
+              const topics=visible.filter(group=>sectionKey(group.root)===section.id);
+              if (!topics.length) return null;
+              return <section key={section.id} className="author-topic-section">
+                <h3>{section.id.startsWith('custom-') ? section.label : t(section.label)} <span>{topics.length}</span></h3>
+                {topics.map(({root,versions})=>{
+                  const preferred=versions.find(version=>version.medium===language) ?? versions.find(version=>version.medium==='en') ?? root;
+                  const job=translation.jobs.find(job=>job.sourceId===root.id);
+                  const translating=job?.status==='queued' || job?.status==='running';
+                  return <article key={root.id} className="author-topic-card">
+                    <header className="author-topic-heading">
+                      <div><h4 lang={preferred.medium}>{preferred.title}</h4><small>{root.legacyNumber!==undefined && `#${root.legacyNumber} · `}{versions.length}/3 <LocalText text="Language versions" /></small></div>
+                      {versions.length===3 ? <span className="author-topic-complete"><LocalText text="All languages available" /></span> : translation.enabled && <button type="button" className="dmt-secondary" disabled={busy || translating} onClick={()=>void translate(root)}><Languages size={16} aria-hidden="true" /> <LocalText text={job?.status==='failed' ? 'Retry translations' : 'Generate translations'} /></button>}
+                    </header>
+                    {translating && <p role="status" className="author-topic-job"><LocalText text={job?.status==='queued' ? 'Translation queued' : 'Translating…'} /></p>}
+                    {job?.status==='failed' && <p role="alert" className="author-translation-error">{t(job.error ?? 'Translation is unavailable.')}</p>}
+                    <div className="author-topic-versions">
+                      {topicMedia.map(medium=>{
+                        const version=versions.find(item=>item.medium===medium);
+                        const candidates=standalone.filter(item=>item.kind===root.kind && item.medium===medium && item.id!==root.id && !translation.jobs.some(job=>job.sourceId===item.id && ['queued','running'].includes(job.status)));
+                        return <div key={medium} className={`author-language-card${version ? '' : ' author-language-missing'}`}>
+                          <div className="author-language-heading"><span className="author-language-code">{medium.toUpperCase()}</span><strong>{t(languageNames[medium])}</strong>{version && <span className={`author-language-status${version.published ? ' is-published' : ''}`}>{t(version.published ? 'Published' : 'Draft')}</span>}</div>
+                          {version ? <><p className="author-language-title" lang={medium}>{version.title}</p>{version.kind==='theory' && sectionKey(version)!==sectionKey(root) && <small className="author-version-location">{t('Student category')} · {sections.find(section=>section.id===sectionKey(version))?.label ?? t('Lessons')}</small>}<div className="author-toolbar"><button type="button" disabled={busy || previewBusy} onClick={()=>void openPreview(version)}><Eye size={16} aria-hidden="true" /> <LocalText text="Preview" /></button><button type="button" disabled={busy} onClick={()=>edit(version)}><LocalText text="Edit" /></button><button type="button" disabled={busy} onClick={()=>void remove(version)} aria-label={`${t('Delete')} ${version.title}`}><Trash2 size={16} aria-hidden="true" /> <LocalText text="Delete" /></button></div></> : <>
+                            <p className="author-language-title"><LocalText text="Not added" /></p>
+                            {candidates.length>0 && !translating && <form className="author-link-version" onSubmit={event=>{event.preventDefault();const targetId=Number(new FormData(event.currentTarget).get('target'));const target=candidates.find(item=>item.id===targetId);if (target) void linkVersion(root,target);}}>
+                              <select name="target" required aria-label={`${t('Link existing version')} · ${t(languageNames[medium])}`} defaultValue=""><option value="">{t('Select existing version')}</option>{candidates.map(item=><option key={item.id} value={item.id}>{item.title}</option>)}</select>
+                              <button className="dmt-secondary" type="submit" disabled={busy}><LocalText text="Link existing version" /></button>
+                            </form>}
+                          </>}
+                        </div>;
+                      })}
+                    </div>
+                  </article>;
+                })}
+              </section>;
+            })}
+          </div>}
         </section>
       </>}
   </OperationsShell>;

@@ -143,3 +143,7 @@ Shared vehicles may be borrowed from any authorized branch after completing thei
 Students can privately submit complaints, suggestions, questions and other feedback and associate their own practical, theory and mock activity. Owners can review and reply, view learner and branch details and filter the inbox. The learner register supports search and filters. DMT filing supports marks, custom records, evidence images, revision history, per-update SMS choices, and separately editable optional DSR, MT and certificate numbers. Desktop sidebar navigation is independently scrollable and collapsible.
 
 Owners can create branch-bound attendance accounts from Staff attendance. Learning materials and individual mock questions support separate video uploads and embedded YouTube links, including imported dashboard materials.
+
+Owners can author new learning materials in English, Sinhala or Tamil and automatically generate two editable language drafts using an optional offline server translation model. Generated content requires owner review and publication; existing manually authored learning materials and mock attempts are preserved.
+
+The owner learning library groups English, Sinhala and Tamil versions of a topic, aligns its categories with the learner tabs, and permits explicit linking of previously independent versions. Owners can select the student category on creation or editing and preview saved or unsaved content, images, video and mock questions using the learner presentation on desktop or narrow widths.
