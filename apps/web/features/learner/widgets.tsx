@@ -16,12 +16,13 @@ export function LessonSummary({ lesson }: { lesson: typeof lessons[number] }) {
 }
 
 export function Journey({ student }: { student?: StudentProfile } = {}) {
-  const writtenPassed = student?.exams.written.some(({ result }) => result === 'Passed');
-  const practicalPassed = student?.exams.practical.some(({ result }) => result === 'Passed');
+  const writtenPassed = student?.learning.mode === 'passed';
+  const practicalPassed = student?.exams.practical.toSorted((a,b) => a.date.localeCompare(b.date)).at(-1)?.result === 'Passed';
+  const licenceIssued = Boolean(student?.licenceIssuedOn);
   const milestones = student ? stages.map((stage, index) => ({
     ...stage,
-    status: index === 0 || (index === 1 && writtenPassed) || (index === 3 && practicalPassed) ? 'Complete' :
-      index === 1 || (writtenPassed && index === 2 && !practicalPassed) ? 'In progress' : 'Upcoming',
+    status: index === 0 || (index === 1 && writtenPassed) || ((index === 2 || index === 3) && practicalPassed) || (index === 4 && licenceIssued) ? 'Complete' :
+      (index === 1 && !writtenPassed) || (writtenPassed && index === 2 && !practicalPassed) || (index === 4 && practicalPassed) ? 'In progress' : 'Upcoming',
   })) : stages;
   return <ol className="journey">
     {milestones.map(({ title, status, description }) => (

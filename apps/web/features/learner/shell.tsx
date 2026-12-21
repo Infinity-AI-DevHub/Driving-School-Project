@@ -8,6 +8,7 @@ import { usePathname } from 'next/navigation';
 import { useRef, useState, type ReactNode } from 'react';
 import { useSidebarPreference } from '../navigation/sidebar-preference';
 import { MobileNav } from '../navigation/mobile-nav';
+import { PortalBackButton } from '../navigation/portal-back';
 import { learner, lessons } from './demo';
 
 const navigation = [
@@ -83,7 +84,7 @@ export function LearnerShell({ children, student }: {
             </div>
           </div>
         </header>
-        <main id="content" className="page-content">{children}</main>
+        <main id="content" className="page-content"><PortalBackButton />{children}</main>
       </div>
       {!student && <dialog ref={notifications} className="learner-dialog" aria-labelledby="notifications-title">
         <div className="dialog-heading">

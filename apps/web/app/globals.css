@@ -298,3 +298,7 @@ html[data-reduce-motion] *, html[data-reduce-motion] *::before, html[data-reduce
 }
 
 @media(max-width:760px){.operations-shell .desktop-sidebar-toggle{display:none}}
+
+.portal-back-button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 9px 14px; margin: 0 0 16px; color: #563595; background: #fff; border: 1px solid #d9cee9; border-radius: 10px; font-weight: 700; cursor: pointer; }
+.portal-back-button:hover { background: #f0e9fc; }
+.portal-back-button:focus-visible { outline: 2px solid #7854bd; outline-offset: 3px; }

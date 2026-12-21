@@ -62,6 +62,8 @@ Assistant Instructor, Instructor and Senior Instructor are job titles within the
 
 ### Role dashboards
 
+Dashboard counters and learner payment balances use stored records. Staff overview separates total registered learners from period activity, with branch scope and current refresh. Student progress reflects recorded exam and licence issuance status. Inner portal pages provide a local Back control.
+
 The owner starts with school-wide statistics and branch and period filters, with operational workspaces still available. Front desk sees registrations, unissued cards and pending key handovers for its single assigned branch, which opens automatically. Main office sees upcoming DMT exams and training. Instructors see their own bookings, lesson activity and vehicle handovers. Students with a written pass see an upcoming lesson and their practical progress.
 
 ### User management

@@ -1,5 +1,6 @@
 'use client';
 
+import { paymentMoney } from '../office/payment-amounts';
 import { LocalText, useLocale } from '../localization/locale';
 
 import { useState } from 'react';
@@ -116,6 +117,11 @@ export function StudentAccount({ student }: { student: StudentProfile }) {
         </section>
         <section className="card detail-card" id="payments">
           <h2 className="heading-with-icon"><Wallet size={22} /><LocalText text={"Payments"} /></h2>
+          {student.payments ? <dl className="detail-facts">
+            <div><dt><LocalText text="Package total" /></dt><dd>{student.payments.total === null ? translateInterface('Not recorded') : paymentMoney(student.payments.total)}</dd></div>
+            <div><dt><LocalText text="Paid to date" /></dt><dd>{paymentMoney(student.payments.paid)}</dd></div>
+            <div><dt><LocalText text="Outstanding balance" /></dt><dd>{student.payments.balance === null ? translateInterface('Not recorded') : paymentMoney(student.payments.balance)}</dd></div>
+          </dl> : <p><LocalText text="Payment information unavailable." /></p>}
           <p><LocalText text={"Online payments are not available yet."} /></p>
         </section>
       </div>

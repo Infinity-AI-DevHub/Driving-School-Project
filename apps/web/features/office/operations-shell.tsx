@@ -12,6 +12,7 @@ import { DigitalId } from '../identity/digital-id';
 import { instructorTitles, type InstructorTitle } from '../identity/instructor-titles';
 import { useSidebarPreference } from '../navigation/sidebar-preference';
 import { MobileNav } from '../navigation/mobile-nav';
+import { PortalBackButton } from '../navigation/portal-back';
 import { AppearancePreferences } from '../settings/appearance';
 import './operations.css';
 
@@ -128,6 +129,7 @@ export function OperationsShell({ account, title, description, tools, children, 
           </div>
         </header>
         <main id="workspace-content" className="office-main operations-main">
+          <PortalBackButton />
           <header className="operations-page-header">
             <div><h1>{t(title)}</h1><p>{t(description)}</p></div>
             {tools}

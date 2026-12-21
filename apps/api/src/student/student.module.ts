@@ -116,10 +116,19 @@ export class StudentAuth {
 
   async profile(token?: string) {
     const { id, branchId, mustChangePassword, ...record } = await this.registration(token);
-    const { details } = await this.dmt.get(branchId, id);
+    const [{ details }, learning, [[financial]]] = await Promise.all([
+      this.dmt.get(branchId, id), this.learning.access(id),
+      this.connections.mysql.execute<(RowDataPacket & {fee:string|null;paid:number|string;licenceIssuedOn:string|null})[]>(`
+        SELECT NULLIF(JSON_UNQUOTE(JSON_EXTRACT(r.application,'$.pricing.total')),'null') AS fee,
+          COALESCE((SELECT SUM(p.amount_cents) FROM learner_payments p WHERE p.registration_id=r.id),0) AS paid,
+          DATE_FORMAT(c.licence_issued_on,'%Y-%m-%d') AS licenceIssuedOn
+        FROM learner_registrations r LEFT JOIN learner_dmt_cases c ON c.registration_id=r.id WHERE r.id=? AND r.branch_id=?`,[id,branchId]),
+    ]);
+    const total = financial.fee === null ? null : Math.round(Number(financial.fee)*100);
+    const paid = Number(financial.paid);
     return {
       ...record, mustChangePassword: Boolean(mustChangePassword), reference: `RS-${id.padStart(6, '0')}`, cardIssued: Boolean(record.cardIssued),
-      learning: await this.learning.access(id),
+      learning, payments: {total,paid,balance:total===null ? null : total-paid}, licenceIssuedOn:financial.licenceIssuedOn,
       exams: { written: details.written, practical: details.practical, retestOn: details.retestOn },
     };
   }

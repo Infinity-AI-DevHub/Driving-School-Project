@@ -16,7 +16,7 @@ type Overview = {
   first: string; today: string; days: number; activity: ActivityRow[];
   summary: {
     bookingsToday: number; inProgress: number; upcoming: number; handoversWaiting: number; vehiclesOut: number;
-    overduePayments: number; vehicles: number; cardsPending: number; writtenScheduled: number; practicalScheduled: number;
+    totalLearners: number; overduePayments: number; vehicles: number; cardsPending: number; writtenScheduled: number; practicalScheduled: number;
   };
 };
 const heading = {
@@ -57,25 +57,48 @@ export function StaffOverview({ role, name, branches }: { role: StaffRole; name:
 
   useEffect(() => {
     const controller = new AbortController();
-    void apiRequest<Overview>(`/staff/overview?${query}`, undefined, controller.signal).then((data) => {
-      if (!controller.signal.aborted) setRequest({ key: query, data });
-    }).catch((error: Error) => { if (!controller.signal.aborted) setRequest({ key: query, error: error.message }); });
-    return () => controller.abort();
+    let checking = false;
+    async function refresh() {
+      if (checking || controller.signal.aborted) return;
+      checking = true;
+      try {
+        const data = await apiRequest<Overview>(`/staff/overview?${query}`, undefined, controller.signal);
+        if (!controller.signal.aborted) setRequest({ key: query, data });
+      } catch (error) {
+        if (!controller.signal.aborted) setRequest({ key: query, error: error instanceof Error ? error.message : 'Could not load branch activity.' });
+      } finally { checking = false; }
+    }
+    void refresh();
+    const visibleRefresh = () => { if (document.visibilityState === 'visible') void refresh(); };
+    const timer = window.setInterval(visibleRefresh, 15000);
+    window.addEventListener('focus', visibleRefresh);
+    window.addEventListener('online', visibleRefresh);
+    return () => { controller.abort(); window.clearInterval(timer); window.removeEventListener('focus', visibleRefresh); window.removeEventListener('online', visibleRefresh); };
   }, [query]);
 
-  const [gpsAttention, setGpsAttention] = useState<{ branch: string; count: number }>();
+  const [gpsAttention, setGpsAttention] = useState<{ branch: string; count: number | null }>();
   useEffect(() => {
     if (role !== 'owner') return;
     const controller = new AbortController();
     const suffix = branch ? `?branch=${encodeURIComponent(branch)}` : '';
-    void apiRequest<{ vehicles: { linked: boolean; stale: boolean | null; deviceStatus: string | null; position: unknown }[] }>(
-      `/staff/gps/fleet${suffix}`, undefined, controller.signal
-    ).then(({ vehicles }) => {
-      if (!controller.signal.aborted) setGpsAttention({ branch, count: vehicles.filter((vehicle) =>
-        vehicle.linked && (vehicle.stale || vehicle.deviceStatus === 'offline' || !vehicle.position)).length });
-    }).catch(() => {});
-    return () => controller.abort();
+    let checking = false;
+    async function refresh() {
+      if (checking || controller.signal.aborted) return;
+      checking = true;
+      try {
+        const { vehicles } = await apiRequest<{ vehicles: { linked: boolean; stale: boolean | null; deviceStatus: string | null; position: unknown }[] }>(`/staff/gps/fleet${suffix}`, undefined, controller.signal);
+        if (!controller.signal.aborted) setGpsAttention({ branch, count: vehicles.filter(vehicle => vehicle.linked && (vehicle.stale || vehicle.deviceStatus === 'offline' || !vehicle.position)).length });
+      } catch {
+        if (!controller.signal.aborted) setGpsAttention({ branch, count: null });
+      } finally { checking = false; }
+    }
+    void refresh();
+    const visibleRefresh = () => { if (document.visibilityState === 'visible') void refresh(); };
+    const timer = window.setInterval(visibleRefresh, 15000);
+    window.addEventListener('focus', visibleRefresh);
+    return () => { controller.abort(); window.clearInterval(timer); window.removeEventListener('focus', visibleRefresh); };
   }, [branch, role]);
+
   const branchParam = branch ? `&branch=${encodeURIComponent(branch)}` : '';
 
   const total = (type: Metric) => data?.activity.reduce((sum, row) => row.metric === type ? sum + Number(row.count) : sum, 0) ?? 0;
@@ -85,17 +108,21 @@ export function StaffOverview({ role, name, branches }: { role: StaffRole; name:
     { label: 'Upcoming lessons', value: data?.summary.upcoming, note: 'Next 7 days', icon: CalendarDays, href: '/staff/training' },
     { label: 'Vehicles out', value: data?.summary.vehiclesOut, icon: CarFront, href: '/staff/vehicles' },
   ];
+  const totalLearners = { label: 'Total registered learners', value: data?.summary.totalLearners, note: 'All registration dates', icon: UsersRound, href: '/office/registration' };
   const metrics = role === 'owner' ? [
+    totalLearners,
     { label: 'New registrations', value: data && total('registrations'), note: translateInterface('Last {days} days').replace('{days}', String(days)), icon: UsersRound, href: '/office/registration' },
     { label: 'Lessons completed', value: data && total('completed'), note: translateInterface('Last {days} days').replace('{days}', String(days)), icon: ClipboardCheck, href: '/staff/training' },
     { label: 'Upcoming lessons', value: data?.summary.upcoming, note: 'Next 7 days', icon: CalendarDays, href: '/staff/training' },
-    { label: 'Vehicles out', value: data?.summary.vehiclesOut, note: data ? translateInterface('Of {count} branch vehicles').replace('{count}', String(data.summary.vehicles)) : undefined, icon: CarFront, href: '/staff/vehicles' },
+    { label: 'Vehicles out', value: data?.summary.vehiclesOut, note: data ? translateInterface('Of {count} fleet vehicles').replace('{count}', String(data.summary.vehicles)) : undefined, icon: CarFront, href: '/staff/vehicles' },
   ] : role === 'front_desk' ? [
+    totalLearners,
     { label: 'New registrations', value: data && total('registrations'), note: translateInterface('Last {days} days').replace('{days}', String(days)), icon: UsersRound, href: '/office/registration' },
     { label: 'Cards to issue', value: data?.summary.cardsPending, icon: ClipboardCheck, href: '/office/registration' },
     { label: 'Keys awaiting release', value: data?.summary.handoversWaiting, icon: KeyRound, href: '/staff/vehicles' },
     practical[3],
   ] : role === 'main_office' ? [
+    totalLearners,
     { label: 'Written exams', value: data?.summary.writtenScheduled, note: 'Next 7 calendar days', icon: CalendarDays, href: '/office/registration' },
     { label: 'Practical exams', value: data?.summary.practicalScheduled, note: 'Next 7 calendar days', icon: ClipboardCheck, href: '/office/registration' },
     { label: 'New registrations', value: data && total('registrations'), note: translateInterface('Last {days} days').replace('{days}', String(days)), icon: UsersRound, href: '/office/registration' },
@@ -124,7 +151,7 @@ export function StaffOverview({ role, name, branches }: { role: StaffRole; name:
         {role === 'owner' ? <>
           <Link className="dmt-secondary" href={`/office/payments?overdue=1${branchParam}`}><LocalText text="Overdue instalments" /> · {data?.summary.overduePayments ?? '—'}</Link>
           <Link className="dmt-secondary" href={`/staff/vehicles?out=1${branchParam}#active-handovers`}><LocalText text="Vehicles out" /> · {data?.summary.vehiclesOut ?? '—'}</Link>
-          <Link className="dmt-secondary" href={`/staff/tracking?status=stale${branchParam}`}><LocalText text="Trackers needing attention" /> · {gpsAttention?.branch === branch ? gpsAttention.count : '—'}</Link>
+          <Link className="dmt-secondary" href={`/staff/tracking?status=stale${branchParam}`}><LocalText text="Trackers needing attention" /> · {gpsAttention?.branch === branch ? gpsAttention.count ?? '—' : '—'}</Link>
         </> : role === 'front_desk' ? <>
           <form action="/office/payments" className="gps-controls">
             <label className="office-field"><span><LocalText text="Find a student" /></span><input name="search" type="search" maxLength={160} /></label>
@@ -167,7 +194,7 @@ export function StaffOverview({ role, name, branches }: { role: StaffRole; name:
     {data && <>
       <div className="staff-insights-kpis">
         {metrics.map(({ label, value, note, icon: Icon, href }) => <Link className="staff-kpi" key={label}
-          href={branch && href.startsWith('/staff/training') ? `${href}?branch=${branch}` : href}>
+          href={branch && (href.startsWith('/staff/training') || href === '/office/registration') ? `${href}?branch=${encodeURIComponent(branch)}` : href}>
           <span className="tile-icon purple"><Icon size={20} aria-hidden="true" /></span>
           <strong>{value}</strong><span>{translateInterface(label)}</span>{note && <small>{translateInterface(note)}</small>}
           <ArrowRight className="staff-kpi-arrow" size={16} aria-hidden="true" />

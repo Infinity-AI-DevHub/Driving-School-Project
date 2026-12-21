@@ -8,5 +8,7 @@ export type StudentProfile = {
   registeredOn: string;
   reference: string;
   cardIssued: boolean;
+  payments?: { total: number | null; paid: number; balance: number | null };
+  licenceIssuedOn?: string | null;
   exams: { written: ExamAttempt[]; practical: ExamAttempt[]; retestOn: string | null };
 };
