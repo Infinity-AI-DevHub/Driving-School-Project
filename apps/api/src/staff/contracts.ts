@@ -9,7 +9,7 @@ export type InstructorTitle = z.infer<typeof instructorTitleSchema>;
 
 export const emailSchema = z.string().trim().toLowerCase().max(254).pipe(z.email());
 export const displayNameSchema = z.string().trim().min(1).max(120);
-export const passwordSchema = z.string().min(15).max(128);
+export const passwordSchema = z.string().min(6).max(128);
 export const loginSchema = z.object({
   email: emailSchema,
   password: z.string().min(1).max(128),
@@ -35,7 +35,7 @@ function validAccess({ role, branchIds, instructorTitle }: z.infer<typeof staffF
   return role === 'owner' ? branchIds.length === 0 : branchIds.length > 0;
 }
 
-export const temporaryStaffPasswordSchema = z.string().min(10).max(128).refine(value=>value===value.trim() && !/[\r\n]/.test(value));
+export const temporaryStaffPasswordSchema = passwordSchema.refine(value=>value===value.trim() && !/[\r\n]/.test(value));
 export const staffSchema = staffFields.extend({ password: temporaryStaffPasswordSchema, mobile:staffMobileSchema }).refine(validAccess);
 export const staffEditSchema = staffFields.refine(validAccess);
 

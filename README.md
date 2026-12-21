@@ -51,7 +51,7 @@ npm run build -w @ruwansiri/api
 npm run db:migrate -w @ruwansiri/api
 ```
 
-Initialize the first owner from a trusted terminal. Replace the example email and name. The password is read from standard input and must have 15–128 characters.
+Initialize the first owner from a trusted terminal. Replace the example email and name. The password is read from standard input and must have 6–128 characters.
 
 ```sh
 printf 'Initial owner password: ' >&2
@@ -95,7 +95,7 @@ Run `npm run build -w @ruwansiri/api` and `npm run test:sms -w @ruwansiri/api` t
 
 Open `/login` for all accounts. Staff sign in with their email and password, then verify the one-time code sent to both their registered mobile and email. Newly created staff must replace the temporary password before signing in again with a fresh code. Staff complete digital ID setup before entering their assigned workspace. Students use their registered mobile number and land at `/student` in the designed learner portal. The student can view their own enrolment, written and practical exam records, licence progress and issued digital student card. The sample dashboard at `/` remains available separately. Instructor allocation and confirmed practical scheduling are available after a recorded written pass. Online payments and production activation are pending.
 
-For local testing, register a fictional learner using a `.example` email and a Sri Lankan mobile format, and note the numeric part of the registration reference without leading zeroes. Build the API and apply migrations. Pipe a password of 15–128 characters to `npm run student:test-account -w @ruwansiri/api -- <registration-id>` from a trusted terminal. The command requires a loopback web origin. Sign in using the registered mobile number without its leading zero. To run the integration test, set `STUDENT_TEST_MOBILE`, `STUDENT_TEST_PASSWORD` and `STUDENT_TEST_REFERENCE`, then run `npm run test:student -w @ruwansiri/api`.
+For local testing, register a fictional learner using a `.example` email and a Sri Lankan mobile format, and note the numeric part of the registration reference without leading zeroes. Build the API and apply migrations. Pipe a password of 6–128 characters to `npm run student:test-account -w @ruwansiri/api -- <registration-id>` from a trusted terminal. The command requires a loopback web origin. Sign in using the registered mobile number without its leading zero. To run the integration test, set `STUDENT_TEST_MOBILE`, `STUDENT_TEST_PASSWORD` and `STUDENT_TEST_REFERENCE`, then run `npm run test:student -w @ruwansiri/api`.
 
 ## Fleet
 
@@ -143,7 +143,7 @@ On the first sign-in without a saved profile portrait, staff and students open t
 
 Apply migration 014 for instructor titles. Owners can choose **Assistant Instructor**, **Instructor**, or **Senior Instructor** when creating an instructor account, and update the title in the staff directory. All three use the instructor access level. Their digital IDs show the title and its colour scheme.
 
-Owners can open **Staff → Users** to search and edit staff or student accounts. Staff edits include name, sign-in email, mobile number, access role and assigned branches. Owners can reset any staff password from the staff editor. Enter and confirm a temporary password (10–128 characters, without leading or trailing whitespace). The account receives the new credentials by SMS and email, existing sessions are revoked, and the next sign-in requires OTP verification and a new password. Student edits include names, email and sign-in mobile.
+Owners can open **Staff → Users** to search and edit staff or student accounts. Staff edits include name, sign-in email, mobile number, access role and assigned branches. Owners can reset any staff password from the staff editor. Enter and confirm a temporary password (6–128 characters, without leading or trailing whitespace). The account receives the new credentials by SMS and email, existing sessions are revoked, and the next sign-in requires OTP verification and a new password. Student edits include names, email and sign-in mobile.
 
 The staff overview uses live branch counts. The owner can filter by branch and select a 7-, 30- or 90-day activity window. Select a chart period to inspect its total or a branch bar to filter the dashboard. Workspaces and branch and staff administration remain available below the charts.
 
@@ -218,7 +218,7 @@ The staff home page opens role-specific tasks. Front desk staff can save one inc
 
 ### Employee attendance
 
-Apply migration 029. As the owner, open **Staff attendance → Attendance phones → Create attendance account**, select a branch, and set a username and password (at least 15 characters). The existing trusted terminal command `npm run staff:attendance -w @ruwansiri/api -- <branch-uuid> attendance` remains available. Additional kiosk usernames start with `attendance-`. Sign in through the shared login on the branch phone. Choose **Check in** or **Check out**, then scan the employee's digital or printed ID. Allow camera access on the phone and use HTTPS outside localhost.
+Apply migration 029. As the owner, open **Staff attendance → Attendance phones → Create attendance account**, select a branch, and set a username and password (at least 6 characters). The existing trusted terminal command `npm run staff:attendance -w @ruwansiri/api -- <branch-uuid> attendance` remains available. Additional kiosk usernames start with `attendance-`. Sign in through the shared login on the branch phone. Choose **Check in** or **Check out**, then scan the employee's digital or printed ID. Allow camera access on the phone and use HTTPS outside localhost.
 
 Employees can open their digital ID from the workspace and record attendance at the branch phone. Staff can use their assigned workspace before check-in and after check-out. Owners can review recent shifts or sign out a phone from **Staff attendance**. Student lesson attendance remains in Practical training.
 

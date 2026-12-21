@@ -68,7 +68,7 @@ async function initializeOwner() {
     role: 'owner',
     branchIds: [],
   });
-  if (!parsed.success) throw new Error('Provide an email, display name, Sri Lankan mobile number and password of 15 to 128 characters');
+  if (!parsed.success) throw new Error('Provide an email, display name, Sri Lankan mobile number and password of 6 to 128 characters');
 
   const connections = new Connections();
   try {
@@ -113,8 +113,7 @@ async function initializeAttendanceKiosk() {
   const branch = z.uuid().parse(process.argv[3]);
   const username = z.string().trim().toLowerCase().regex(/^attendance(?:-[a-z0-9_-]{1,53})?$/).parse(process.argv[4] ?? 'attendance');
   const password = (await buffer(process.stdin)).toString('utf8').replace(/\r?\n$/, '');
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(config.WEB_ORIGIN).hostname);
-  if (password.length < (local ? 10 : 15) || password.length > 128) throw new Error('Choose a longer kiosk password');
+  if (!passwordSchema.safeParse(password).success) throw new Error('Choose a kiosk password of 6 to 128 characters');
   const connections = new Connections();
   try {
     await connections.mysql.execute('INSERT INTO attendance_kiosks (id,username,branch_id,password_hash) VALUES (?,?,?,?)',

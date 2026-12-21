@@ -13,7 +13,7 @@ test('credential emails contain all required details, localized instructions and
   for (const medium of ['en', 'si', 'ta']) {
     const student = credentialEmail('student', medium, 'https://app.ruwansiri.com/login', 'learner@example.test', '0711234567', 'Temp<&>123');
     assert.match(student.html, new RegExp('lang="' + medium + '"'));
-    for (const value of ['https://app.ruwansiri.com/login','learner@example.test','0711234567','15–128','https://ruwansiri.com','https://iinfinityai.com','Infinity AI (Pvt) Ltd']) {
+    for (const value of ['https://app.ruwansiri.com/login','learner@example.test','0711234567','6–128','https://ruwansiri.com','https://iinfinityai.com','Infinity AI (Pvt) Ltd']) {
       assert.ok(student.html.includes(value), value);
       assert.ok(student.text.includes(value), value);
     }
@@ -187,11 +187,22 @@ test('migration and real staff repository enforce new staff contact and password
       assert.equal((await request('me',null,cookie)).status,200);
       const branch = await repo.createBranch('Assigned branch', owner.id);
       await repo.createBranch('Other branch', owner.id);
+      const attendanceRequest = (path, body, auth) => fetch(url+'/attendance/'+path,{
+        method:'POST',headers:{Origin:config.WEB_ORIGIN,'Content-Type':'application/json',...(auth&&{Cookie:auth})},body:JSON.stringify(body)
+      });
+      const kiosk = {username:'attendance-test', branchId:branch.id};
+      assert.equal((await attendanceRequest('devices',{...kiosk,password:'Ab123'},cookie)).status,400);
+      assert.equal((await attendanceRequest('devices',{...kiosk,password:'K!2345'},cookie)).status,201);
+      const kioskLogin = await attendanceRequest('login',{username:kiosk.username,password:'K!2345'});
+      assert.equal(kioskLogin.status,204);
+      await attendanceRequest('logout',{},kioskLogin.headers.get('set-cookie').split(';')[0]);
+
       for (const [index, role] of ['front_desk', 'main_office', 'instructor'].entries()) {
-        const password = 'Staff  example<&>!123';
+        const password = role === 'instructor' ? 'A!2345' : 'Staff  example<&>!123';
         const email = `${role}@example.test`;
         const input = {email:email.toUpperCase(), displayName:role, mobile:`9473333333${index}`, role, branchIds:[branch.id]};
         assert.equal((await request('accounts',{...input,password:` ${password}`},cookie)).status,400);
+        assert.equal((await request('accounts',{...input,password:'Ab123'},cookie)).status,400);
         const created = await request('accounts',{...input,password},cookie);
         assert.equal(created.status,201);
         const account = await created.json();
@@ -207,7 +218,8 @@ test('migration and real staff repository enforce new staff contact and password
         const pendingCookie = verify.headers.get('set-cookie').split(';')[0];
         assert.deepEqual(await (await request('password-status',null,pendingCookie)).json(),{mustChangePassword:true});
         assert.equal((await request('me',null,pendingCookie)).status,403);
-        const newPassword = 'A new staff password '+index;
+        const newPassword = 'New!'+String(index).padStart(2,'0');
+        assert.equal((await request('first-password',{password:'Ab123'},pendingCookie)).status,400);
         assert.equal((await request('first-password',{password:newPassword},pendingCookie)).status,204);
         assert.equal((await request('me',null,pendingCookie)).status,401);
         assert.equal((await request('login',{email,password})).status,401);
@@ -231,7 +243,7 @@ test('migration and real staff repository enforce new staff contact and password
         assert.equal(attendance.status,200);
         assert.deepEqual(await attendance.json(),{working:false});
         if (role === 'front_desk') {
-          const resetPassword = 'Reset staff password<&>123';
+          const resetPassword = 'R!2345';
           const resetPath = `accounts/${account.id}/temporary-password`;
           assert.equal((await request(resetPath,{password:resetPassword},staffCookie)).status,403);
           const updatedEmail = 'updated-front-desk@example.test';
@@ -251,6 +263,7 @@ test('migration and real staff repository enforce new staff contact and password
           assert.equal(activeVerify.status,204);
           const activeCookie = activeVerify.headers.get('set-cookie').split(';')[0];
           assert.equal((await request('me',null,activeCookie)).status,200);
+          assert.equal((await request(resetPath,{password:'Ab123'},cookie)).status,400);
           const reset = await request(resetPath,{password:resetPassword},cookie);
           assert.equal(reset.status,201);
           assert.deepEqual(await reset.json(),{smsStatus:'accepted',emailStatus:'accepted'});
@@ -267,7 +280,7 @@ test('migration and real staff repository enforce new staff contact and password
           const resetCookie = resetVerify.headers.get('set-cookie').split(';')[0];
           assert.deepEqual(await (await request('password-status',null,resetCookie)).json(),{mustChangePassword:true});
           assert.equal((await request('me',null,resetCookie)).status,403);
-          assert.equal((await request('first-password',{password:'Final new staff password'},resetCookie)).status,204);
+          assert.equal((await request('first-password',{password:'F!2345'},resetCookie)).status,204);
         } else {
           assert.equal((await request('logout',{},staffCookie)).status,204);
         }

@@ -81,8 +81,8 @@ export function AttendanceHistory() {
           </select></label>
           <label className="office-field"><span><LocalText text="Username" /></span><input name="username" required maxLength={64} defaultValue="attendance" autoComplete="off" disabled={busy}/>
             <small><LocalText text="Use attendance or attendance-branchname." /></small></label>
-          <label className="office-field"><span><LocalText text="Password" /></span><input name="password" type="password" autoComplete="new-password" required minLength={15} maxLength={128} disabled={busy} /></label>
-          <label className="office-field"><span><LocalText text="Confirm password" /></span><input name="confirmPassword" type="password" autoComplete="new-password" required minLength={15} maxLength={128} disabled={busy} /></label>
+          <label className="office-field"><span><LocalText text="Password (6–128 characters)" /></span><input name="password" type="password" autoComplete="new-password" required minLength={6} maxLength={128} disabled={busy} /></label>
+          <label className="office-field"><span><LocalText text="Confirm password" /></span><input name="confirmPassword" type="password" autoComplete="new-password" required minLength={6} maxLength={128} disabled={busy} /></label>
         </div>
         <button type="submit" className="button-primary" disabled={busy}><LocalText text={busy?'Saving…':'Create attendance account'} /></button>
       </form>}

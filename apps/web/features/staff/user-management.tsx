@@ -253,8 +253,8 @@ function StaffEditor({ staff, branches, own, busy, onCancel, onSave,onReset }: {
   </form><form className="card office-section users-editor" onSubmit={event=>{event.preventDefault();onReset(staff,new FormData(event.currentTarget));}}>
     <h2><LocalText text="Reset staff password" /></h2>
     <p><LocalText text="Set a temporary password to send to the registered email and mobile. This signs the staff member out and requires a password change after OTP verification." /></p>
-    <label className="office-field"><span>New temporary password (at least 10 characters)</span><input name="password" type="password" minLength={10} maxLength={128} autoComplete="new-password" required /></label>
-    <label className="office-field"><span><LocalText text="Confirm temporary password" /></span><input name="confirmPassword" type="password" minLength={10} maxLength={128} autoComplete="new-password" required /></label>
+    <label className="office-field"><span><LocalText text="Temporary password (6–128 characters)" /></span><input name="password" type="password" minLength={6} maxLength={128} autoComplete="new-password" required /></label>
+    <label className="office-field"><span><LocalText text="Confirm temporary password" /></span><input name="confirmPassword" type="password" minLength={6} maxLength={128} autoComplete="new-password" required /></label>
     <button className="button-primary" disabled={busy}><LocalText text="Reset password and send SMS and email" /></button>
   </form></>;
 }

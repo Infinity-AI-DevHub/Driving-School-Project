@@ -163,8 +163,8 @@ export function StaffPortal() {
                     <label className="office-field"><span><LocalText text={"Full name"} /></span><input name="displayName" maxLength={120} required /></label>
                     <label className="office-field"><span><LocalText text={"Email"} /></span><input name="email" type="email" maxLength={254} required /></label>
                     <label className="office-field"><span><LocalText text="Personal mobile number" /></span><input name="mobile" type="tel" maxLength={28} required /></label>
-                    <label className="office-field"><span><LocalText text="Temporary password" /></span><input name="password" type="password" autoComplete="new-password" minLength={10} maxLength={128} required /></label>
-                    <label className="office-field"><span><LocalText text="Confirm temporary password" /></span><input name="confirmPassword" type="password" autoComplete="new-password" minLength={10} maxLength={128} required /></label>
+                    <label className="office-field"><span><LocalText text="Temporary password (6–128 characters)" /></span><input name="password" type="password" autoComplete="new-password" minLength={6} maxLength={128} required /></label>
+                    <label className="office-field"><span><LocalText text="Confirm temporary password" /></span><input name="confirmPassword" type="password" autoComplete="new-password" minLength={6} maxLength={128} required /></label>
                     <label className="office-field"><span><LocalText text={"Role"} /></span><select value={role} onChange={(event) => setRole(event.target.value as Role)}>
                       {Object.entries(labels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                     </select></label>

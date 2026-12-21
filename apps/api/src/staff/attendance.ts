@@ -9,13 +9,14 @@ import { employeeQr } from '../auth/digital-id';
 import { config } from '../infrastructure/config';
 import { Connections } from '../infrastructure/connections';
 import { StaffAuth } from './auth';
+import { passwordSchema } from './contracts';
 import { parse, sessionCookie, sessionToken, verifyOrigin } from './http';
 
 const kioskCookie = new URL(config.WEB_ORIGIN).protocol === 'https:' ? '__Host-ruwansiri-attendance' : 'ruwansiri-attendance';
 const kioskDuration = 12 * 60 * 60;
 const credentials = z.object({ username:z.string().trim().toLowerCase().regex(/^[a-z0-9_-]{1,64}$/), password:z.string().min(1).max(128) }).strict();
 const kioskUsername = z.string().trim().toLowerCase().regex(/^attendance(?:-[a-z0-9_-]{1,53})?$/);
-export const kioskAccountInput = z.object({ username:kioskUsername, branchId:z.uuid(), password:z.string().min(15).max(128) }).strict();
+export const kioskAccountInput = z.object({ username:kioskUsername, branchId:z.uuid(), password:passwordSchema }).strict();
 const punch = z.object({ action:z.enum(['in','out']), qr:employeeQr }).strict();
 const dates = "DATE_FORMAT(s.checked_in_at,'%Y-%m-%dT%H:%i:%s.%fZ') AS checkedIn, DATE_FORMAT(s.checked_out_at,'%Y-%m-%dT%H:%i:%s.%fZ') AS checkedOut";
 type Kiosk = RowDataPacket & { id: string; branchId: string; branchName: string };

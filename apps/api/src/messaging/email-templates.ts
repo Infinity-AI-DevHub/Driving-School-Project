@@ -12,21 +12,21 @@ const words={
 const guidance = {
   en: {
     url:'Login URL', username:'Username / email', phone:'Phone number', requirements:'Choose a strong new password',
-    password:'Use 15–128 characters. Choose a unique password different from your temporary password and enter it twice to confirm.',
+    password:'Use 6–128 characters. Choose a unique password different from your temporary password and enter it twice to confirm.',
     photoTitle:'Set up your digital ID', photo:'On your first sign-in with the new password, allow front-camera access. Take a clear photo of your own face, looking straight at the camera in good light, with your whole face visible against a simple background. Avoid filters, sunglasses and group photos. Review it and select “Use this photo”.',
     studentUse:'Use the learner portal to read lessons, practise road signs and mock exams, view your progress and manage your profile. Future sign-ins use your registered mobile number and new password.',
     staffUse:'Use your assigned workspace to manage the duties available to your role and branch. On every future sign-in, enter your staff email and new password, then the new six-digit OTP delivered to your email and phone. Record attendance using your digital employee ID at the branch attendance phone.',
   },
   si: {
     url:'පිවිසුම් වෙබ් ලිපිනය', username:'පරිශීලක නාමය / විද්‍යුත් තැපෑල', phone:'දුරකථන අංකය', requirements:'ශක්තිමත් නව මුරපදයක් තෝරන්න',
-    password:'අක්ෂර 15–128ක් භාවිතා කරන්න. තාවකාලික මුරපදයට වෙනස්, ඔබටම අනන්‍ය මුරපදයක් තෝරා තහවුරු කිරීමට දෙවරක් ඇතුළත් කරන්න.',
+    password:'අක්ෂර 6–128ක් භාවිතා කරන්න. තාවකාලික මුරපදයට වෙනස්, ඔබටම අනන්‍ය මුරපදයක් තෝරා තහවුරු කිරීමට දෙවරක් ඇතුළත් කරන්න.',
     photoTitle:'ඩිජිටල් හැඳුනුම්පත සකස් කරන්න', photo:'නව මුරපදයෙන් පළමු වරට පිවිසීමේදී ඉදිරිපස කැමරාවට අවසර දෙන්න. හොඳ ආලෝකයක් සහ සරල පසුබිමක් ඇති තැනක මුහුණ සම්පූර්ණයෙන් පෙනෙන සේ කැමරාව දෙස බලා ඔබේම පැහැදිලි ඡායාරූපයක් ගන්න. පෙරහන්, අව් කණ්ණාඩි සහ සමූහ ඡායාරූප භාවිතා නොකරන්න. ඡායාරූපය පරීක්ෂා කර “Use this photo” තෝරන්න.',
     studentUse:'පාඩම් කියවීමට, මාර්ග සංඥා හා ආදර්ශ විභාග පුහුණු වීමට, ප්‍රගතිය සහ ඔබේ පැතිකඩ බැලීමට ශිෂ්‍ය ද්වාරය භාවිතා කරන්න. ඉදිරි පිවිසුම්වලදී ලියාපදිංචි ජංගම අංකය සහ නව මුරපදය භාවිතා කරන්න.',
     staffUse:'ඔබේ තනතුරට සහ ශාඛාවට අදාළ කාර්යයන් සඳහා වැඩබිම භාවිතා කරන්න. සෑම ඉදිරි පිවිසුමකදීම කාර්ය මණ්ඩල ඊමේල් ලිපිනය සහ නව මුරපදය ඇතුළත් කර දුරකථනයට හා ඊමේල් ලිපිනයට ලැබෙන නව අංක හයක OTP කේතය ඇතුළත් කරන්න. ශාඛාවේ පැමිණීමේ දුරකථනයෙන් ඩිජිටල් සේවක හැඳුනුම්පත භාවිතා කර පැමිණීම සටහන් කරන්න.',
   },
   ta: {
     url:'உள்நுழைவு இணைய முகவரி', username:'பயனர்பெயர் / மின்னஞ்சல்', phone:'தொலைபேசி எண்', requirements:'வலுவான புதிய கடவுச்சொல்லைத் தேர்ந்தெடுக்கவும்',
-    password:'15–128 எழுத்துகளைப் பயன்படுத்துங்கள். தற்காலிக கடவுச்சொல்லிலிருந்து வேறுபட்ட தனித்துவமான கடவுச்சொல்லை உருவாக்கி இருமுறை உள்ளிட்டு உறுதிப்படுத்துங்கள்.',
+    password:'6–128 எழுத்துகளைப் பயன்படுத்துங்கள். தற்காலிக கடவுச்சொல்லிலிருந்து வேறுபட்ட தனித்துவமான கடவுச்சொல்லை உருவாக்கி இருமுறை உள்ளிட்டு உறுதிப்படுத்துங்கள்.',
     photoTitle:'டிஜிட்டல் அடையாள அட்டையை அமைக்கவும்', photo:'புதிய கடவுச்சொல்லுடன் முதல் முறையாக உள்நுழையும்போது முன்பக்கக் கேமராவுக்கு அனுமதி வழங்குங்கள். நல்ல வெளிச்சத்திலும் எளிய பின்னணியிலும் கேமராவை நேராகப் பார்த்து முழு முகமும் தெரியும் தெளிவான உங்கள் புகைப்படத்தை எடுக்கவும். வடிகட்டிகள், கறுப்புக் கண்ணாடிகள், குழுப் படங்களைத் தவிர்க்கவும். படத்தைப் பார்த்து “Use this photo” என்பதைத் தேர்ந்தெடுக்கவும்.',
     studentUse:'மாணவர் இணையவாயிலில் பாடங்களைப் படிக்கவும், சாலைச் சின்னங்கள் மற்றும் மாதிரித் தேர்வுகளைப் பயிற்சி செய்யவும், முன்னேற்றத்தையும் சுயவிவரத்தையும் பார்க்கவும். அடுத்தடுத்த உள்நுழைவுகளில் பதிவு செய்த கைப்பேசி எண்ணையும் புதிய கடவுச்சொல்லையும் பயன்படுத்துங்கள்.',
     staffUse:'உங்கள் பணி மற்றும் கிளைக்கு உரிய பணிகளை வழங்கப்பட்ட பணிப்பரப்பில் செய்யுங்கள். ஒவ்வொரு அடுத்த உள்நுழைவிலும் பணியாளர் மின்னஞ்சல், புதிய கடவுச்சொல் மற்றும் மின்னஞ்சல், கைப்பேசிக்கு வரும் புதிய ஆறு இலக்க OTP குறியீட்டை உள்ளிடுங்கள். கிளையின் வருகைப் பதிவு தொலைபேசியில் டிஜிட்டல் பணியாளர் அடையாள அட்டையைப் பயன்படுத்தி வருகையைப் பதிவு செய்யுங்கள்.',

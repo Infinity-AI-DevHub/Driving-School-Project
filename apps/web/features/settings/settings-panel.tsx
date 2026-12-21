@@ -121,10 +121,10 @@ export function SettingsPanel({ audience, onName }: { audience: 'staff' | 'stude
         });
       }}>
         <h2><KeyRound size={20} aria-hidden="true" /><LocalText text={"Change password"} /></h2>
-        <p><LocalText text={"Use at least 15 characters. You’ll sign in again after saving."} /></p>
+        <p><LocalText text={"Use at least 6 characters. You’ll sign in again after saving."} /></p>
         <label className="office-field"><span><LocalText text={"Current password"} /></span><input type="password" name="current" required autoComplete="current-password" maxLength={128} /></label>
-        <label className="office-field"><span><LocalText text={"New password"} /></span><input type="password" name="next" required autoComplete="new-password" minLength={15} maxLength={128} /></label>
-        <label className="office-field"><span><LocalText text={"Confirm new password"} /></span><input type="password" name="repeat" required autoComplete="new-password" minLength={15} maxLength={128} /></label>
+        <label className="office-field"><span><LocalText text={"New password"} /></span><input type="password" name="next" required autoComplete="new-password" minLength={6} maxLength={128} /></label>
+        <label className="office-field"><span><LocalText text={"Confirm new password"} /></span><input type="password" name="repeat" required autoComplete="new-password" minLength={6} maxLength={128} /></label>
         <button type="submit" className="button-primary" disabled={busy}><LocalText text={"Change password"} /></button>
       </form>
 

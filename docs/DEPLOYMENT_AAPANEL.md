@@ -165,7 +165,7 @@ The commands build each workspace separately. For a small VPS, ensure the databa
 
 If migration 022 previously failed with MariaDB error 1901, transfer the corrected files `apps/api/migrations/022_wegagps.sql`, `apps/api/migrations/029_employee_attendance.sql` and `apps/api/src/staff/setup.ts`, rebuild the API, and rerun the migration command. Previously recorded migrations are skipped. A migration failure reports its filename and database error without printing the SQL or connection URL.
 
-Run the initial owner command once. Use a real owner email and choose a 15–128 character password. The password is read silently and is absent from the shell command history.
+Run the initial owner command once. Use a real owner email and choose a 6–128 character password. The password is read silently and is absent from the shell command history.
 
 ```bash
 read -r -p 'Owner email: ' staff_setup_email

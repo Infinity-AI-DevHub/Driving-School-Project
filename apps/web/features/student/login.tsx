@@ -146,10 +146,10 @@ export function Login({ sessionEnded = false }: { sessionEnded?: boolean }) {
           {notice && <p className="login-help" role="status">{t(notice)}</p>}
           {firstPassword ? <form className="login-form" onSubmit={changePassword} aria-busy={busy}>
             {error && <p className="login-error" role="alert">{t(error)}</p>}
-            <p><LocalText text="Choose a new password with 15–128 characters, different from your temporary password." /></p>
+            <p><LocalText text="Choose a new password with 6–128 characters, different from your temporary password." /></p>
             {(['newPassword','confirmPassword'] as const).map((name) => <label key={name} className="login-field">
               <span><LocalText text={name === 'newPassword' ? "New password" : "Confirm new password"} /></span>
-              <span className="login-input"><input name={name} type="password" autoComplete="new-password" minLength={15} maxLength={128} required /></span>
+              <span className="login-input"><input name={name} type="password" autoComplete="new-password" minLength={6} maxLength={128} required /></span>
             </label>)}
             <button type="submit" className="button-primary login-submit" disabled={busy}><LocalText text="Save new password" /></button>
             <button type="button" className="dmt-secondary" disabled={busy} onClick={() => { setFirstPassword(false); setError(''); }}><LocalText text="Back to sign in" /></button>
