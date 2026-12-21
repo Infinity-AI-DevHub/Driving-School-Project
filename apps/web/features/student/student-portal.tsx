@@ -7,6 +7,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, apiRequest } from '../../lib/api';
 import { Dashboard } from '../learner/dashboard';
+import { PortalPreloader } from '../loading/portal-preloader';
 import { ProfilePhotoGate } from '../identity/profile-photo-gate';
 import { LearnerShell } from '../learner/shell';
 import { StudentFeedback } from '../feedback/feedback-workspace';
@@ -66,10 +67,10 @@ export function StudentPortal() {
     }
   }
 
+  if (busy || (!profile && !error) || (profile?.learning.mode === 'passed' && pathname === '/student/theory')) return <PortalPreloader />;
   if (!profile) return (
     <main className="office-main">
-      {error ? <p className="staff-error" role="alert">{translateInterface(error)} <Link href="/login"><LocalText text={"Return to sign in"} /></Link></p> :
-        <p role="status"><LocalText text={"Opening the student portal…"} /></p>}
+      {error ? <p className="staff-error" role="alert">{translateInterface(error)} <Link href="/login"><LocalText text={"Return to sign in"} /></Link></p> : null}
     </main>
   );
 

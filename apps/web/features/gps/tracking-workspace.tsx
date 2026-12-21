@@ -69,7 +69,7 @@ export function TrackingWorkspace() {
       }).catch((failure:Error) => { if (!controller.signal.aborted) setError(failure.message); });
     return () => controller.abort();
   }, []);
-  return <OperationsShell account={account} title={translateInterface("GPS tracking")} description="See vehicle positions, review routes and open completed lesson reports."
+  return <OperationsShell account={account} loading={!account && !error} title={translateInterface("GPS tracking")} description="See vehicle positions, review routes and open completed lesson reports."
     tools={account?.role==='front_desk' ? branches[0] && <AssignedBranch name={branches[0].name} /> :
       account && branches.length>0 && <label className="office-field"><span><LocalText text={"Branch"} /></span><select value={branch} onChange={(event) => setBranch(event.target.value)}>
         <option value="">{translateInterface(account.role==='owner'?'All branches':'Assigned branches')}</option>

@@ -1,5 +1,6 @@
 'use client';
 
+import { PortalPreloader } from '../loading/portal-preloader';
 import { LocalText, useLocale } from '../localization/locale';
 
 import { BookOpen, CalendarDays, KeyRound, Building2, CarFront, ClipboardList, LayoutDashboard, LogOut, MapPin, MessageSquareText, PanelLeftClose, PanelLeftOpen, Radio, ReceiptText, Settings, ShieldCheck, Tags, UsersRound } from 'lucide-react';
@@ -34,8 +35,9 @@ const links = [
   { href: '/staff/users', label: 'Users', Icon: UsersRound },
 ];
 
-export function OperationsShell({ account, title, description, tools, children }: {
+export function OperationsShell({ account, title, description, tools, children, loading = false }: {
   account?: WorkspaceAccount;
+  loading?: boolean;
   title: string;
   description: string;
   tools?: ReactNode;
@@ -83,6 +85,9 @@ export function OperationsShell({ account, title, description, tools, children }
       setSigningOut(false);
     }
   }
+
+  if (loading || signingOut) return <PortalPreloader />;
+  if (!account) return <main className="office-main">{children}</main>;
 
   const workspace = (
     <div className="office-app operations-shell" data-sidebar-collapsed={collapsed}>

@@ -44,7 +44,7 @@ export function StaffTraining() {
     return () => controller.abort();
   }, []);
 
-  return <OperationsShell account={account} title={translateInterface("Practical training")} description="Manage availability, bookings and attendance."
+  return <OperationsShell account={account} loading={!account && !error} title={translateInterface("Practical training")} description="Manage availability, bookings and attendance."
     tools={!!branches.length && <BranchPicker branches={branches} value={branch} onChange={setBranch} fixed={account?.role === 'front_desk'} />}>
     {account?.role === 'owner' && <p><Link href="/staff/training/curriculum" className="dmt-secondary"><LocalText text={"Configure lesson topics"} /></Link></p>}
     {error ? <p role="alert">{translateInterface(error)} <Link href="/login"><LocalText text={"Sign in"} /></Link></p> :

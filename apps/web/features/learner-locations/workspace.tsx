@@ -58,7 +58,7 @@ export function LearnerLocations() {
     if (next !== query) { setRows(undefined); setError(''); setQuery(next); }
   }
 
-  return <OperationsShell account={account} title="Learner locations" description="See confirmed approximate locations by branch and registration date.">
+  return <OperationsShell account={account} loading={!account && !error} title="Learner locations" description="See confirmed approximate locations by branch and registration date.">
     {error && <p role="alert" className="staff-error">{t(error)}</p>}
     {account && account.role !== 'owner' && <p role="alert"><LocalText text="Owner access is required." /></p>}
     {account?.role === 'owner' && <section className="card office-section">

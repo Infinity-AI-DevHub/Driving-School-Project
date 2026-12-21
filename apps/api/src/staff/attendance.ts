@@ -173,7 +173,7 @@ export class AttendanceController {
   @Header('Cache-Control','no-store')
   async status(@Req() req: IncomingMessage) {
     const account = await this.staff.sessionIdentity(sessionToken(req));
-    return { working: await this.staff.canWork(account) };
+    return { working: await this.staff.attendanceWorking(account) };
   }
 
   @Get('devices')

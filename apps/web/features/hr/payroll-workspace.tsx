@@ -276,7 +276,7 @@ export function PayrollWorkspace() {
   const closed = period < monthNow();
   const draft = !run || run.status === 'draft';
 
-  return <OperationsShell account={account} title="HR & payroll" description="Manage employee pay, review attendance and prepare monthly payroll.">
+  return <OperationsShell account={account} loading={!account && !error} title="HR & payroll" description="Manage employee pay, review attendance and prepare monthly payroll.">
     {error && <p className="staff-error" role="alert">{t(error)}</p>}
     {notice && <p className="office-notice" role="status">{t(notice)}</p>}
     {account && account.role !== 'owner' && <p className="staff-error" role="alert"><LocalText text="Owner access is required for HR and payroll." /></p>}

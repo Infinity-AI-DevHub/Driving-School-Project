@@ -436,7 +436,7 @@ export function LearningAdmin() {
   useEffect(()=>{ if (preview) document.querySelector('.author-preview')?.scrollIntoView({block:'start',behavior:'smooth'}); },[preview]);
   function edit(item:Entry) { setEntry(item);setPreview(undefined);setError('');setNotice(''); }
 
-  return <OperationsShell account={account} title="Learning materials" description="Manage theory lessons, practical materials and mock exams.">
+  return <OperationsShell account={account} loading={!account && !error} title="Learning materials" description="Manage theory lessons, practical materials and mock exams.">
     {error && <p className="staff-error" role="alert">{t(error)}</p>}
     {notice && <p role="status" className="office-notice">{t(notice)}</p>}
     {preview && <LearningPreview entry={preview} category={preview.category ? 'custom' : preview.layout ?? 'theory'} close={()=>setPreview(undefined)} /> }

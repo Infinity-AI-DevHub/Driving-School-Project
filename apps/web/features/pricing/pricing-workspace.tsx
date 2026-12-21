@@ -140,7 +140,7 @@ export function PricingWorkspace() {
   const packages = catalog?.packages.filter((item) => `${item.label} ${lessonPlan(item)}`.toLowerCase().includes(search.trim().toLowerCase()));
 
   return (
-    <OperationsShell account={account} title={translateInterface("Pricing catalogue")} description="Training packages, vehicle classes and hourly driving practice."
+    <OperationsShell account={account} loading={!account && !error} title={translateInterface("Pricing catalogue")} description="Training packages, vehicle classes and hourly driving practice."
       tools={!editor && branches.length > 0 && <Field label="Pricing branch"><select value={branch} disabled={busy} onChange={(event) => {
         setCatalog(undefined);setError('');setNotice('');setBranch(event.target.value);
       }}>

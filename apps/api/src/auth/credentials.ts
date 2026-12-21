@@ -11,7 +11,7 @@ export function digest(value: string) {
   return createHash('sha256').update(value).digest('hex');
 }
 
-export async function limitLogin(connections: Connections, audience: 'staff' | 'student' | 'attendance', identifier: string, ip: string, purpose: 'login' | 'password-change' | 'otp-verify' = 'login') {
+export async function limitLogin(connections: Connections, audience: 'staff' | 'student' | 'attendance', identifier: string, ip: string, purpose: 'login' | 'password-change' | 'otp-verify' | 'otp-resend' = 'login') {
   const key = `ruwansiri:${audience}-${purpose}:${digest(ip)}`;
   const accountKey = `ruwansiri:${audience}-${purpose}-account:${digest(identifier)}`;
   let allowed: boolean;

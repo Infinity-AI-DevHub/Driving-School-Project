@@ -134,7 +134,7 @@ export function UserManagement() {
       current.filter((item) => printTargetKey(item) !== printTargetKey(target)));
   }
 
-  return <OperationsShell account={account} title={translateInterface("User Management")} description="Find and edit staff and student accounts.">
+  return <OperationsShell account={account} loading={!account && !error} title={translateInterface("User Management")} description="Find and edit staff and student accounts.">
     {error && <p className="staff-error" role="alert">{translateInterface(error)} {!account && <Link href="/login"><LocalText text={"Sign in"} /></Link>}</p>}
     {notice && <p className="office-notice" role="status">{translateInterface(notice)}</p>}
     {account && account.role !== 'owner' ? <p role="alert"><LocalText text={"User Management requires owner access."} /></p> :

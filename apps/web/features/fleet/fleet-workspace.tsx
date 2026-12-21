@@ -61,7 +61,7 @@ export function FleetWorkspace() {
   }, []);
 
   return (
-    <OperationsShell account={access ?? undefined} title={translateInterface("Fleet")}
+    <OperationsShell account={access ?? undefined} loading={!access && !error} title={translateInterface("Fleet")}
       description="Manage vehicles, maintenance, repairs and fuel records."
       tools={access?.branches.length ? <BranchPicker fixed={access.role === 'front_desk'} branches={access.role === 'owner' ? [{ id:'unassigned',name:translateInterface('Shared and unassigned vehicles') },...access.branches] : access.branches} value={branch} onChange={setBranch} /> : undefined}>
       {access && access.role !== 'instructor' && <p><Link href="/staff/tracking" className="dmt-secondary"><LocalText text={"Open GPS tracking"} /></Link></p>}

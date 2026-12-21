@@ -1,0 +1,81 @@
+.portal-preloader {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: radial-gradient(ellipse at 50% 46%, #39236f 0%, #241744 48%, #171127 100%);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  isolation: isolate;
+  overflow: hidden;
+}
+.portal-preloader-brand {
+  position: absolute;
+  top: max(28px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  white-space: nowrap;
+}
+.portal-preloader-icon {
+  width: 43px;
+  height: 43px;
+  display: grid;
+  place-items: center;
+  background: #825add;
+  border-radius: 13px;
+  box-shadow: 0 6px 30px #8359ec45;
+}
+.portal-preloader-brand strong { display: block; font-size: 20px; font-weight: 750; letter-spacing: -.035em; }
+.portal-preloader-brand small { display: block; color: #ddcff8; font-size: 11px; text-transform: uppercase; letter-spacing: .13em; font-weight: 650; }
+.portal-preloader-content { width: min(430px, 92vw); display: grid; justify-items: center; text-align: center; padding: 16px 18px; }
+.portal-preloader-scene { position: relative; width: 100%; height: clamp(210px, 44vw, 300px); display: grid; place-items: center; }
+.portal-preloader-halo {
+  position: absolute; width: 72%; aspect-ratio: 1; border-radius: 50%;
+  background: radial-gradient(circle, #a778f86b 0%, #7952c82e 47%, transparent 72%);
+  animation: portal-halo 2.6s ease-in-out infinite alternate;
+}
+.portal-preloader-orbit {
+  position: absolute; width: 76%; aspect-ratio: 1; border-radius: 50%;
+  border: 1px solid #d1b5ff23;
+  transform: rotate(-20deg);
+}
+.portal-preloader-orbit-outer { border-top-color: #bc98ffb5; animation: portal-orbit 5s linear infinite; }
+.portal-preloader-orbit-inner { width: 60%; border-bottom-color: #e4d2ff72; animation: portal-orbit 4s linear infinite reverse; }
+.portal-preloader-road {
+  position: absolute; width: 110%; height: 38px; bottom: 15%;
+  background: linear-gradient(180deg, #43326700, #a889f72a 48%, #25194200);
+  overflow: hidden; mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
+}
+.portal-preloader-lanes {
+  position: absolute; width: calc(100% + 80px); height: 2px; top: 62%;
+  background: repeating-linear-gradient(90deg, #ddc9ff 0 36px, transparent 36px 80px);
+  animation: portal-road .7s linear infinite;
+}
+.portal-preloader-shadow {
+  position: absolute; bottom: 16%; width: 68%; height: 20px;
+  border-radius: 50%; background: #08040db0; filter: blur(10px);
+  animation: portal-shadow 1.15s ease-in-out infinite;
+}
+.portal-preloader-car {
+  position: relative; width: 100%; height: auto; max-width: 370px;
+  filter: drop-shadow(0 19px 20px #0b06175c);
+  animation: portal-car 1.15s ease-in-out infinite;
+  z-index: 1;
+}
+.portal-preloader-label { margin-top: 15px; color: #f4eaff; font-size: 14px; font-weight: 500; }
+.portal-preloader-track { margin-top: 16px; width: min(164px, 52vw); height: 4px; overflow: hidden; border-radius: 20px; background: #ffffff22; }
+.portal-preloader-track span { display: block; height: 100%; width: 42%; border-radius: inherit; background: linear-gradient(90deg, #9873fc, #e2cfff); animation: portal-progress 1.15s ease-in-out infinite; }
+@keyframes portal-orbit { to { transform: rotate(340deg); } }
+@keyframes portal-halo { to { transform: scale(1.12); opacity: .75; } }
+@keyframes portal-car { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+@keyframes portal-road { to { transform: translateX(-80px); } }
+@keyframes portal-shadow { 50% { transform: scaleX(.94); opacity: .75; } }
+@keyframes portal-progress { 0% { transform: translateX(-110%); } 100% { transform: translateX(340%); } }
+@media (max-height: 420px) { .portal-preloader-brand { top: 12px; } .portal-preloader-scene { height: 150px; width: 210px; } .portal-preloader-content { padding-top: 68px; } }
+@media (prefers-reduced-motion: reduce) {
+  .portal-preloader *, .portal-preloader *::before, .portal-preloader *::after { animation: none !important; }
+  .portal-preloader-track span { margin-inline: auto; }
+}

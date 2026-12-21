@@ -41,7 +41,7 @@ export function PaymentDesk() {
     })();
     return () => controller.abort();
   }, []);
-  return <OperationsShell account={account} title={translateInterface("Payment desk")} description="Collect package payments and issue receipts."
+  return <OperationsShell account={account} loading={!account && !error} title={translateInterface("Payment desk")} description="Collect package payments and issue receipts."
     tools={branches.length > 0 && <BranchPicker branches={branches} value={branch} onChange={setBranch} fixed={account?.role === 'front_desk'} />}>
     {error ? <p className="staff-error" role="alert">{translateInterface(error)}</p> : branch ? <CashierBranch key={branch} branch={branch} /> : <p role="status"><LocalText text={"Opening payment desk…"} /></p>}
   </OperationsShell>;

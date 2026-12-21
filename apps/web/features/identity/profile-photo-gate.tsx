@@ -5,8 +5,9 @@ import { LocalText, useLocale } from '../localization/locale';
 import { Camera, Check, LogOut, RotateCcw } from 'lucide-react';
 import Image from 'next/image';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { apiRequest } from '../../lib/api';
+import { ApiError, apiRequest } from '../../lib/api';
 import './profile-photo.css';
+import { PortalPreloader } from '../loading/portal-preloader';
 
 export function ProfilePhotoGate({ kind, signOut, children }: {
   kind: 'staff' | 'student'; signOut: () => void; children: ReactNode;
@@ -19,17 +20,17 @@ export function ProfilePhotoGate({ kind, signOut, children }: {
     const controller = new AbortController();
     void apiRequest<{ captured: boolean }>(endpoint, undefined, controller.signal)
       .then(({ captured }) => { if (!controller.signal.aborted) setStatus(captured ? 'ready' : 'required'); })
-      .catch(() => { if (!controller.signal.aborted) setStatus('error'); });
+      .catch((failure:unknown) => { if (!controller.signal.aborted && !(failure instanceof ApiError && failure.status===401)) setStatus('error'); });
     return () => controller.abort();
   }, [endpoint, attempt]);
 
+  if (status === 'loading') return <PortalPreloader />;
   if (status === 'ready') return children;
   return <main className="portrait-setup">
     <section className="portrait-panel">
       <span className="portrait-mark"><Camera size={25} aria-hidden="true" /></span>
       <h1><LocalText text={"Set up your digital ID"} /></h1>
       {status === 'required' && <PortraitCapture endpoint={endpoint} onSaved={() => setStatus('ready')} />}
-      {status === 'loading' && <p role="status"><LocalText text={"Checking your profile…"} /></p>}
       {status === 'error' && <>
         <p role="alert"><LocalText text={"We couldn’t check your profile photo."} /></p>
         <button className="button-primary" type="button" onClick={() => { setStatus('loading'); setAttempt(attempt + 1); }}><LocalText text={"Try again"} /></button>

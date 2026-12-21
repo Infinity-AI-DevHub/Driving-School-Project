@@ -21,7 +21,7 @@ export function StaffSettings({ reviews = false }: { reviews?: boolean }) {
     return () => controller.abort();
   }, []);
 
-  return <OperationsShell account={account} title={reviews ? 'Contact approvals' : 'Settings'}
+  return <OperationsShell account={account} loading={!account && !error} title={reviews ? 'Contact approvals' : 'Settings'}
     description={reviews ? 'Verify contact requests and review past decisions.' : 'Manage your profile, security and appearance.'}>
     {error ? <p role="alert" className="staff-error">{translateInterface(error)}</p> : !account ? <p role="status"><LocalText text={"Opening settings…"} /></p> :
       reviews ? account.role === 'owner' ? <ContactReviews /> : <p role="alert"><LocalText text={"Only owners can review contact changes."} /></p> :

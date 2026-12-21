@@ -3,6 +3,7 @@
 import { LocalText, useLocale } from '../localization/locale';
 
 import { useEffect, useRef, useState } from 'react';
+import { FastForward, Pause, Play, Rewind, SkipBack, SkipForward } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
 import { formatMetric, formatTime, type Activity, type Fix, type Position, type Report, type Zone } from './data';
 import { TrackingMap } from './tracking-map';
@@ -52,24 +53,60 @@ export function TelemetryReport({ endpoint, vehicle = false, zones, diagnostics 
   const [report,setReport] = useState<Report>();
   const [error,setError] = useState('');
   const [replay, setReplay] = useState<number>();
+  const [direction,setDirection] = useState<-1|0|1>(0);
+  const [playbackSpeed,setPlaybackSpeed] = useState(1);
+  const [loadedEndpoint,setLoadedEndpoint] = useState('');
   const [located, setLocated] = useState<Fix>();
   const mapRegion = useRef<HTMLDivElement>(null);
   function locate(point: Fix) {
+    setDirection(0);
     setLocated(point);
     mapRegion.current?.scrollIntoView({ block:'nearest' });
   }
   const [eventType, setEventType] = useState('');
   const points = report?.route?.flat() ?? [];
-  const replayPoint = located ?? (replay === undefined ? undefined : points[replay]);
+  const index = Math.min(replay ?? 0,Math.max(0,points.length-1));
+  const replayPoint = located ?? (replay === undefined ? undefined : points[index]);
+
+  function seek(next:number) {
+    setDirection(0);
+    setLocated(undefined);
+    setReplay(Math.max(0,Math.min(next,points.length-1)));
+  }
+
+  function play(nextDirection:-1|1) {
+    if (direction === nextDirection) { setDirection(0); return; }
+    setLocated(undefined);
+    setReplay(nextDirection === 1 && index === points.length-1 ? 0 :
+      nextDirection === -1 && index === 0 ? points.length-1 : index);
+    setDirection(nextDirection);
+  }
+
+  useEffect(() => {
+    if (!direction || loadedEndpoint !== endpoint || points.length < 2) return;
+    const interval = Math.min(350,60_000/(points.length-1))/playbackSpeed;
+    const timer = window.setTimeout(() => {
+      const next = Math.max(0,Math.min(index+direction,points.length-1));
+      setReplay(next);
+      if (next===0 || next===points.length-1) setDirection(0);
+    },interval);
+    return () => window.clearTimeout(timer);
+  },[direction,index,points.length,playbackSpeed,endpoint,loadedEndpoint]);
   const filteredEvents = (report?.events ?? []).filter(({ type }) => !eventType || type === eventType);
   useEffect(() => {
     const controller = new AbortController();
-    void apiRequest<Report>(endpoint,undefined,controller.signal).then(setReport).catch((failure: Error) => {
-      if (!controller.signal.aborted) setError(failure.message);
+    void apiRequest<Report>(endpoint,undefined,controller.signal).then(value => {
+      if (!controller.signal.aborted) {
+        setReport(value); setLoadedEndpoint(endpoint); setError('');
+        setReplay(undefined); setLocated(undefined); setDirection(0); setEventType('');
+      }
+    }).catch((failure: Error) => {
+      if (!controller.signal.aborted) { setError(failure.message); setLoadedEndpoint(endpoint); }
     });
     return () => controller.abort();
   }, [endpoint]);
 
+  if (loadedEndpoint !== endpoint) return <p role="status"><LocalText text="Loading GPS report…" /></p>;
   if (error) return <p className="staff-error" role="alert">{translateInterface(diagnostics ? error : "GPS report is temporarily unavailable.")}</p>;
   if (!report) return <p role="status"><LocalText text={"Loading GPS report…"} /></p>;
   if (report.state !== 'ready') return <p role="status">{{
@@ -90,12 +127,28 @@ export function TelemetryReport({ endpoint, vehicle = false, zones, diagnostics 
         .map(([name,value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}
     </dl>
     <div ref={mapRegion}>{(points.length > 0 || located) && <TrackingMap route={report.route} zones={zones} replayPoint={replayPoint} />}</div>
-    {points.length > 1 && <label className="office-field">
-      <span><LocalText text="Route replay" />{replayPoint && ` · ${formatTime(replayPoint.at,true)} · ${formatMetric(replayPoint.speed,'km/h')}`}</span>
-      <input type="range" min={0} max={points.length-1} value={replay ?? 0} onChange={(event) => {
-        setLocated(undefined); setReplay(Number(event.target.value));
-      }} />
-    </label>}
+    {points.length > 1 && <div className="gps-replay-player">
+      <label className="office-field">
+        <span><LocalText text="Route replay" /> · {formatTime((replayPoint ?? points[index]).at,true)} · {formatMetric((replayPoint ?? points[index]).speed,'km/h')}</span>
+        <input type="range" min={0} max={points.length-1} value={index} onChange={event=>seek(Number(event.target.value))} />
+      </label>
+      <div className="gps-replay-controls">
+        <div className="gps-replay-buttons">
+          <button type="button" className="dmt-secondary" title={translateInterface('Go to start')} aria-label={translateInterface('Go to start')} onClick={()=>seek(0)}><SkipBack size={18}/></button>
+          <button type="button" className="dmt-secondary" title={translateInterface('Rewind route')} aria-label={translateInterface('Rewind route')} aria-pressed={direction===-1} onClick={()=>play(-1)}><Rewind size={18}/></button>
+          <button type="button" className="button-primary" onClick={()=>direction ? setDirection(0) : play(1)}>
+            {direction ? <Pause size={19}/> : <Play size={19}/>}<LocalText text={direction ? 'Pause' : 'Play'} />
+          </button>
+          <button type="button" className="dmt-secondary" title={translateInterface('Skip forward')} aria-label={translateInterface('Skip forward')} onClick={()=>seek(index+Math.max(1,Math.floor(points.length*.05)))}><FastForward size={18}/></button>
+          <button type="button" className="dmt-secondary" title={translateInterface('Go to end')} aria-label={translateInterface('Go to end')} onClick={()=>seek(points.length-1)}><SkipForward size={18}/></button>
+        </div>
+        <label className="gps-replay-speed"><span><LocalText text="Playback speed" /></span>
+          <select value={playbackSpeed} onChange={event=>setPlaybackSpeed(Number(event.target.value))}>
+            {[1,1.5,2,2.5,3].map(speed=><option key={speed} value={speed}>{speed}×</option>)}
+          </select>
+        </label>
+      </div>
+    </div>}
     {(vehicle || Boolean(report.stopCount || report.eventCount)) && <>
       {vehicle && <details><summary><LocalText text={"Trips ("} />{report.tripCount})</summary><ActivityRows trips items={report.trips ?? []} /></details>}
       <details><summary><LocalText text={"Stops ("} />{report.stopCount})</summary><ActivityRows trips={false} items={report.stops ?? []} onLocate={locate} /></details>

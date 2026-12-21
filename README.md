@@ -40,7 +40,7 @@ To stop local services while retaining MySQL data, run `docker compose --env-fil
 
 Run `npm run dev -w @ruwansiri/web` and open http://localhost:3000. The root route redirects to `/login`. Sign in using a staff email, student mobile number or attendance kiosk username. The shared login opens the appropriate authenticated workspace.
 
-Expired or revoked sessions automatically return staff, students and attendance kiosks to login, including when an idle workspace detects expiration. Temporary network failures display a connection message and the existing session-status checks continue when connectivity returns. Staff with a valid session who are off shift see the attendance gate.
+Expired or revoked sessions automatically return staff, students and attendance kiosks to login, including when an idle workspace detects expiration. Temporary network failures display a connection message and the existing session-status checks continue when connectivity returns. Staff workspace access is independent of recorded attendance.
 
 ## Staff accounts
 
@@ -93,7 +93,7 @@ Run `npm run build -w @ruwansiri/api` and `npm run test:sms -w @ruwansiri/api` t
 
 ## Shared sign-in and student portal
 
-Open `/login` for all accounts. Staff sign in with their email and password, then verify the one-time code sent to both their registered mobile and email. Newly created staff must replace the temporary password before signing in again with a fresh code. Staff complete digital ID setup and, except owners, check in before working. Students use their registered mobile number and land at `/student` in the designed learner portal. The student can view their own enrolment, written and practical exam records, licence progress and issued digital student card. The sample dashboard at `/` remains available separately. Instructor allocation and confirmed practical scheduling are available after a recorded written pass. Online payments and production activation are pending.
+Open `/login` for all accounts. Staff sign in with their email and password, then verify the one-time code sent to both their registered mobile and email. Newly created staff must replace the temporary password before signing in again with a fresh code. Staff complete digital ID setup before entering their assigned workspace. Students use their registered mobile number and land at `/student` in the designed learner portal. The student can view their own enrolment, written and practical exam records, licence progress and issued digital student card. The sample dashboard at `/` remains available separately. Instructor allocation and confirmed practical scheduling are available after a recorded written pass. Online payments and production activation are pending.
 
 For local testing, register a fictional learner using a `.example` email and a Sri Lankan mobile format, and note the numeric part of the registration reference without leading zeroes. Build the API and apply migrations. Pipe a password of 15–128 characters to `npm run student:test-account -w @ruwansiri/api -- <registration-id>` from a trusted terminal. The command requires a loopback web origin. Sign in using the registered mobile number without its leading zero. To run the integration test, set `STUDENT_TEST_MOBILE`, `STUDENT_TEST_PASSWORD` and `STUDENT_TEST_REFERENCE`, then run `npm run test:student -w @ruwansiri/api`.
 
@@ -220,7 +220,7 @@ The staff home page opens role-specific tasks. Front desk staff can save one inc
 
 Apply migration 029. As the owner, open **Staff attendance → Attendance phones → Create attendance account**, select a branch, and set a username and password (at least 15 characters). The existing trusted terminal command `npm run staff:attendance -w @ruwansiri/api -- <branch-uuid> attendance` remains available. Additional kiosk usernames start with `attendance-`. Sign in through the shared login on the branch phone. Choose **Check in** or **Check out**, then scan the employee's digital or printed ID. Allow camera access on the phone and use HTTPS outside localhost.
 
-Employees who are signed in but off shift can open their digital ID from the attendance lock screen. The portal unlocks once the scan is recorded. Active sessions lose staff access after check-out. Owners are exempt and can review recent shifts or sign out a phone from **Staff attendance**. Student lesson attendance remains in Practical training.
+Employees can open their digital ID from the workspace and record attendance at the branch phone. Staff can use their assigned workspace before check-in and after check-out. Owners can review recent shifts or sign out a phone from **Staff attendance**. Student lesson attendance remains in Practical training.
 
 The staff access integration test requires a checked-out disposable instructor in the kiosk's branch. Set `STAFF_TEST_KIOSK_USERNAME` and `STAFF_TEST_KIOSK_PASSWORD` alongside the existing test credentials. Other operational HTTP tests using employees require those test employees to be checked in beforehand.
 
@@ -320,3 +320,7 @@ Configure the SMTP host, port, mailbox and password using the private API enviro
 ### Individual driving activity (migration 048)
 
 In **Staff → Training**, choose the booked student and a driving lesson topic, start driving, then stop before another driver takes the seat or the instructor transfers the vehicle. Repeat for later turns and complete each student's booking with the score and feedback. For instructors without a smartphone, Front Desk uses **Record from notebook**, enters attendance and adds each separate driving period with its topic and comments. Include only driving performed by that learner. **Student → My lessons → Completed** shows total driving time, individual route and topic breakdowns. Route distance and speed are estimates from recorded WegaGPS fixes within the driving periods. Older attendance-only entries preserve feedback and attendance but cannot establish a personal driving route.
+
+### Portal loading, OTP resend and route playback
+
+Protected portal initialization uses the shared animated Ruwansiri preloader while route, profile-photo, attendance and staff account checks are pending. Staff can resend a verification code after the displayed cooldown without entering their password again. The code expires within five minutes; the password-verified resend window expires after 15 minutes. A successful resend invalidates the earlier code. GPS route reports have play/pause, reverse playback, start/end, forward seek, manual timeline and 1×, 1.5×, 2×, 2.5× and 3× replay speeds. Playback follows recorded sampled fixes and is accelerated for long routes.

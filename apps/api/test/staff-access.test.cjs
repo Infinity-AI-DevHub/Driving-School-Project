@@ -26,7 +26,7 @@ test('staff API rejects missing sessions and foreign-origin mutations', async ()
   })).status, 403);
 });
 
-test('an instructor sees only their branch and cannot administer accounts', async () => {
+test('an instructor can work off shift while branch and account permissions remain enforced', async () => {
   const email = process.env.STAFF_TEST_EMAIL;
   const password = process.env.STAFF_TEST_PASSWORD;
   const branch = process.env.STAFF_TEST_BRANCH;
@@ -50,7 +50,8 @@ test('an instructor sees only their branch and cannot administer accounts', asyn
     headers:{ Cookie:auth,Origin:origin,'Content-Type':'application/json' },body:JSON.stringify({ action,qr:code }) });
   let checkedIn = false;
   try {
-    assert.equal((await request('/me',{ cookie })).status,403);
+    assert.equal((await request('/me',{ cookie })).status,200);
+    assert.equal((await request('/branches',{ cookie })).status,200);
     assert.equal((await request('/me',{ cookie:kioskCookie })).status,401);
     assert.equal((await punch('in',cookie)).status,401);
     assert.equal((await punch('in',kioskCookie,'ruwansiri:student:'+'0'.repeat(48))).status,400);
@@ -70,7 +71,8 @@ test('an instructor sees only their branch and cannot administer accounts', asyn
     assert.deepEqual((await branches.json()).map(({ name }) => name), [branch]);
     assert.equal((await punch('out')).status,201);
     checkedIn = false;
-    assert.equal((await request('/me',{ cookie })).status,403);
+    assert.equal((await request('/me',{ cookie })).status,200);
+    assert.equal((await request('/branches',{ cookie })).status,200);
     assert.equal((await request('/branches',{ cookie, method:'POST' })).status,403);
   } finally {
     if (checkedIn) await punch('out');

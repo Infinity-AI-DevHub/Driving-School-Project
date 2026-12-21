@@ -63,3 +63,13 @@
 .gps-history-pin { width:28px; height:28px; font-weight:700; }
 .gps-map-filters .office-field { min-width:0; }
 .gps-map-filters select { max-width:100%; }
+
+.gps-replay-player { display:grid; gap:12px; background:var(--paper); border:1px solid var(--line); border-radius:14px; padding:14px; }
+.gps-replay-player input[type=range] { width:100%; accent-color:var(--primary); padding:0; }
+.gps-replay-controls { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; }
+.gps-replay-buttons { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.gps-replay-buttons button { min-height:42px; display:inline-flex; align-items:center; justify-content:center; gap:7px; }
+.gps-replay-buttons .dmt-secondary { min-width:42px; padding:8px; }
+.gps-replay-buttons button[aria-pressed=true] { background:var(--lavender); color:var(--primary); }
+.gps-replay-speed { display:flex; align-items:center; gap:9px; font-size:.86rem; font-weight:600; }
+.gps-replay-speed select { min-height:40px; color:var(--ink); background:var(--paper); border:1px solid var(--line); border-radius:9px; padding:7px 12px; font:inherit; }

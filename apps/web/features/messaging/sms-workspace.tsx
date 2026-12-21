@@ -56,7 +56,7 @@ export function SmsWorkspace() {
     })();
     return () => controller.abort();
   },[]);
-  return <OperationsShell account={actor} title={translateInterface("SMS centre")} description="Review automated notices and send messages to students or other mobile numbers.">
+  return <OperationsShell account={actor} loading={!actor && !error} title={translateInterface("SMS centre")} description="Review automated notices and send messages to students or other mobile numbers.">
     {error && <p className="staff-error" role="alert">{translateInterface(error)}</p>}
     {actor && actor.role!=='owner' ? <p role="alert"><LocalText text={"Only the owner can use the SMS centre."} /></p> :
       status ? <SmsDesk status={status} /> : !error && <p role="status"><LocalText text={"Opening SMS centre…"} /></p>}

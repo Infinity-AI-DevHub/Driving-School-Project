@@ -51,7 +51,7 @@ export function HandoverWorkspace() {
     return () => controller.abort();
   }, []);
 
-  return <OperationsShell account={account} title={translateInterface("Vehicle handover")} description="Request, release and return branch vehicles."
+  return <OperationsShell account={account} loading={!account && !error} title={translateInterface("Vehicle handover")} description="Request, release and return branch vehicles."
     tools={branches.length ? <BranchPicker fixed={account?.role === 'front_desk'} branches={branches} value={branch} onChange={setBranch} /> : undefined}>
     {error ? <p role="alert">{translateInterface(error)}</p> : account && branch ? <HandoverBranch key={branch} account={account} branch={branch} /> :
       <p role="status">{account ? 'No branches available.' : 'Opening vehicle handover…'}</p>}

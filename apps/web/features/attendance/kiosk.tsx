@@ -8,6 +8,7 @@ import { ApiError, apiRequest } from '../../lib/api';
 import { languages, LocalText, useLocale, type Language } from '../localization/locale';
 import { AttendanceScanner } from '../training/attendance-scanner';
 import './attendance.css';
+import { PortalPreloader } from '../loading/portal-preloader';
 
 const timeZone = 'Asia/Colombo';
 
@@ -103,6 +104,7 @@ export function AttendanceKiosk() {
 
   const time = new Intl.DateTimeFormat(`${language}-LK`, { timeZone, hour:'numeric',minute:'2-digit' });
 
+  if (!branch && !error && !unauthenticated) return <PortalPreloader />;
   return <main className="kiosk-shell">
     <div className="kiosk-container">
       <header className="kiosk-header">

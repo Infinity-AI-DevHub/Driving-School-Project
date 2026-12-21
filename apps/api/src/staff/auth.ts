@@ -30,6 +30,15 @@ export class StaffAuth {
     return this.otp.issue({id:account.id,email:account.email,mobile,passwordFingerprint:digest(account.passwordHash)});
   }
 
+  async resendSignIn(challenge:string,ip:string) {
+    const {snapshot,until}=await this.otp.resendProof(challenge,ip);
+    const account=await this.repository.findCredential(snapshot.email);
+    if (!account || account.id!==snapshot.id || digest(account.passwordHash)!==snapshot.passwordFingerprint || account.mobile!==snapshot.mobile) {
+      throw new UnauthorizedException('Sign-in details changed. Start again.');
+    }
+    return this.otp.issue(snapshot,{token:challenge,until});
+  }
+
   async verifySignIn(challenge:string,code:string,ip:string) {
     const snapshot=await this.otp.consume(challenge,code,ip);
     const account=await this.repository.findCredential(snapshot.email);
@@ -67,7 +76,7 @@ export class StaffAuth {
     await this.repository.changeFirstPassword(account.id,digest(token),account.passwordHash,await hashPassword(password));
   }
 
-  async canWork(account: StaffIdentity) {
+  async attendanceWorking(account: StaffIdentity) {
     if (account.role === 'owner') return true;
     const [[shift]] = await this.connections.mysql.execute<RowDataPacket[]>(
       'SELECT branch_id AS branchId FROM employee_shifts WHERE active_staff=?',[account.id]);
@@ -75,11 +84,7 @@ export class StaffAuth {
   }
 
   async getIdentity(token: string | undefined) {
-    const account = await this.sessionIdentity(token);
-    if (!await this.canWork(account)) {
-      throw new ForbiddenException('Check in at the branch attendance phone to use the staff portal.');
-    }
-    return account;
+    return this.sessionIdentity(token);
   }
 
   async digitalId(token: string | undefined) {

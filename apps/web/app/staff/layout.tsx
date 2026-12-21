@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { StaffAttendanceGate } from '../../features/attendance/staff-attendance-gate';
+import { StaffProfileGate } from '../../features/identity/staff-profile-gate';
 
 export default function StaffLayout({ children }: { children: ReactNode }) {
-  return <StaffAttendanceGate>{children}</StaffAttendanceGate>;
+  return <StaffProfileGate>{children}</StaffProfileGate>;
 }

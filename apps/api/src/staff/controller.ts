@@ -35,6 +35,15 @@ export class StaffController {
     return this.auth.signIn(email,password,request.socket.remoteAddress ?? 'unknown');
   }
 
+  @Post('login/resend')
+  @HttpCode(200)
+  @Header('Cache-Control','no-store')
+  async resendLogin(@Req() request:IncomingMessage,@Body() body:unknown) {
+    verifyOrigin(request);
+    const {challenge}=parse(staffOtpSchema.pick({challenge:true}),body);
+    return this.auth.resendSignIn(challenge,request.socket.remoteAddress ?? 'unknown');
+  }
+
   @Post('login/verify')
   @HttpCode(204)
   @Header('Cache-Control','no-store')

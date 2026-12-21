@@ -107,7 +107,7 @@ export function StaffPortal() {
   }
 
   return (
-    <OperationsShell account={session?.account} title={session?.account.role === 'instructor' ? instructorTitles[session.account.instructorTitle ?? 'instructor'] :
+    <OperationsShell account={session?.account} loading={loading} title={session?.account.role === 'instructor' ? instructorTitles[session.account.instructorTitle ?? 'instructor'] :
       session ? workspaceTitle[session.account.role] : 'Staff portal'}
       description={session ? t('Signed in as {name}').replace('{name}', () => session.account.displayName) : 'Manage your driving school operations.'}>
       {loading ? <p role="status"><LocalText text={"Checking your session…"} /></p> : (

@@ -224,7 +224,7 @@ export function FinanceWorkspace() {
   const total = totals(ledger?.daily ?? []);
   const exportUrl = `${process.env.NEXT_PUBLIC_API_ORIGIN ?? ''}/api/v1/staff/finance/export?${query}`;
 
-  return <OperationsShell account={user} title="Finance" description="Track school-wide and branch cash flow, expenses, balances and reconciliation.">
+  return <OperationsShell account={user} loading={!user && !error} title="Finance" description="Track school-wide and branch cash flow, expenses, balances and reconciliation.">
     {error && <p className="staff-error" role="alert">{t(error)}</p>}
     {notice && <p className="office-notice" role="status">{t(notice)}</p>}
     {user && user.role !== 'owner' && <p className="staff-error" role="alert"><LocalText text="Owner access is required for finance." /></p>}

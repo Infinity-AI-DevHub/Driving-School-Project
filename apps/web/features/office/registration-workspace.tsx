@@ -61,7 +61,7 @@ export function RegistrationWorkspace() {
   }, []);
 
   return (
-    <OperationsShell account={session ?? undefined} title={session?.role === 'main_office' ? 'DMT operations' : 'Learner registrations'}
+    <OperationsShell account={session ?? undefined} loading={loading} title={session?.role === 'main_office' ? 'DMT operations' : 'Learner registrations'}
       description={session?.role === 'main_office' ? 'Track documents, paperwork, exams and licence issuance by branch.' : 'Manage branch applications, student cards and DMT records.'}
       tools={session?.branches.length ? <BranchPicker fixed={session.role === 'front_desk'} branches={session.branches} value={branchId} onChange={setBranchId} /> : undefined}>
       {loading && <p role="status"><LocalText text={"Checking staff access…"} /></p>}

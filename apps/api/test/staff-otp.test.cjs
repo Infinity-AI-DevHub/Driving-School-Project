@@ -53,7 +53,7 @@ test('staff password alone creates no session; Redis OTP is one-time with bounde
   try {
     const id=randomUUID(), email=id+'@example.test', password='temporary-password';
     const account={id,email,mobile:'94711234567',passwordHash:await hashPassword(password),role:'owner',branchIds:[],mustChangePassword:true};
-    let code, session;
+    let code, session, failDelivery=false;
     const repository={
       findCredential:async candidate=>candidate===email?account:undefined,
       startSession:async (_id,token)=>{session=token;return true;},
@@ -62,13 +62,19 @@ test('staff password alone creates no session; Redis OTP is one-time with bounde
       changeFirstPassword:async (_id,_token,_oldHash,newHash)=>{account.passwordHash=newHash;account.mustChangePassword=false;session=undefined;}
     };
     const conn={publisher};
-    const otp=new StaffOtp(conn,{send:async (_email,_mobile,value)=>{code=value;}});
+    const otp=new StaffOtp(conn,{send:async (_email,_mobile,value)=>{if(failDelivery)throw Error('Simulated delivery failure');code=value;}});
     const auth=new StaffAuth(repository,conn,otp);
     const ip='test-'+id;
     const challenge=await auth.signIn(email,password,ip);
     assert.equal(session,undefined);
     assert.equal(challenge.expiresIn,300);
     assert.match(code,/^\d{6}$/);
+    assert.equal(challenge.resendAfter,60);
+    await publisher.del('ruwansiri:staff-otp:cooldown:'+id);
+    failDelivery=true;
+    await assert.rejects(auth.resendSignIn(challenge.challenge,ip),/Simulated delivery failure/);
+    failDelivery=false;
+
     await assert.rejects(auth.verifySignIn(challenge.challenge,code==='000000'?'111111':'000000',ip),{status:401});
     const results=await Promise.allSettled([auth.verifySignIn(challenge.challenge,code,ip),auth.verifySignIn(challenge.challenge,code,ip)]);
     assert.equal(results.filter(result=>result.status==='fulfilled').length,1);
@@ -149,7 +155,20 @@ test('migration and real staff repository enforce new staff contact and password
       assert.equal(login.headers.get('set-cookie'),null);
       const {challenge}=await login.json();
       assert.equal((await request('me')).status,401);
-      const verified=await request('login/verify',{challenge,code:deliveredCode});
+      const oldCode = deliveredCode;
+      assert.equal((await request('login/resend',{challenge})).status,429);
+      await connection.publisher.del('ruwansiri:staff-otp:cooldown:'+staff.id);
+      await connection.publisher.hSet('ruwansiri:staff-otp:challenge:'+digest(challenge),'codeExpiresAt',String(Math.floor(Date.now()/1000)-1));
+      assert.equal((await request('login/verify',{challenge,code:oldCode})).status,401);
+      const resent=await request('login/resend',{challenge});
+      assert.equal(resent.status,200);
+      assert.equal(resent.headers.get('set-cookie'),null);
+      const next=await resent.json();
+      assert.notEqual(next.challenge,challenge);
+      assert.equal(next.resendAfter,60);
+      assert.equal((await request('login/verify',{challenge,code:oldCode})).status,401);
+      assert.equal((await request('login/resend',{challenge})).status,401);
+      const verified=await request('login/verify',{challenge:next.challenge,code:deliveredCode});
       assert.equal(verified.status,204);
       const cookie=verified.headers.get('set-cookie').split(';')[0];
       assert.equal((await request('me',null,cookie)).status,403);
@@ -159,6 +178,32 @@ test('migration and real staff repository enforce new staff contact and password
       assert.equal((await request('me',null,cookie)).status,200);
       assert.equal((await request('logout',{},cookie)).status,204);
       assert.equal((await request('me',null,cookie)).status,401);
+      const branch = await repo.createBranch('Assigned branch', owner.id);
+      await repo.createBranch('Other branch', owner.id);
+      for (const [index, role] of ['front_desk', 'main_office', 'instructor'].entries()) {
+        const password = 'Staff example secure password';
+        const account = await repo.createStaff({email:`${role}@example.test`, displayName:role, mobile:`9473333333${index}`, role, branchIds:[branch.id]}, await hashPassword(password), owner.id);
+        await db.execute('UPDATE staff_accounts SET must_change_password=0 WHERE id=?', [account.id]);
+        const signIn = await request('login', {email:account.email,password});
+        assert.equal(signIn.status,200);
+        const {challenge:staffChallenge} = await signIn.json();
+        const verify = await request('login/verify', {challenge:staffChallenge,code:deliveredCode});
+        assert.equal(verify.status,204);
+        const staffCookie = verify.headers.get('set-cookie').split(';')[0];
+        assert.equal((await request('me',null,staffCookie)).status,403);
+        assert.equal((await request('profile-photo',{jpeg:jpeg.toString('base64')},staffCookie)).status,204);
+        const identity = await request('me',null,staffCookie);
+        assert.equal(identity.status,200);
+        assert.equal((await identity.json()).role,role);
+        const branches = await request('branches',null,staffCookie);
+        assert.equal(branches.status,200);
+        assert.deepEqual((await branches.json()).map(item=>item.id),[branch.id]);
+        assert.equal((await request('accounts',null,staffCookie)).status,403);
+        const attendance = await fetch(url+'/attendance/status',{headers:{Cookie:staffCookie}});
+        assert.equal(attendance.status,200);
+        assert.deepEqual(await attendance.json(),{working:false});
+        assert.equal((await request('logout',{},staffCookie)).status,204);
+      }
     } finally {
       if (app) await app.close();
       config.DATABASE_URL=originalUrl;

@@ -34,7 +34,7 @@ export function CurriculumWorkspace() {
   }, []);
 
   const selected = catalogue?.classes.find((item) => item.code === code) ?? catalogue?.classes[0];
-  return <OperationsShell account={account} title={translateInterface("Practical curriculum")} description="Choose the lesson topics instructors can record for each vehicle class."
+  return <OperationsShell account={account} loading={!account && !error} title={translateInterface("Practical curriculum")} description="Choose the lesson topics instructors can record for each vehicle class."
     tools={<Link href="/staff/training" className="dmt-secondary"><LocalText text={"Back to practical training"} /></Link>}>
     {error && <p role="alert" className="staff-error">{translateInterface(error)}</p>}
     {notice && <p role="status" className="office-notice">{translateInterface(notice)}</p>}

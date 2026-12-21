@@ -122,7 +122,7 @@ Text.lk integration covers operational SMS notices and an owner-only composer fo
 
 English, Sinhala and Tamil are required across the platform. Staff and students can switch interface languages from Settings. The registered theory medium governs learning content and practice exams. Interface catalogue coverage must extend to detailed workflow text, validation, print and notification surfaces before full localization is complete.
 
-Staff use a dedicated branch phone to check in and out with their employee ID. They need an open shift to access staff operations. The owner is exempt. Instructors still scan the student's ID at the lesson location to record lesson attendance.
+Staff use a dedicated branch phone to check in and out with their employee ID. Staff operations remain accessible independently of attendance records. Instructors still scan the student's ID at the lesson location to record lesson attendance.
 
 ### HR and payroll
 
@@ -150,8 +150,10 @@ The owner learning library groups English, Sinhala and Tamil versions of a topic
 
 ### Staff sign-in and account notices
 
-All staff roles verify a six-digit OTP delivered to both their registered mobile and email on each sign-in. Owners must provide a valid staff mobile when creating or editing accounts. New staff receive temporary credentials on both channels, replace the temporary password after OTP verification, then sign in again with the new password and a new OTP. Digital ID camera setup precedes the attendance gate. Owners are attendance-exempt. Students receive their temporary login credentials in email and SMS in their registered medium and retain their student password workflow. Credential email includes the portal URL, email/username, phone, temporary password, password requirements, onboarding and future sign-in guidance, photo guidance, school website, copyright and linked Infinity AI credit. Staff receive all three languages.
+All staff roles verify a six-digit OTP delivered to both their registered mobile and email on each sign-in. Owners must provide a valid staff mobile when creating or editing accounts. New staff receive temporary credentials on both channels, replace the temporary password after OTP verification, then sign in again with the new password and a new OTP. Digital ID camera setup precedes workspace access for all staff roles. Students receive their temporary login credentials in email and SMS in their registered medium and retain their student password workflow. Credential email includes the portal URL, email/username, phone, temporary password, password requirements, onboarding and future sign-in guidance, photo guidance, school website, copyright and linked Infinity AI credit. Staff receive all three languages.
 
 Live fleet ignition is shown as unknown when the tracker is offline or its sensor observation has expired. The last reported ignition remains visible as historical evidence. Movement and stop events retain their distinct provider meanings.
 
 For practical training, instructors with smartphones can record multiple individual driving periods per student and lesson using the training portal. Front desk enters equivalent time ranges from the instructor's notebook. Student My Lessons exposes the recorded driving duration, topic-specific feedback, highlighted route segments and observed distance/speed estimates, excluding unrecorded transfers and other students' time. Existing digital cards remain available for identification.
+
+Portal loading has a shared branded animated preloader across initial access checks. Staff OTP includes a bounded resend action. Historical GPS reports support play/pause, reverse, timeline seeking, start/end and five selectable replay speeds.
