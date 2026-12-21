@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS training_driving_periods (
   comments VARCHAR(500),
   recorded_by CHAR(36) NOT NULL,
   ended_by CHAR(36),
-  active_vehicle CHAR(36) GENERATED ALWAYS AS (IF(ended_at IS NULL, vehicle_id, NULL)) STORED,
+  active_vehicle CHAR(36) GENERATED ALWAYS AS (IF(ended_at IS NULL, RTRIM(vehicle_id), NULL)) STORED,
   UNIQUE KEY training_active_driver (active_vehicle),
   KEY training_period_vehicle_time (vehicle_id, started_at, ended_at),
   KEY training_period_booking_time (booking_id, started_at),
