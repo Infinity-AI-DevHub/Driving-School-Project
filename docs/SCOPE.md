@@ -70,7 +70,7 @@ Owners can edit existing staff names, sign-in emails, mobile numbers, access rol
 
 ### Digital IDs
 
-Every student and staff account has a reusable digital ID. At their first portal sign-in without a saved portrait, the user captures a profile photo with the front camera before entering the workspace. The ID shows that portrait. Students see the vehicle categories on their registration, and instructors see the categories from their branch training assignments. Staff can display it from their portal, and students can display it from Profile or My Lessons. Authorized staff scan a student ID for lesson attendance or an employee ID for vehicle handover.
+Every student and staff account has a reusable digital ID. At their first portal sign-in without a saved portrait, the user captures a profile photo with the front camera before entering the workspace. The ID shows that portrait. Owners can request a replacement for a staff or student ID photo. A request removes the prior portrait and blocks the user’s workspace until a new front-camera photo is confirmed. Students see the vehicle categories on their registration, and instructors see the categories from their branch training assignments. Staff can display it from their portal, and students can display it from Profile or My Lessons. Authorized staff scan a student ID for lesson attendance or an employee ID for vehicle handover.
 
 ### Vehicle checkout
 

@@ -139,7 +139,7 @@ Apply migrations 010 and 013. In **Staff → Vehicle handover**, an instructor s
 
 Apply migration 011. Students can open **Digital student ID** from Profile or My Lessons. All staff roles have **Digital ID** in the staff header. The same QR is available on every sign-in. Scans are verified against the selected booking or vehicle handover before the operation is accepted.
 
-On the first sign-in without a saved profile portrait, staff and students open the front camera, capture a frame and confirm it for their digital ID. Existing accounts complete setup on their next sign-in. Camera permission and HTTPS are needed on production devices. [Browser camera access](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia).
+On the first sign-in without a saved profile portrait, staff and students open the front camera, capture a frame and confirm it for their digital ID. Existing accounts complete setup on their next sign-in. Owners can open **Staff → Users**, edit any staff or student account, and choose **Request ID photo recapture**. Confirming removes the old portrait, blocks workspace API access immediately and reopens the capture screen in active portals. The same QR and existing account credentials remain in use. Camera permission and HTTPS are needed on production devices. [Browser camera access](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia).
 
 Apply migration 014 for instructor titles. Owners can choose **Assistant Instructor**, **Instructor**, or **Senior Instructor** when creating an instructor account, and update the title in the staff directory. All three use the instructor access level. Their digital IDs show the title and its colour scheme.
 

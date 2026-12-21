@@ -31,6 +31,13 @@ test('student profiles require student sessions and sign-out revokes them', asyn
   assert.match(cookieHeader, /ruwansiri-student=.*HttpOnly; SameSite=Strict/);
   const cookie = cookieHeader.split(';')[0];
   try {
+    const photo = await request('/student/profile-photo', { cookie });
+    assert.equal(photo.status, 200);
+    if (!(await photo.json()).captured) {
+      assert.equal((await request('/student/me', { cookie })).status, 403);
+      const jpeg=await require('sharp')({create:{width:320,height:320,channels:3,background:'#b0b0b0'}}).jpeg().toBuffer();
+      assert.equal((await request('/student/profile-photo',{method:'POST',cookie,body:{jpeg:jpeg.toString('base64')}})).status,204);
+    }
     const response = await request('/student/me', { cookie });
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('cache-control'), 'no-store');

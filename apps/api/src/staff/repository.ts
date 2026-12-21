@@ -70,7 +70,7 @@ export class StaffRepository {
 
   async listStaff(): Promise<StaffIdentity[]> {
     const [[accounts], [assignments]] = await Promise.all([
-      this.connections.mysql.query<StaffRow[]>(`SELECT ${identityColumns},a.mobile,a.must_change_password AS mustChangePassword FROM staff_accounts a ORDER BY a.display_name, a.id`),
+      this.connections.mysql.query<StaffRow[]>(`SELECT ${identityColumns},a.mobile,a.must_change_password AS mustChangePassword,a.portrait_jpeg IS NOT NULL AS capturedPortrait FROM staff_accounts a ORDER BY a.display_name, a.id`),
       this.connections.mysql.query<AssignmentRow[]>('SELECT staff_id AS staffId, branch_id AS branchId FROM staff_branches'),
     ]);
     const branchesByStaff = new Map<string, string[]>();
@@ -160,11 +160,11 @@ export class StaffRepository {
 
   async listStudents({ search, branch, before }: StudentDirectoryQuery) {
     const searchText = search || null;
-    type StudentRow = RowDataPacket & { id: string; fullName: string; branchName: string; initialsName: string; email: string; mobile: string };
+    type StudentRow = RowDataPacket & { id: string; fullName: string; branchName: string; initialsName: string; email: string; mobile: string; capturedPortrait:number };
     const [rows] = await this.connections.mysql.execute<StudentRow[]>(`
       SELECT CAST(r.id AS CHAR) AS id, r.full_name AS fullName, b.name AS branchName,
         JSON_UNQUOTE(JSON_EXTRACT(r.application, '$.initialsName')) AS initialsName,
-        JSON_UNQUOTE(JSON_EXTRACT(r.application, '$.email')) AS email, a.mobile
+        JSON_UNQUOTE(JSON_EXTRACT(r.application, '$.email')) AS email, a.mobile, a.portrait_jpeg IS NOT NULL AS capturedPortrait
       FROM student_accounts a JOIN learner_registrations r ON r.id=a.registration_id JOIN branches b ON b.id=r.branch_id
       WHERE (? IS NULL OR r.branch_id=?) AND (? IS NULL OR r.id<CAST(? AS UNSIGNED))
         AND (? IS NULL OR INSTR(r.full_name,?)>0 OR INSTR(a.mobile,?)>0 OR INSTR(CONCAT('RS-', LPAD(CAST(r.id AS CHAR), GREATEST(6,CHAR_LENGTH(CAST(r.id AS CHAR))), '0')),?)>0)

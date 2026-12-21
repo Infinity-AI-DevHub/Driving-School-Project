@@ -8,7 +8,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import { studentLoginIdentifier } from '../auth/demo-logins';
-import { captureSchema, profilePhotoStatus, profilePortrait, saveProfileCapture } from '../auth/profile-photo';
+import { captureSchema, profilePhotoStatus, profilePortrait, requireProfilePhoto, saveProfileCapture } from '../auth/profile-photo';
 import { accountDigitalId } from '../auth/digital-id';
 import { digest, hashPassword, limitLogin } from '../auth/credentials';
 import { GpsModule } from '../gps/gps.module';
@@ -31,7 +31,7 @@ const duration = 8 * 60 * 60;
 const credentials = z.object({ mobile: z.string().min(1).max(28), password: z.string().min(1).max(128) }).strict();
 
 type AccountRow = RowDataPacket & { registrationId: string; passwordHash: string };
-type StudentRow = RowDataPacket & { id: string; branchId: string; name: string; branch: string; vehicleClasses: string; registeredOn: string; cardIssued: number; mustChangePassword: number };
+type StudentRow = RowDataPacket & { id: string; branchId: string; name: string; branch: string; vehicleClasses: string; registeredOn: string; cardIssued: number; mustChangePassword: number; capturedPortrait: number };
 
 @Injectable()
 export class StudentAuth {
@@ -102,14 +102,16 @@ export class StudentAuth {
     if (!token) throw new UnauthorizedException('Sign in with your student account');
     const [rows] = await this.connections.mysql.execute<StudentRow[]>(
       `SELECT CAST(r.id AS CHAR) AS id, r.branch_id AS branchId, COALESCE(a.display_name,r.full_name) AS name, b.name AS branch, r.vehicle_classes AS vehicleClasses,
-       DATE_FORMAT(r.registered_on, '%Y-%m-%d') AS registeredOn, r.card_issued_at IS NOT NULL AS cardIssued, a.must_change_password AS mustChangePassword
+       DATE_FORMAT(r.registered_on, '%Y-%m-%d') AS registeredOn, r.card_issued_at IS NOT NULL AS cardIssued, a.must_change_password AS mustChangePassword, a.portrait_jpeg IS NOT NULL AS capturedPortrait
        FROM student_sessions s JOIN learner_registrations r ON r.id = s.registration_id JOIN student_accounts a ON a.registration_id=r.id JOIN branches b ON b.id = r.branch_id
        WHERE s.token_hash = ? AND s.expires_at > UTC_TIMESTAMP()`, [digest(token)],
     );
     const row = rows[0];
     if (!row) throw new UnauthorizedException('Sign in with your student account');
     if (row.mustChangePassword) throw new ForbiddenException('Change your temporary password before using the student portal.');
-    return row;
+    const { capturedPortrait, ...registration } = row;
+    requireProfilePhoto(capturedPortrait);
+    return registration;
   }
 
   async profile(token?: string) {
@@ -140,14 +142,18 @@ export class StudentAuth {
       portrait: await profilePortrait(this.connections.mysql, 'student', id), reference: `RS-${id.padStart(6, '0')}` };
   }
 
+  private async photoAccount(token?: string) {
+    const account = await this.sessionAccount(token);
+    if (account.mustChangePassword) throw new ForbiddenException('Change your temporary password before using the student portal.');
+    return account.registrationId;
+  }
+
   async photoStatus(token?: string) {
-    const { id } = await this.registration(token);
-    return profilePhotoStatus(this.connections.mysql, 'student', id);
+    return profilePhotoStatus(this.connections.mysql, 'student', await this.photoAccount(token));
   }
 
   async savePhoto(token: string | undefined, jpeg: string) {
-    const { id } = await this.registration(token);
-    await saveProfileCapture(this.connections.mysql, 'student', id, jpeg);
+    await saveProfileCapture(this.connections.mysql, 'student', await this.photoAccount(token), jpeg);
   }
 
   async card(token?: string) {

@@ -7,6 +7,7 @@ export class ApiError extends Error {
 const api = `${process.env.NEXT_PUBLIC_API_ORIGIN ?? ''}/api/v1`;
 
 let redirectingToLogin = false;
+export const profilePhotoRequiredEvent = 'profile-photo-required';
 
 export function handleSessionExpiry(response: Response, signal?: AbortSignal) {
   if (response.status !== 401 || signal?.aborted || typeof window === 'undefined' || redirectingToLogin) return;
@@ -34,6 +35,9 @@ export async function apiRequest<T>(path: string, options?: { body: unknown } | 
   if (!response.ok) {
     handleSessionExpiry(response, signal);
     const result = await response.json().catch(() => null);
+    if (response.status === 403 && result?.code === 'PROFILE_PHOTO_REQUIRED' && typeof window !== 'undefined' && !signal?.aborted) {
+      window.dispatchEvent(new Event(profilePhotoRequiredEvent));
+    }
     const message = result?.message;
     throw new ApiError(response.status, response.status >= 500 ? 'The service is temporarily unavailable.' :
       Array.isArray(message) ? message.join(' ') : message ?? 'The request could not be completed.');

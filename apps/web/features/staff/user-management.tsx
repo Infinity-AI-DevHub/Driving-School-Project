@@ -2,7 +2,7 @@
 
 import { LocalText, useLocale } from '../localization/locale';
 
-import { Pencil, Printer, Search, UserRound, UsersRound } from 'lucide-react';
+import { Camera, Pencil, Printer, Search, UserRound, UsersRound } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -13,9 +13,9 @@ import { DigitalId } from '../identity/digital-id';
 import { OperationsShell, staffRoleLabels, type WorkspaceAccount, type StaffRole } from '../office/operations-shell';
 import './user-management.css';
 
-type Staff = WorkspaceAccount & { id: string; email: string; mobile?:string|null; mustChangePassword?:boolean|number; branchIds: string[] };
+type Staff = WorkspaceAccount & { id: string; email: string; mobile?:string|null; mustChangePassword?:boolean|number; capturedPortrait?:boolean|number; branchIds: string[] };
 type Branch = { id: string; name: string };
-type Student = { id: string; reference: string; fullName: string; initialsName: string; mobile: string; email: string; branchName: string };
+type Student = { id: string; reference: string; fullName: string; initialsName: string; mobile: string; email: string; branchName: string; capturedPortrait?:boolean|number };
 type StudentPage = { items: Student[]; nextBefore?: string };
 type Directory = { owner: Staff; staff: Staff[]; branches: Branch[]; students: StudentPage };
 type Editor = { kind: 'staff'; record: Staff } | { kind: 'students'; record: Student };
@@ -95,7 +95,7 @@ export function UserManagement() {
         return;
       }
       if (record.id === account?.id) setAccount(updated);
-      setDirectory((current) => current && { ...current, staff: current.staff.map((item) => item.id === updated.id ? updated : item) });
+      setDirectory((current) => current && { ...current, staff: current.staff.map((item) => item.id === updated.id ? { ...item, ...updated } : item) });
       setEditor(undefined);
       setNotice('Staff account updated.');
     });
@@ -124,6 +124,22 @@ export function UserManagement() {
       } });
       setEditor(undefined);
       setNotice('Student account updated.');
+    });
+  }
+
+  function requestRecapture(kind: 'staff' | 'student', record: Staff | Student) {
+    if (busy || !window.confirm(translateInterface('Request a new ID photo? The current photo will be removed and access will be blocked until the user captures a new one.'))) return;
+    void run(async () => {
+      await apiRequest(`/identity/owner/${kind}/${record.id}/recapture`, { method: 'POST' });
+      setDirectory(current => current && (kind === 'staff' ? {
+        ...current, staff: current.staff.map(item => item.id === record.id ? { ...item, capturedPortrait: false } : item),
+      } : {
+        ...current, students: { ...current.students, items: current.students.items.map(item => item.id === record.id ? { ...item, capturedPortrait: false } : item) },
+      }));
+      setEditor(undefined);
+      setSelected(current => current.filter(item => item.kind !== kind || item.id !== record.id));
+      setNotice('New ID photo requested. The user must capture a new photo before continuing.');
+      if (kind === 'staff' && record.id === account?.id) window.location.reload();
     });
   }
 
@@ -159,17 +175,23 @@ export function UserManagement() {
           <button type="button" aria-pressed={section === 'staff'} disabled={busy} onClick={() => switchSection('staff')}><UsersRound size={18} aria-hidden="true" /><LocalText text={"Staff accounts"} /></button>
           <button type="button" aria-pressed={section === 'students'} disabled={busy} onClick={() => switchSection('students')}><UserRound size={18} aria-hidden="true" /><LocalText text={"Student accounts"} /></button>
         </div>
-        {editor ? editor.kind === 'staff' ?
+        {editor ? <>{editor.kind === 'staff' ?
           <StaffEditor key={editor.record.id} staff={editor.record} branches={directory.branches} own={editor.record.id === directory.owner.id}
             busy={busy} onCancel={() => { setEditor(undefined); setError(''); }} onSave={saveStaff} onReset={resetStaffPassword} /> :
           <StudentEditor key={editor.record.id} student={editor.record} busy={busy}
-            onCancel={() => { setEditor(undefined); setError(''); }} onSave={saveStudent} /> :
+            onCancel={() => { setEditor(undefined); setError(''); }} onSave={saveStudent} />}
+          <section className="card office-section users-editor">
+            <h2><LocalText text="Digital ID photo" /></h2>
+            <p><LocalText text={editor.record.capturedPortrait ? 'Current ID photo saved.' : 'ID photo capture required.'} /></p>
+            <p><LocalText text="Request a new photo if the current ID photo is unsuitable. The account will be locked until a new photo is captured." /></p>
+            <button className="dmt-secondary" type="button" disabled={busy} onClick={() => requestRecapture(editor.kind === 'staff' ? 'staff' : 'student', editor.record)}><Camera size={17} aria-hidden="true" /><LocalText text="Request ID photo recapture" /></button>
+          </section></> :
         <section className="card office-section users-directory">
           {section === 'staff' ? <>
             <label className="office-field"><span><LocalText text={"Search staff"} /></span><input type="search" value={staffQuery}
               placeholder={translateInterface("Name, email or job title")} onChange={(event) => setStaffQuery(event.target.value)} /></label>
             {!staff.length && <p><LocalText text={"No staff accounts match your search."} /></p>}
-            {staff.map((record) => <AccountRow key={record.id} id={record.id} kind="staff" title={record.displayName} detail={`${record.email} · ${record.mobile ? mobile(record.mobile) : 'Mobile number required'}`}
+            {staff.map((record) => <AccountRow key={record.id} id={record.id} kind="staff" captured={record.capturedPortrait} title={record.displayName} detail={`${record.email} · ${record.mobile ? mobile(record.mobile) : 'Mobile number required'}`}
               selected={selectedKeys.has(`staff:${record.id}`)} limitReached={selected.length >= maxPrintTargets}
               onSelect={(enabled) => select({ kind: 'staff', id: record.id }, enabled)}
               context={`${staffTitle(record)} · ${record.role === 'owner' ? 'All branches' :
@@ -189,7 +211,7 @@ export function UserManagement() {
               <button className="button-primary" disabled={busy}><Search size={17} aria-hidden="true" /><LocalText text={"Search"} /></button>
             </form>
             {!directory.students.items.length && <p><LocalText text={"No student accounts match your search."} /></p>}
-            {directory.students.items.map((record) => <AccountRow key={record.id} id={record.id} kind="student" title={record.fullName}
+            {directory.students.items.map((record) => <AccountRow key={record.id} id={record.id} kind="student" captured={record.capturedPortrait} title={record.fullName}
               selected={selectedKeys.has(`student:${record.id}`)} limitReached={selected.length >= maxPrintTargets}
               onSelect={(enabled) => select({ kind: 'student', id: record.id }, enabled)}
               detail={`${record.reference} · ${mobile(record.mobile)}`} context={record.branchName}
@@ -202,13 +224,13 @@ export function UserManagement() {
   </OperationsShell>;
 }
 
-function AccountRow({ id, kind, title, detail, context, selected, limitReached, onSelect, onEdit }: {
-  id: string; kind: 'staff' | 'student'; title: string; detail: string; context: string; selected: boolean; limitReached: boolean;
+function AccountRow({ id, kind, captured, title, detail, context, selected, limitReached, onSelect, onEdit }: {
+  id: string; kind: 'staff' | 'student'; captured?:boolean|number; title: string; detail: string; context: string; selected: boolean; limitReached: boolean;
   onSelect: (enabled: boolean) => void; onEdit: () => void;
 }) {
   return <article className="users-account-row">
     <span className="users-avatar"><UserRound size={19} aria-hidden="true" /></span>
-    <div><h2>{title}</h2><p>{detail}</p><small>{context}</small></div>
+    <div><h2>{title}</h2><p>{detail}</p><small>{context}</small>{!captured && <small><LocalText text="ID photo capture required." /></small>}</div>
     <div className="users-account-actions">
       <label className="users-print-check"><input type="checkbox" checked={selected} disabled={limitReached && !selected}
         aria-label={`Select ${title} for bulk printing`} onChange={(event) => onSelect(event.target.checked)} /> <LocalText text={"Select"} /></label>

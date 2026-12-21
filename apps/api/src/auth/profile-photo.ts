@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import sharp from 'sharp';
 import { z } from 'zod';
@@ -15,6 +15,33 @@ type Database = Connections['mysql'];
 export const captureSchema = z.object({
   jpeg: z.string().min(4).max(80_000).regex(/^[A-Za-z0-9+/]+={0,2}$/),
 }).strict();
+
+export function requireProfilePhoto(captured: boolean | number | undefined) {
+  if (!captured) throw new ForbiddenException({
+    message: 'Capture your digital ID photo before using the portal.',
+    code: 'PROFILE_PHOTO_REQUIRED',
+  });
+}
+
+export async function requestProfileRecapture(db: Database, kind: Audience, id: string, actor: string) {
+  const connection = await db.getConnection();
+  const { table, key } = accounts[kind];
+  try {
+    await connection.beginTransaction();
+    const [staff] = await connection.execute<(RowDataPacket & {id:string;role:string})[]>(
+      'SELECT id,role FROM staff_accounts WHERE id IN (?,?) ORDER BY id FOR UPDATE', [actor, kind === 'staff' ? id : actor]);
+    if (staff.find(account => account.id === actor)?.role !== 'owner') throw new ForbiddenException('Owner access is required.');
+    const [[target]] = await connection.execute<RowDataPacket[]>(`SELECT ${key} FROM ${table} WHERE ${key}=? FOR UPDATE`, [id]);
+    if (!target) throw new NotFoundException('Account not found.');
+    await connection.execute(`UPDATE ${table} SET portrait_jpeg=NULL WHERE ${key}=?`, [id]);
+    await connection.execute('INSERT INTO staff_audit (actor_id,action,target_id,occurred_at) VALUES (?,?,?,UTC_TIMESTAMP())',
+      [actor, `digital_id.${kind}.recapture_requested`, id]);
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally { connection.release(); }
+}
 
 export async function profilePhotoStatus(db: Database, kind: Audience, id: string) {
   const { table, key } = accounts[kind];

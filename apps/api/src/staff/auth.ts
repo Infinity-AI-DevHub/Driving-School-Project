@@ -2,7 +2,7 @@ import type { RowDataPacket } from 'mysql2/promise';
 import { randomBytes } from 'node:crypto';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { verify } from '@node-rs/argon2';
-import { profilePhotoStatus, profilePortrait, saveProfileCapture } from '../auth/profile-photo';
+import { profilePhotoStatus, profilePortrait, requireProfilePhoto, saveProfileCapture } from '../auth/profile-photo';
 import { accountDigitalId } from '../auth/digital-id';
 import { digest, hashPassword, limitLogin } from '../auth/credentials';
 import { Connections } from '../infrastructure/connections';
@@ -56,7 +56,7 @@ export class StaffAuth {
     const account = token ? await this.repository.findSession(digest(token)) : null;
     if (!account) throw new UnauthorizedException('Sign in with your staff account');
     if (account.mustChangePassword && stage!=='password') throw new ForbiddenException('Change your temporary password before using the staff portal.');
-    if (stage==='workspace' && !account.capturedPortrait) throw new ForbiddenException('Set up your digital ID photo before using the staff portal.');
+    if (stage==='workspace') requireProfilePhoto(account.capturedPortrait);
     if (account.role === 'front_desk' && account.branchIds.length !== 1) {
       throw new ForbiddenException('Ask the owner to assign exactly one branch to this front-desk account.');
     }

@@ -18,6 +18,13 @@ import { StudentAccount, StudentLessons, StudentProgress } from './sections';
 import type { StudentProfile } from './student-data';
 
 export function StudentPortal() {
+  const router = useRouter();
+  return <ProfilePhotoGate kind="student" signOut={() => {
+    void apiRequest('/student/logout', { method: 'POST' }).finally(() => router.replace('/login'));
+  }}><StudentWorkspace /></ProfilePhotoGate>;
+}
+
+function StudentWorkspace() {
   const { t: translateInterface } = useLocale();
   const router = useRouter();
   const pathname = usePathname();
@@ -77,8 +84,7 @@ export function StudentPortal() {
   const section = pathname.split('/')[2];
   return <>
     <AppearancePreferences audience="student" />
-    <ProfilePhotoGate kind="student" signOut={() => void signOut()}>
-      <LearnerShell student={{ name: profile.name, busy, mode: profile.learning.mode, signOut: () => void signOut() }}>
+    <LearnerShell student={{ name: profile.name, busy, mode: profile.learning.mode, signOut: () => void signOut() }}>
         {error && <p className="staff-error" role="alert">{translateInterface(error)}</p>}
         {section === 'settings' ? <><div className="operations-page-header"><h1><LocalText text={"Settings"} /></h1></div>
           <SettingsPanel audience="student" onName={(name) => setProfile({ ...profile, name })} /></> :
@@ -88,7 +94,6 @@ export function StudentPortal() {
           section === 'feedback' ? <StudentFeedback /> :
           section === 'progress' ? <StudentProgress student={profile} /> :
           section === 'profile' ? <StudentAccount student={profile} /> : <Dashboard student={profile} />}
-      </LearnerShell>
-    </ProfilePhotoGate>
+    </LearnerShell>
   </>;
 }

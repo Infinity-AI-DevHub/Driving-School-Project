@@ -34,7 +34,7 @@ Student accounts are linked directly to a learner registration and use a separat
 
 Both student and staff accounts have a persistent digital ID provisioned on first access. The QR encodes an opaque random identifier scoped to the account type. Self-only endpoints return it with private no-store responses. The QR identifies the holder to authenticated workflow operators. Session authentication and workflow authorization are evaluated separately.
 
-The shared student and staff portal shells require first-time portrait setup before displaying workspace content. The browser captures a square frame from its front-camera preview, allows a retake and sends the confirmed frame to the authenticated account endpoint. The API validates and re-encodes the bounded JPEG and saves it once on the account. The self-only digital ID response includes the sanitized portrait.
+The shared student and staff portal shells require a saved portrait before displaying workspace content. Staff and student workspace API identity checks require a captured portrait. Renewal uses the same gate and status endpoint, with a coded authorization denial and periodic status rechecks to lock an already open portal. The browser captures a square frame from its front-camera preview, allows a retake and sends the confirmed frame to the authenticated account endpoint. The API validates and re-encodes the bounded JPEG and saves it when the account portrait is empty. An owner recapture request locks and checks the target account, clears the portrait, and records an audited action in one transaction. Capture becomes available again and preserves the stable account QR. The self-only digital ID response includes the sanitized portrait.
 
 ## Theory learning
 

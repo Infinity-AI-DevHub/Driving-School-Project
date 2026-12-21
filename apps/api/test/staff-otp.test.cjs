@@ -141,17 +141,21 @@ test('migration and real staff repository enforce new staff contact and password
     const { StaffModule } = require('../dist/staff/staff.module');
     const { RegistrationModule } = require('../dist/registration/registration.module');
     const { FleetModule } = require('../dist/fleet/fleet.module');
+    const { StudentModule } = require('../dist/student/student.module');
+    const { OwnerIdentityController } = require('../dist/auth/owner-identity.controller');
     const { InfrastructureModule } = require('../dist/infrastructure/infrastructure.module');
     const { Connections } = require('../dist/infrastructure/connections');
     const originalUrl=config.DATABASE_URL;
+    const originalGps=config.WEGAGPS_ENABLED;
     const originalSms=config.SMS_PROVIDER;
     const originalSmtpPassword=config.STAFF_OTP_SMTP_PASSWORD;
     config.DATABASE_URL=uri.toString();
     config.SMS_PROVIDER='disabled';
+    config.WEGAGPS_ENABLED='false';
     config.STAFF_OTP_SMTP_PASSWORD=undefined;
     let app;
     try {
-      app=await NestFactory.create({module:class StaffTestModule{},imports:[InfrastructureModule,StaffModule,RegistrationModule,FleetModule]},{logger:false,abortOnError:false});
+      app=await NestFactory.create({module:class StaffTestModule{},imports:[InfrastructureModule,StaffModule,RegistrationModule,FleetModule,StudentModule],controllers:[OwnerIdentityController]},{logger:false,abortOnError:false});
       const connection=app.get(Connections);
       await connection.connectRedis();
       let deliveredCode;
@@ -268,6 +272,37 @@ test('migration and real staff repository enforce new staff contact and password
           assert.equal((await call(`${registration}/dmt`)).status,200);
           assert.equal((await call(`${desk}/learners/${registrationId}/payments`,{id:randomUUID(),kind:'Deposit',method:'Cash',amount:'500',cashReceived:'500',reference:''})).status,201);
           assert.equal((await call(`${desk}/learners/${registrationId}/student-account`,{password:'S!2345'})).status,200);
+          const studentLogin = await call('/student/login',{mobile:'0700000000',password:'S!2345'});
+          assert.equal(studentLogin.status,204);
+          const temporaryStudentCookie=studentLogin.headers.get('set-cookie').split(';')[0];
+          assert.equal((await call('/student/first-password',{password:'S!6789'},temporaryStudentCookie)).status,204);
+          const studentNext=await call('/student/login',{mobile:'0700000000',password:'S!6789'});
+          assert.equal(studentNext.status,204);
+          const studentCookie=studentNext.headers.get('set-cookie').split(';')[0];
+          assert.equal((await call('/student/me',undefined,studentCookie)).status,403);
+          assert.deepEqual(await (await call('/student/profile-photo',undefined,studentCookie)).json(),{captured:false});
+          assert.equal((await call('/student/profile-photo',{jpeg:jpeg.toString('base64')},studentCookie)).status,204);
+          assert.equal((await call('/student/me',undefined,studentCookie)).status,200);
+          const previousStudentId=await (await call('/student/digital-id',undefined,studentCookie)).json();
+          const studentRecapture=`/identity/owner/student/${registrationId}/recapture`;
+          assert.equal((await call(studentRecapture,{})).status,403);
+          assert.equal((await call(studentRecapture,{},cookie)).status,204);
+          const blocked=await call('/student/me',undefined,studentCookie);
+          assert.equal(blocked.status,403);
+          assert.equal((await blocked.json()).code,'PROFILE_PHOTO_REQUIRED');
+          assert.equal((await call('/student/learning',undefined,studentCookie)).status,403);
+          assert.equal((await call('/student/digital-id',undefined,studentCookie)).status,403);
+          assert.deepEqual(await (await call('/student/profile-photo',undefined,studentCookie)).json(),{captured:false});
+          assert.equal((await call('/student/profile-photo',{jpeg:'aGVsbG8='},studentCookie)).status,400);
+          assert.equal((await call('/student/me',undefined,studentCookie)).status,403);
+          const newJpeg=await require('sharp')({create:{width:320,height:320,channels:3,background:'#323232'}}).jpeg().toBuffer();
+          assert.equal((await call('/student/profile-photo',{jpeg:newJpeg.toString('base64')},studentCookie)).status,204);
+          assert.equal((await call('/student/me',undefined,studentCookie)).status,200);
+          const refreshedStudentId=await (await call('/student/digital-id',undefined,studentCookie)).json();
+          assert.notEqual(refreshedStudentId.portrait,previousStudentId.portrait);
+          assert.equal(refreshedStudentId.qr,previousStudentId.qr);
+          assert.equal((await call('/student/logout',{},studentCookie)).status,204);
+
           const vehicle = {id:randomUUID(),plate:'TEST-MAIN-OFFICE',make:'Fixture',model:'Training',vehicleClass:'B',fuelType:'Petrol',startingOdometer:100};
           const fleet = `/branches/${branch.id}/fleet`;
           assert.equal((await call(fleet,vehicle)).status,403);
@@ -276,6 +311,25 @@ test('migration and real staff repository enforce new staff contact and password
           assert.equal((await call(`${fleet}/${vehicle.id}/maintenance`,job)).status,201);
           assert.equal((await call(`${fleet}/${vehicle.id}/fuel`,{id:randomUUID(),filledOn:'2026-12-21',odometer:110,litres:'2',totalCost:'500'})).status,201);
           assert.equal((await call(`/branches/${otherBranch.id}/fleet/${vehicle.id}/maintenance`,{...job,id:randomUUID()})).status,403);
+          const previousStaffId=await (await request('digital-id',null,staffCookie)).json();
+          const staffRecapture=`/identity/owner/staff/${account.id}/recapture`;
+          assert.equal((await call(staffRecapture,{})).status,403);
+          assert.equal((await fetch(url+staffRecapture,{method:'POST',headers:{Origin:'https://foreign.example',Cookie:cookie}})).status,403);
+          assert.equal((await call(staffRecapture,{},cookie)).status,204);
+          const staffBlocked=await request('me',null,staffCookie);
+          assert.equal(staffBlocked.status,403);
+          assert.equal((await staffBlocked.json()).code,'PROFILE_PHOTO_REQUIRED');
+          assert.equal((await request('branches',null,staffCookie)).status,403);
+          assert.equal((await call(`${desk}/cashier/learners`)).status,403);
+          assert.deepEqual(await (await request('profile-photo',null,staffCookie)).json(),{captured:false});
+          assert.equal((await request('profile-photo',{jpeg:newJpeg.toString('base64')},staffCookie)).status,204);
+          assert.equal((await request('me',null,staffCookie)).status,200);
+          const refreshedStaffId=await (await request('digital-id',null,staffCookie)).json();
+          assert.notEqual(refreshedStaffId.portrait,previousStaffId.portrait);
+          assert.equal(refreshedStaffId.qr,previousStaffId.qr);
+          const [audits]=await db.execute('SELECT action,target_id FROM staff_audit WHERE action LIKE ?', ['digital_id.%.recapture_requested']);
+          assert.equal(audits.length,2);
+
         }
         if (role === 'front_desk') {
           const resetPassword = 'R!2345';
@@ -326,6 +380,7 @@ test('migration and real staff repository enforce new staff contact and password
       if (app) await app.close();
       config.DATABASE_URL=originalUrl;
       config.SMS_PROVIDER=originalSms;
+      config.WEGAGPS_ENABLED=originalGps;
       config.STAFF_OTP_SMTP_PASSWORD=originalSmtpPassword;
     }
 

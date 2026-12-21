@@ -6,6 +6,7 @@ import { registrationIdSchema } from '../registration/contracts';
 import { StaffAuth } from '../staff/auth';
 import { parse, sessionToken, verifyOrigin } from '../staff/http';
 import { StudentAuth } from '../student/student.module';
+import { requestProfileRecapture } from './profile-photo';
 
 const targetSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('staff'), id: z.uuid() }).strict(),
@@ -27,6 +28,16 @@ export class OwnerIdentityController {
     const card = await this.load(target);
     await this.audit(actor.id, [target]);
     return card;
+  }
+
+  @Post(':kind/:id/recapture')
+  @HttpCode(204)
+  @Header('Cache-Control', 'no-store')
+  async recapture(@Req() request: IncomingMessage, @Param('kind') kind: string, @Param('id') id: string) {
+    verifyOrigin(request);
+    const actor = await this.owner(request);
+    const target = parse(targetSchema, { kind, id });
+    await requestProfileRecapture(this.connections.mysql, target.kind, target.id, actor.id);
   }
 
   @Post('batch')
