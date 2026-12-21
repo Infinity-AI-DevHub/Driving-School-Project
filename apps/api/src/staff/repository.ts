@@ -256,9 +256,13 @@ export class StaffRepository {
   async replaceTemporaryPassword(id:string,passwordHash:string,actor:string) {
     let contact:{email:string;mobile:string}|undefined;
     await this.transaction(async db=>{
-      const [[account]]=await db.execute<(RowDataPacket & {email:string;mobile:string|null;pending:number})[]>('SELECT email,mobile,must_change_password AS pending FROM staff_accounts WHERE id=? FOR UPDATE',[id]);
-      if (!account?.pending || !account.mobile) throw new ConflictException('This staff account is not awaiting a temporary password change.');
-      await db.execute('UPDATE staff_accounts SET password_hash=? WHERE id=?',[passwordHash,id]);
+      const [accounts] = await db.execute<(RowDataPacket & {id:string;role:StaffRole;email:string;mobile:string|null})[]>(
+        'SELECT id,role,email,mobile FROM staff_accounts WHERE id IN (?,?) ORDER BY id FOR UPDATE', [id,actor]);
+      if (accounts.find(account=>account.id===actor)?.role!=='owner') throw new ForbiddenException('Owner access is required.');
+      const account=accounts.find(account=>account.id===id);
+      if (!account) throw new NotFoundException('Staff account not found.');
+      if (!account.mobile) throw new ConflictException('Register a staff mobile number before resetting the password.');
+      await db.execute('UPDATE staff_accounts SET password_hash=?,must_change_password=TRUE WHERE id=?',[passwordHash,id]);
       await db.execute('DELETE FROM staff_sessions WHERE staff_id=?',[id]);
       await this.audit(db,actor,'staff.temporary_password_replaced',id);
       contact={email:account.email,mobile:account.mobile};

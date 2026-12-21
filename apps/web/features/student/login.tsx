@@ -142,7 +142,7 @@ export function Login({ sessionEnded = false }: { sessionEnded?: boolean }) {
             <h1><LocalText text={firstPassword ? "Change temporary password" : otp ? "Verify staff sign-in" : "Sign in"} /></h1>
             <p>{t(demoLogin ? 'Use your staff email, registered mobile number or demo username.' : 'Use your staff email or registered student mobile number.')}</p>
           </div>
-          {!firstPassword && !otp && <p className="login-help"><LocalText text="Students sign in with the personal mobile number given at registration. On your first sign-in, use the temporary password from your branch, change it, then sign in again." /></p>}
+          {!firstPassword && !otp && <p className="login-help"><LocalText text="Staff sign in with their registered email and temporary password on first sign-in. Students use their registered mobile number. Enter the password exactly as received. Change your temporary password when prompted, then sign in again." /></p>}
           {notice && <p className="login-help" role="status">{t(notice)}</p>}
           {firstPassword ? <form className="login-form" onSubmit={changePassword} aria-busy={busy}>
             {error && <p className="login-error" role="alert">{t(error)}</p>}

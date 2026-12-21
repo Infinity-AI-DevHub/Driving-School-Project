@@ -83,9 +83,12 @@ export function StaffPortal() {
     const data = new FormData(form);
     const branchIds = data.getAll('branchIds');
     void perform(async () => {
+      const password = String(data.get('password') ?? '');
+      if (password !== data.get('confirmPassword')) throw new Error('The passwords do not match.');
+      if (password !== password.trim()) throw new Error('Temporary passwords cannot start or end with a space.');
       if (role !== 'owner' && !branchIds.length) throw new Error('Select at least one branch.');
       const staff = await apiRequest<Staff & {delivery:{smsStatus:string;emailStatus:string}}>('/staff/accounts', {
-        body: { mobile:data.get('mobile'), email: data.get('email'), displayName: data.get('displayName'), password: data.get('password'), role, branchIds,
+        body: { mobile:data.get('mobile'), email: data.get('email'), displayName: data.get('displayName'), password, role, branchIds,
           ...(role === 'instructor' && { instructorTitle: data.get('instructorTitle') }) },
       });
       setSession((current) => current && { ...current, staff: [...current.staff, staff] });
@@ -161,6 +164,7 @@ export function StaffPortal() {
                     <label className="office-field"><span><LocalText text={"Email"} /></span><input name="email" type="email" maxLength={254} required /></label>
                     <label className="office-field"><span><LocalText text="Personal mobile number" /></span><input name="mobile" type="tel" maxLength={28} required /></label>
                     <label className="office-field"><span><LocalText text="Temporary password" /></span><input name="password" type="password" autoComplete="new-password" minLength={10} maxLength={128} required /></label>
+                    <label className="office-field"><span><LocalText text="Confirm temporary password" /></span><input name="confirmPassword" type="password" autoComplete="new-password" minLength={10} maxLength={128} required /></label>
                     <label className="office-field"><span><LocalText text={"Role"} /></span><select value={role} onChange={(event) => setRole(event.target.value as Role)}>
                       {Object.entries(labels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                     </select></label>

@@ -18,7 +18,7 @@ export class CredentialsDelivery {
   }
 
   staff(email:string,mobile:string,password:string) {
-    const portal=new URL('/',config.WEB_ORIGIN).href;
+    const portal=new URL('/login',config.WEB_ORIGIN).href;
     const message=[`Welcome to Ruwansiri Driving School.`,portal,`Email: ${email}`,`Mobile: 0${mobile.slice(2)}`,`Temporary password: ${password}`,'Sign in with your email, verify the code, change your password and sign in again.'].join('\n');
     return this.deliver(email,mobile,credentialEmail('staff','en',portal,email,'0'+mobile.slice(2),password),message);
   }

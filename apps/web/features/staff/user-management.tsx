@@ -101,11 +101,16 @@ export function UserManagement() {
     });
   }
 
-  function resetStaffPassword(record:Staff,password:FormDataEntryValue|null) {
+  function resetStaffPassword(record:Staff,values:FormData) {
     void run(async () => {
+      const password = String(values.get('password') ?? '');
+      if (password !== values.get('confirmPassword')) throw new Error('The passwords do not match.');
+      if (password !== password.trim()) throw new Error('Temporary passwords cannot start or end with a space.');
       const delivery=await apiRequest<{smsStatus:string;emailStatus:string}>(`/staff/accounts/${record.id}/temporary-password`,{body:{password}});
       setNotice(`Temporary password replaced. SMS: ${delivery.smsStatus}. Email: ${delivery.emailStatus}.`);
+      setDirectory((current) => current && { ...current, staff: current.staff.map((item) => item.id === record.id ? { ...item, mustChangePassword: true } : item) });
       setEditor(undefined);
+      if (record.id === account?.id) router.replace('/login');
     });
   }
 
@@ -216,7 +221,7 @@ function AccountRow({ id, kind, title, detail, context, selected, limitReached, 
 function StaffEditor({ staff, branches, own, busy, onCancel, onSave,onReset }: {
   staff: Staff; branches: Branch[]; own: boolean; busy: boolean; onCancel: () => void;
   onSave: (staff: Staff, values: FormData, role: StaffRole) => void;
-  onReset:(staff:Staff,password:FormDataEntryValue|null)=>void;
+  onReset:(staff:Staff,values:FormData)=>void;
 }) {
   const { t: translateInterface } = useLocale();
   const [role, setRole] = useState(staff.role);
@@ -245,11 +250,13 @@ function StaffEditor({ staff, branches, own, busy, onCancel, onSave,onReset }: {
     </fieldset>}
     <div className="users-editor-actions"><button type="submit" className="button-primary" disabled={busy}><LocalText text={"Save changes"} /></button>
       <button type="button" className="dmt-secondary" disabled={busy} onClick={onCancel}><LocalText text={"Cancel"} /></button></div>
-  </form>{Boolean(staff.mustChangePassword) && <form className="card office-section users-editor" onSubmit={event=>{event.preventDefault();onReset(staff,new FormData(event.currentTarget).get('password'));}}>
-    <h2>Resend temporary login details</h2>
+  </form><form className="card office-section users-editor" onSubmit={event=>{event.preventDefault();onReset(staff,new FormData(event.currentTarget));}}>
+    <h2><LocalText text="Reset staff password" /></h2>
+    <p><LocalText text="Set a temporary password to send to the registered email and mobile. This signs the staff member out and requires a password change after OTP verification." /></p>
     <label className="office-field"><span>New temporary password (at least 10 characters)</span><input name="password" type="password" minLength={10} maxLength={128} autoComplete="new-password" required /></label>
-    <button className="button-primary" disabled={busy}>Replace password and send SMS and email</button>
-  </form>}</>;
+    <label className="office-field"><span><LocalText text="Confirm temporary password" /></span><input name="confirmPassword" type="password" minLength={10} maxLength={128} autoComplete="new-password" required /></label>
+    <button className="button-primary" disabled={busy}><LocalText text="Reset password and send SMS and email" /></button>
+  </form></>;
 }
 
 function StudentEditor({ student, busy, onCancel, onSave }: {

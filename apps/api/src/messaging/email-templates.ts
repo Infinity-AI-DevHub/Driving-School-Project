@@ -53,7 +53,7 @@ function frame(heading:string,body:string,lang:Language) {
 }
 
 function credentialRow(label:string,value:string) {
-  return `<tr><td style="padding:9px 14px;border-bottom:1px solid #e5deef"><div style="font-size:12px;color:#655b78;font-weight:bold">${escape(label)}</div><div style="font-size:16px;color:#241c38;overflow-wrap:anywhere;word-break:break-word">${escape(value)}</div></td></tr>`;
+  return `<tr><td style="padding:9px 14px;border-bottom:1px solid #e5deef"><div style="font-size:12px;color:#655b78;font-weight:bold">${escape(label)}</div><div style="font-size:16px;color:#241c38;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word">${escape(value)}</div></td></tr>`;
 }
 
 export function credentialEmail(kind:'staff'|'student',medium:unknown,link:string,email:string|null,mobile:string,password:string) {

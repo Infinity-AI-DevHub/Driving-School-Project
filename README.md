@@ -143,7 +143,7 @@ On the first sign-in without a saved profile portrait, staff and students open t
 
 Apply migration 014 for instructor titles. Owners can choose **Assistant Instructor**, **Instructor**, or **Senior Instructor** when creating an instructor account, and update the title in the staff directory. All three use the instructor access level. Their digital IDs show the title and its colour scheme.
 
-Owners can open **Staff → Users** to search and edit staff or student accounts. Staff edits include access role and assigned branches. Student edits include names, email and sign-in mobile.
+Owners can open **Staff → Users** to search and edit staff or student accounts. Staff edits include name, sign-in email, mobile number, access role and assigned branches. Owners can reset any staff password from the staff editor. Enter and confirm a temporary password (10–128 characters, without leading or trailing whitespace). The account receives the new credentials by SMS and email, existing sessions are revoked, and the next sign-in requires OTP verification and a new password. Student edits include names, email and sign-in mobile.
 
 The staff overview uses live branch counts. The owner can filter by branch and select a 7-, 30- or 90-day activity window. Select a chart period to inspect its total or a branch bar to filter the dashboard. Workspaces and branch and staff administration remain available below the charts.
 

@@ -66,7 +66,7 @@ The owner starts with school-wide statistics and branch and period filters, with
 
 ### User management
 
-Owners can edit existing staff names, sign-in emails, access roles, instructor titles and branch assignments. They can also edit names, email and the sign-in mobile for registered students with an account. Training and vehicle work must be resolved before removing the staff access it depends on.
+Owners can edit existing staff names, sign-in emails, mobile numbers, access roles, instructor titles and branch assignments. They can reset any staff password and send the replacement temporary credentials by email and SMS, requiring OTP verification and a new password on the next sign-in. They can also edit names, email and the sign-in mobile for registered students with an account. Training and vehicle work must be resolved before removing the staff access it depends on.
 
 ### Digital IDs
 

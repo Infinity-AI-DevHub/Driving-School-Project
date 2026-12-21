@@ -152,6 +152,7 @@ export class StaffController {
   }
 
   @Post('accounts/:id/temporary-password')
+  @Header('Cache-Control','no-store')
   async replaceTemporaryPassword(@Req() request:IncomingMessage,@Param('id') id:string,@Body() body:unknown) {
     verifyOrigin(request);
     const actor=await this.owner(request);

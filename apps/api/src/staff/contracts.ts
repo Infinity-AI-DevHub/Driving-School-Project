@@ -35,7 +35,7 @@ function validAccess({ role, branchIds, instructorTitle }: z.infer<typeof staffF
   return role === 'owner' ? branchIds.length === 0 : branchIds.length > 0;
 }
 
-export const temporaryStaffPasswordSchema = z.string().min(10).max(128).refine(value=>value.trim().length>=10 && !/[\r\n]/.test(value));
+export const temporaryStaffPasswordSchema = z.string().min(10).max(128).refine(value=>value===value.trim() && !/[\r\n]/.test(value));
 export const staffSchema = staffFields.extend({ password: temporaryStaffPasswordSchema, mobile:staffMobileSchema }).refine(validAccess);
 export const staffEditSchema = staffFields.refine(validAccess);
 
