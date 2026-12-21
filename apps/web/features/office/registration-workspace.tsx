@@ -44,7 +44,7 @@ export function RegistrationWorkspace() {
           setError('Learner registration is available to front-desk, main office and owner accounts.');
           return;
         }
-        const branches = await apiRequest<Branch[]>('/staff/branches', undefined, controller.signal);
+        const branches = await apiRequest<Branch[]>('/staff/student-branches', undefined, controller.signal);
         setSession({ ...account, branches });
         const requested = new URLSearchParams(window.location.search).get('branch');
         setBranchId(branches.find(({ id }) => id === requested)?.id ?? branches[0]?.id ?? '');

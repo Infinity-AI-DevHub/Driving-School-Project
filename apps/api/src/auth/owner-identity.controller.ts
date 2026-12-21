@@ -23,8 +23,8 @@ export class OwnerIdentityController {
   @Get(':kind/:id')
   @Header('Cache-Control', 'no-store')
   async card(@Req() request: IncomingMessage, @Param('kind') kind: string, @Param('id') id: string) {
-    const actor = await this.owner(request);
     const target = parse(targetSchema, { kind, id });
+    const actor = await this.manager(request, [target]);
     const card = await this.load(target);
     await this.audit(actor.id, [target]);
     return card;
@@ -35,8 +35,8 @@ export class OwnerIdentityController {
   @Header('Cache-Control', 'no-store')
   async recapture(@Req() request: IncomingMessage, @Param('kind') kind: string, @Param('id') id: string) {
     verifyOrigin(request);
-    const actor = await this.owner(request);
     const target = parse(targetSchema, { kind, id });
+    const actor = await this.manager(request, [target]);
     await requestProfileRecapture(this.connections.mysql, target.kind, target.id, actor.id);
   }
 
@@ -45,8 +45,8 @@ export class OwnerIdentityController {
   @Header('Cache-Control', 'no-store')
   async batch(@Req() request: IncomingMessage, @Body() body: unknown) {
     verifyOrigin(request);
-    const actor = await this.owner(request);
     const { targets } = parse(batchSchema, body);
+    const actor = await this.manager(request, targets);
     const cards = [];
     for (const target of targets) {
       cards.push({ ...target, card: await this.load(target) });
@@ -55,9 +55,9 @@ export class OwnerIdentityController {
     return { cards };
   }
 
-  private async owner(request: IncomingMessage) {
+  private async manager(request: IncomingMessage, targets: Target[]) {
     const actor = await this.staff.getIdentity(sessionToken(request));
-    if (actor.role !== 'owner') throw new ForbiddenException('Only owners can open another person’s ID.');
+    if (actor.role !== 'owner' && (actor.role !== 'main_office' || targets.some(target => target.kind !== 'student'))) throw new ForbiddenException('Account identity management access is required.');
     return actor;
   }
 

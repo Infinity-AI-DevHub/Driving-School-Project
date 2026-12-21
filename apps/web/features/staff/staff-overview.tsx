@@ -156,7 +156,7 @@ export function StaffOverview({ role, name, branches }: { role: StaffRole; name:
     </section>
     <div className="staff-insights-filters">
       {frontDesk ? branches[0] && <AssignedBranch name={branches[0].name} /> : <label className="office-field"><span><LocalText text={"Branch"} /></span><select value={branch} onChange={(event) => { setBranch(event.target.value); setSelected(undefined); }}>
-        <option value="">{translateInterface(role === 'owner' ? 'All branches' : 'All assigned branches')}</option>{branches.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+        <option value="">{translateInterface(role === 'owner' || role === 'main_office' ? 'All branches' : 'All assigned branches')}</option>{branches.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
       </select></label>}
       <div className="staff-segments" role="group" aria-label={translateInterface("Reporting period")}>
         {[7, 30, 90].map((amount) => <button key={amount} type="button" aria-pressed={days === amount} onClick={() => { setDays(amount); setSelected(undefined); }}>{translateInterface('{days} days').replace('{days}', String(amount))}</button>)}

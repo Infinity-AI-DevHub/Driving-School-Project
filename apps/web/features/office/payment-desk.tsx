@@ -30,7 +30,7 @@ export function PaymentDesk() {
           setError('The payment desk is available to front desk, main office and owner accounts.');
           return;
         }
-        const items = await apiRequest<Branch[]>('/staff/branches', undefined, controller.signal);
+        const items = await apiRequest<Branch[]>('/staff/student-branches', undefined, controller.signal);
         setBranches(items);
         const requested = new URLSearchParams(window.location.search).get('branch');
         setBranch(items.find(({ id }) => id === requested)?.id ?? items[0]?.id ?? '');

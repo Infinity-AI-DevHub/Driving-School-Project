@@ -30,7 +30,8 @@ export async function requestProfileRecapture(db: Database, kind: Audience, id: 
     await connection.beginTransaction();
     const [staff] = await connection.execute<(RowDataPacket & {id:string;role:string})[]>(
       'SELECT id,role FROM staff_accounts WHERE id IN (?,?) ORDER BY id FOR UPDATE', [actor, kind === 'staff' ? id : actor]);
-    if (staff.find(account => account.id === actor)?.role !== 'owner') throw new ForbiddenException('Owner access is required.');
+    const role = staff.find(account => account.id === actor)?.role;
+    if (role !== 'owner' && !(role === 'main_office' && kind === 'student')) throw new ForbiddenException('Account identity management access is required.');
     const [[target]] = await connection.execute<RowDataPacket[]>(`SELECT ${key} FROM ${table} WHERE ${key}=? FOR UPDATE`, [id]);
     if (!target) throw new NotFoundException('Account not found.');
     await connection.execute(`UPDATE ${table} SET portrait_jpeg=NULL WHERE ${key}=?`, [id]);

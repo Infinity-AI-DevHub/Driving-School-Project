@@ -50,7 +50,7 @@ export function OperationsShell({ account, title, description, tools, children, 
   const router = useRouter();
   const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState('');
-  const baseLinks = account?.role === 'owner' ? links : account && account.role !== 'instructor' ? links.slice(0, -1) : links.slice(0, 3);
+  const baseLinks = account?.role === 'owner' || account?.role === 'main_office' ? links : account && account.role !== 'instructor' ? links.slice(0, -1) : links.slice(0, 3);
   const canCollect = account && account.role !== 'instructor';
   const roleLinks = baseLinks.flatMap((link) => canCollect && link.href === '/office/registration'
     ? [link, { href: '/office/payments', label: 'Payments', Icon: ReceiptText }] : [link]);

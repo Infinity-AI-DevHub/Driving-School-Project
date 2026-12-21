@@ -20,15 +20,16 @@ const workspaceTitle = {
 
 type Staff = { id: string; email: string; mobile?:string|null; displayName: string; role: Role; branchIds: string[]; instructorTitle?: InstructorTitle | null };
 type Branch = { id: string; name: string };
-type Session = { account: Staff; branches: Branch[]; staff: Staff[] };
+type Session = { account: Staff; branches: Branch[]; studentBranches: Branch[]; staff: Staff[] };
 
 async function loadSession(signal?: AbortSignal) {
   const account = await apiRequest<Staff>('/staff/me', undefined, signal);
-  const [branches, staff] = await Promise.all([
+  const [branches, staff, studentBranches] = await Promise.all([
     apiRequest<Branch[]>('/staff/branches', undefined, signal),
     account.role === 'owner' ? apiRequest<Staff[]>('/staff/accounts', undefined, signal) : [],
+    account.role === 'main_office' ? apiRequest<Branch[]>('/staff/student-branches', undefined, signal) : [],
   ]);
-  return { account, branches, staff };
+  return { account, branches, staff, studentBranches: account.role === 'main_office' ? studentBranches : branches };
 }
 
 export function StaffPortal() {
@@ -119,7 +120,7 @@ export function StaffPortal() {
           {notice && <p className="office-notice" role="status">{translateInterface(notice)}</p>}
           {!session ? <Link href="/login" className="text-link"><LocalText text={"Go to sign in"} /></Link> : (
             <div className="office-form">
-              <StaffOverview role={session.account.role} name={session.account.displayName} branches={session.branches} />
+              <StaffOverview role={session.account.role} name={session.account.displayName} branches={session.account.role === 'main_office' ? session.studentBranches : session.branches} />
               <h2 className="operations-admin-heading"><LocalText text={"Workspaces"} /></h2>
               <div className="operations-quick-links">
                 <Link className="operations-quick-link staff-primary-link" href="/staff/training">
@@ -131,9 +132,9 @@ export function StaffPortal() {
                   <p>{t(session.account.role === 'instructor' ? 'Request an eligible vehicle and show your digital employee ID.' : 'Scan employee IDs, release keys and record returns.')}</p>
                 </Link>
               </div>
-              {session.account.role === 'owner' && <Link className="operations-quick-link staff-primary-link" href="/staff/users">
+              {(session.account.role === 'owner' || session.account.role === 'main_office') && <Link className="operations-quick-link staff-primary-link" href="/staff/users">
                 <div className="operations-quick-title"><span className="tile-icon purple"><UsersRound size={21} /></span><strong><LocalText text={"User Management"} /></strong><ArrowUpRight size={17} aria-hidden="true" /></div>
-                <p><LocalText text={"Search and edit staff and student accounts."} /></p>
+                <p><LocalText text={session.account.role === 'owner' ? "Search and edit staff and student accounts." : "Search and edit student accounts across all branches."} /></p>
               </Link>}
               {session.account.role !== 'instructor' && <div className="operations-quick-links">
                 <Link className="operations-quick-link" href="/office/registration">
@@ -174,10 +175,10 @@ export function StaffPortal() {
                       </select>
                     </label>}
                     {role !== 'owner' && <fieldset key={role} className="staff-branches">
-                      <legend>{translateInterface(role === 'front_desk' ? 'Assigned branch' : 'Assigned branches')}</legend>
+                      <legend>{translateInterface(role !== 'instructor' ? 'Assigned branch' : 'Assigned branches')}</legend>
                       {session.branches.length ? session.branches.map(({ id, name }) => (
-                        <label key={id} className="office-check"><input type={role === 'front_desk' ? 'radio' : 'checkbox'} name="branchIds" value={id}
-                          required={role === 'front_desk'} defaultChecked={role === 'front_desk' && session.branches.length === 1} />{name}</label>
+                        <label key={id} className="office-check"><input type={role !== 'instructor' ? 'radio' : 'checkbox'} name="branchIds" value={id}
+                          required={role !== 'instructor'} defaultChecked={role !== 'instructor' && session.branches.length === 1} />{name}</label>
                       )) : <p><LocalText text={"Create a branch first."} /></p>}
                     </fieldset>}
                     <button type="submit" className="button-primary" disabled={busy || (role !== 'owner' && !session.branches.length)}><LocalText text={"Create account"} /></button>

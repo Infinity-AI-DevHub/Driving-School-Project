@@ -399,7 +399,7 @@ export class FrontDeskController {
     if (write) verifyOrigin(request);
     parse(z.uuid(), branch);
     const actor = await this.auth.getIdentity(sessionToken(request));
-    if (actor.role !== 'owner' && (!actor.branchIds.includes(branch) ||
+    if (actor.role !== 'owner' && actor.role !== 'main_office' && (!actor.branchIds.includes(branch) ||
       actor.role === 'instructor')) {
       throw new ForbiddenException('This branch operation is outside your access.');
     }

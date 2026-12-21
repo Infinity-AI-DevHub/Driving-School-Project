@@ -24,10 +24,11 @@ export class StaffOverview {
   constructor(private readonly connections: Connections) {}
 
   async read(actor: StaffIdentity, { branch, days }: z.infer<typeof overviewQuery>) {
-    if (branch && actor.role !== 'owner' && !actor.branchIds.includes(branch)) {
+    if (branch && actor.role !== 'owner' && actor.role !== 'main_office' && !actor.branchIds.includes(branch)) {
       throw new ForbiddenException('This branch is outside your workspace.');
     }
-    const branches = actor.role === 'owner' ? branch ? [branch] : null : branch ? [branch] : actor.branchIds;
+    const branches = actor.role === 'owner' ? branch ? [branch] : null : branch ? actor.branchIds.filter(id => id === branch) : actor.branchIds;
+    const studentBranches = actor.role === 'main_office' ? branch ? [branch] : null : branches;
     const allowed = JSON.stringify(branches ?? []);
     const instructor = actor.role === 'instructor' ? actor.id : null;
     const today = colombo.format(new Date());
@@ -40,19 +41,23 @@ export class StaffOverview {
       SELECT b.id FROM branches b WHERE ?=1 OR b.id IN (
         SELECT CAST(ids.id AS BINARY) FROM JSON_TABLE(?, '$[*]' COLUMNS(id CHAR(36) PATH '$')) ids
       )
+    ), student_allowed AS (
+      SELECT b.id FROM branches b WHERE ?=1 OR b.id IN (
+        SELECT CAST(ids.id AS BINARY) FROM JSON_TABLE(?, '$[*]' COLUMNS(id CHAR(36) PATH '$')) ids
+      )
     )`;
     const db = this.connections.mysql;
     const [[activity], [rows]] = await Promise.all([
       db.execute<Activity[]>(`${scope}
         SELECT branch, day, metric, COUNT(*) AS count FROM (
           SELECT r.branch_id AS branch, DATE_FORMAT(r.registered_on,'%Y-%m-%d') AS day, 'registrations' AS metric
-          FROM learner_registrations r JOIN allowed a ON a.id=r.branch_id WHERE ?=1 AND r.registered_on BETWEEN ? AND ?
+          FROM learner_registrations r JOIN student_allowed a ON a.id=r.branch_id WHERE ?=1 AND r.registered_on BETWEEN ? AND ?
           UNION ALL
           SELECT s.branch_id, DATE_FORMAT(b.completed_at + INTERVAL 330 MINUTE,'%Y-%m-%d'), 'completed'
           FROM training_bookings b JOIN training_slots s ON s.id=b.slot_id JOIN allowed a ON a.id=s.branch_id
           WHERE b.completed_at>=? AND b.completed_at<DATE_ADD(?, INTERVAL 1 DAY) AND (? IS NULL OR s.instructor_id=?)
         ) activity GROUP BY branch, day, metric ORDER BY day`,
-      [branches === null, allowed, canViewLearners, first, today, startPeriod, start, instructor, instructor]),
+      [branches === null, allowed, studentBranches === null, JSON.stringify(studentBranches ?? []), canViewLearners, first, today, startPeriod, start, instructor, instructor]),
       db.execute<Summary[]>(`${scope},
         bookings AS (
           SELECT s.starts_at, b.started_at, b.completed_at FROM training_slots s
@@ -63,7 +68,7 @@ export class StaffOverview {
           WHERE h.returned_at IS NULL AND (? IS NULL OR h.driver_id=?)
         ), exams AS (
           SELECT CAST(j.examDate AS DATE) AS examDate, j.result, j.kind
-          FROM learner_registrations r JOIN allowed a ON a.id=r.branch_id
+          FROM learner_registrations r JOIN student_allowed a ON a.id=r.branch_id
           JOIN learner_dmt_revisions d ON d.registration_id=r.id AND d.revision=(
             SELECT MAX(latest.revision) FROM learner_dmt_revisions latest WHERE latest.registration_id=r.id
           )
@@ -77,12 +82,12 @@ export class StaffOverview {
           (SELECT COUNT(*) FROM bookings WHERE starts_at>=UTC_TIMESTAMP() AND starts_at<UTC_TIMESTAMP()+INTERVAL 7 DAY AND completed_at IS NULL) AS upcoming,
           (SELECT COUNT(*) FROM handovers WHERE released_at IS NULL AND requested_at>UTC_TIMESTAMP()-INTERVAL 1 HOUR) AS handoversWaiting,
           (SELECT COUNT(*) FROM handovers WHERE released_at IS NOT NULL) AS vehiclesOut,
-          (SELECT COUNT(*) FROM learner_registrations r JOIN allowed a ON a.id=r.branch_id WHERE ?=1 AND ${hasOverdueInstalment}) AS overduePayments,
+          (SELECT COUNT(*) FROM learner_registrations r JOIN student_allowed a ON a.id=r.branch_id WHERE ?=1 AND ${hasOverdueInstalment}) AS overduePayments,
           (SELECT COUNT(*) FROM fleet_vehicles v WHERE v.archived_at IS NULL AND ?=1 AND ${vehicleBranchScope('v','fleet_scope.id IN (SELECT id FROM allowed)')}) AS vehicles,
-          (SELECT COUNT(*) FROM learner_registrations r JOIN allowed a ON a.id=r.branch_id WHERE ?=1 AND r.card_issued_at IS NULL) AS cardsPending,
+          (SELECT COUNT(*) FROM learner_registrations r JOIN student_allowed a ON a.id=r.branch_id WHERE ?=1 AND r.card_issued_at IS NULL) AS cardsPending,
           (SELECT COUNT(*) FROM exams WHERE kind=1 AND result='Scheduled' AND examDate BETWEEN ? AND DATE_ADD(?, INTERVAL 6 DAY)) AS writtenScheduled,
           (SELECT COUNT(*) FROM exams WHERE kind=2 AND result='Scheduled' AND examDate BETWEEN ? AND DATE_ADD(?, INTERVAL 6 DAY)) AS practicalScheduled`,
-      [branches === null, allowed, instructor, instructor, instructor, instructor, canViewExams, start, start, actor.role === 'owner', canViewLearners,
+      [branches === null, allowed, studentBranches === null, JSON.stringify(studentBranches ?? []), instructor, instructor, instructor, instructor, canViewExams, start, start, canViewExams, canViewLearners,
         canViewLearners, today, today, today, today]),
     ]);
     return { first, today, days, activity, summary: rows[0] };

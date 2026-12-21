@@ -147,11 +147,11 @@ export class RegistrationController {
   private async authorize(request: IncomingMessage, branchId: string, requiredRole?: 'front_desk' | 'main_office') {
     const actor = await this.auth.getIdentity(sessionToken(request));
     parse(branchIdSchema, branchId);
-    if (actor.role === 'owner') {
+    if (actor.role === 'owner' || actor.role === 'main_office') {
       await this.registrations.assertBranchExists(branchId);
       return actor;
     }
-    if (!actor.branchIds.includes(branchId) || actor.role === 'instructor' || (requiredRole && actor.role !== requiredRole && actor.role !== 'main_office')) {
+    if (!actor.branchIds.includes(branchId) || actor.role === 'instructor' || (requiredRole && actor.role !== requiredRole)) {
       throw new ForbiddenException('You do not have access to this branch operation');
     }
     return actor;

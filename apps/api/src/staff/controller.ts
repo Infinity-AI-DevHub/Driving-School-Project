@@ -111,6 +111,14 @@ export class StaffController {
     return this.repository.listBranches(await this.me(request));
   }
 
+  @Get('student-branches')
+  @Header('Cache-Control', 'no-store')
+  async studentBranches(@Req() request: IncomingMessage) {
+    const actor = await this.me(request);
+    if (actor.role === 'instructor') throw new ForbiddenException('Office access is required.');
+    return this.repository.listBranches(actor, true);
+  }
+
   @Get('overview')
   @Header('Cache-Control', 'no-store')
   async overview(@Req() request: IncomingMessage, @Query() query: unknown) {
@@ -175,7 +183,7 @@ export class StaffController {
   @Get('students')
   @Header('Cache-Control', 'no-store')
   async students(@Req() request: IncomingMessage, @Query() query: unknown) {
-    await this.owner(request);
+    await this.studentManager(request);
     return this.repository.listStudents(parse(studentDirectorySchema, query));
   }
 
@@ -183,7 +191,7 @@ export class StaffController {
   @Header('Cache-Control', 'no-store')
   async updateStudent(@Req() request: IncomingMessage, @Param('id') id: string, @Body() body: unknown) {
     verifyOrigin(request);
-    const actor = await this.owner(request);
+    const actor = await this.studentManager(request);
     try {
       return await this.repository.updateStudent(parse(registrationIdSchema, id), parse(studentEditSchema, body), actor.id);
     } catch (error) {
@@ -198,6 +206,12 @@ export class StaffController {
     const actor = await this.owner(request);
     const { instructorTitle } = parse(z.object({ instructorTitle: instructorTitleSchema }).strict(), body);
     return this.repository.updateInstructorTitle(parse(z.uuid(), id), instructorTitle, actor.id);
+  }
+
+  private async studentManager(request: IncomingMessage) {
+    const actor = await this.me(request);
+    if (actor.role !== 'owner' && actor.role !== 'main_office') throw new ForbiddenException('Student management access is required.');
+    return actor;
   }
 
   private async owner(request: IncomingMessage) {

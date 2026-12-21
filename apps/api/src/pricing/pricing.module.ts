@@ -16,7 +16,7 @@ class PricingController {
   async catalog(@Req() request: IncomingMessage,@Query('branch') query:unknown) {
     const actor = await this.auth.getIdentity(sessionToken(request));
     const branch = query === undefined ? undefined : parse(z.uuid(),query);
-    if (branch && actor.role !== 'owner' && !actor.branchIds.includes(branch)) throw new ForbiddenException('This branch is outside your access.');
+    if (branch && actor.role !== 'owner' && actor.role !== 'main_office' && !actor.branchIds.includes(branch)) throw new ForbiddenException('This branch is outside your access.');
     if (branch) await this.pricing.assertBranch(branch);
     return this.pricing.catalog(actor.role === 'owner',branch);
   }

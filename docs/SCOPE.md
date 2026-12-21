@@ -55,7 +55,7 @@ The photographed student card has membership number and date, applicant name, ad
 | --- | --- |
 | Instructor | View assigned learners and lessons, record training activity and request an eligible vehicle and present the employee ID for office verification. |
 | Branch front-desk officer | Register learners, issue student cards and confirm instructor vehicle departures at the assigned branch. |
-| Main office employee | Perform all front-desk operations across assigned branches, receive registered learner details from branches, handle DMT liaison and paperwork, coordinate written and practical examinations and retests, record results, track missing documents and follow-ups, and record confirmed licence issuance. Exam and retest reminders can be sent automatically through the configured SMS provider. |
+| Main office employee | Have one assigned home branch and manage learner registrations, payments, accounts, identification and DMT records across all branches. Perform branch-scoped front-desk fleet and training operations at the assigned branch, handle DMT liaison and paperwork, coordinate written and practical examinations and retests, record results, track missing documents and follow-ups, and record confirmed licence issuance. Exam and retest reminders can be sent automatically through the configured SMS provider. |
 | Owner | Create and manage staff accounts and operational records, carry out all four roles' permitted workflows and oversee all branches. Owner vehicle checkouts follow the same QR requirement. |
 
 Assistant Instructor, Instructor and Senior Instructor are job titles within the instructor access role. They share workspace and branch permissions, and the digital ID shows a Silver badge for Assistant Instructor, Gold for Instructor and Diamond for Senior Instructor. The owner assigns or updates the title.
@@ -70,7 +70,7 @@ Owners can edit existing staff names, sign-in emails, mobile numbers, access rol
 
 ### Digital IDs
 
-Every student and staff account has a reusable digital ID. At their first portal sign-in without a saved portrait, the user captures a profile photo with the front camera before entering the workspace. The ID shows that portrait. Owners can request a replacement for a staff or student ID photo. A request removes the prior portrait and blocks the user’s workspace until a new front-camera photo is confirmed. Students see the vehicle categories on their registration, and instructors see the categories from their branch training assignments. Staff can display it from their portal, and students can display it from Profile or My Lessons. Authorized staff scan a student ID for lesson attendance or an employee ID for vehicle handover.
+Every student and staff account has a reusable digital ID. At their first portal sign-in without a saved portrait, the user captures a profile photo with the front camera before entering the workspace. The ID shows that portrait. Owners can request a replacement for a staff or student ID photo. Main office employees can request a replacement for a student ID photo. A request removes the prior portrait and blocks the user’s workspace until a new front-camera photo is confirmed. Students see the vehicle categories on their registration, and instructors see the categories from their branch training assignments. Staff can display it from their portal, and students can display it from Profile or My Lessons. Authorized staff scan a student ID for lesson attendance or an employee ID for vehicle handover.
 
 ### Vehicle checkout
 

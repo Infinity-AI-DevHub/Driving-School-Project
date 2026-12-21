@@ -45,7 +45,7 @@ test('registration and cards enforce branch and role boundaries and tolerate ret
     assert.equal((await request(endpoint)).status, 401);
     assert.equal((await request(unrelated, { cookie: frontDesk })).status, 403);
     assert.equal((await request(unrelated, { method: 'POST', cookie: frontDesk, body: application })).status, 403);
-    assert.equal((await request(unrelated, { method: 'POST', cookie: mainOffice, body: application })).status, 403);
+    assert.equal((await request(unrelated, { method: 'POST', cookie: mainOffice, body: application })).status, 404);
     assert.equal((await request(endpoint, { method: 'POST', cookie: frontDesk, body: { ...application, sex: 'Custom' } })).status, 400);
     const responses = await Promise.all([1, 2].map(() => request(endpoint, { method: 'POST', cookie: mainOffice, body: application })));
     const registrations = await Promise.all(responses.map(async (response) => {
@@ -59,7 +59,7 @@ test('registration and cards enforce branch and role boundaries and tolerate ret
     const cardEndpoint = `${endpoint}/${registration.id}/card`;
     assert.equal((await request(cardEndpoint, { cookie: mainOffice })).status, 404);
     assert.equal((await request(cardEndpoint, { method: 'POST', cookie: mainOffice })).status, 201);
-    assert.equal((await request(`${unrelated}/${registration.id}/card`, { method: 'POST', cookie: mainOffice })).status, 403);
+    assert.equal((await request(`${unrelated}/${registration.id}/card`, { method: 'POST', cookie: mainOffice })).status, 404);
     assert.equal((await request(`${unrelated}/${registration.id}/card`, { method: 'POST', cookie: frontDesk })).status, 403);
     const cards = await Promise.all([1, 2].map(async () => {
       const response = await request(cardEndpoint, { method: 'POST', cookie: frontDesk });
@@ -86,7 +86,7 @@ test('registration and cards enforce branch and role boundaries and tolerate ret
     };
     assert.equal((await request(dmt, { cookie: frontDesk })).status, 403);
     assert.equal((await request(dmt, { method: 'POST', cookie: frontDesk, body: update })).status, 403);
-    assert.equal((await request(`${unrelated}/${registration.id}/dmt`, { cookie: mainOffice })).status, 403);
+    assert.equal((await request(`${unrelated}/${registration.id}/dmt`, { cookie: mainOffice })).status, 404);
     assert.equal((await (await request(dmt, { cookie: mainOffice })).json()).revision, 0);
     const savedResponse = await request(dmt, { method: 'POST', cookie: mainOffice, body: update });
     assert.equal(savedResponse.status, 201);
@@ -110,7 +110,7 @@ test('registration and cards enforce branch and role boundaries and tolerate ret
       assert.equal((await request(dmt, { method: 'POST', cookie: mainOffice, body: scheduled })).status, 201);
       const notice = { examType: 'retest', date: smsDate };
       assert.equal((await request(smsEndpoint, { method: 'POST', cookie: frontDesk, body: notice })).status, 403);
-      assert.equal((await request(`${unrelated}/${registration.id}/dmt/sms`, { method: 'POST', cookie: mainOffice, body: notice })).status, 403);
+      assert.equal((await request(`${unrelated}/${registration.id}/dmt/sms`, { method: 'POST', cookie: mainOffice, body: notice })).status, 404);
       const { smsEnabled } = await (await request(dmt, { cookie: mainOffice })).json();
       assert.equal(smsEnabled, process.env.REGISTRATION_TEST_SMS_STUB === '1',
         'Use a disabled gateway for this suite or explicitly enable a locally intercepted SMS provider.');

@@ -213,6 +213,7 @@ test('migration and real staff repository enforce new staff contact and password
         const input = {email:email.toUpperCase(), displayName:role, mobile:`9473333333${index}`, role, branchIds:[branch.id]};
         assert.equal((await request('accounts',{...input,password:` ${password}`},cookie)).status,400);
         assert.equal((await request('accounts',{...input,password:'Ab123'},cookie)).status,400);
+        if (role === 'main_office') assert.equal((await request('accounts',{...input,branchIds:[branch.id,otherBranch.id],password},cookie)).status,400);
         const created = await request('accounts',{...input,password},cookie);
         assert.equal(created.status,201);
         const account = await created.json();
@@ -261,17 +262,28 @@ test('migration and real staff repository enforce new staff contact and password
           const outside = `/branches/${otherBranch.id}/front-desk`;
           const enquiry = {id:randomUUID(),fullName:'Test learner',mobile:'0700000000',channel:'Walk-in',notes:''};
           assert.equal((await call(`${desk}/enquiries`,enquiry)).status,204);
-          assert.equal((await call(`${outside}/enquiries`,{...enquiry,id:randomUUID()})).status,403);
+          assert.equal((await call(`${outside}/enquiries`,{...enquiry,id:randomUUID()})).status,204);
           assert.equal((await call(`${desk}/cashier/learners`)).status,200);
-          assert.equal((await call(`${outside}/cashier/learners`)).status,403);
+          assert.equal((await call(`${outside}/cashier/learners`)).status,200);
+          assert.equal((await call('/pricing?branch='+otherBranch.id)).status,200);
+          const allStudentBranches=await (await request('student-branches',null,staffCookie)).json();
+          assert.deepEqual(new Set(allStudentBranches.map(item=>item.id)),new Set([branch.id,otherBranch.id]));
           const [learner] = await db.execute(`INSERT INTO learner_registrations (branch_id,request_id,request_hash,registered_on,full_name,vehicle_classes,application,created_by,created_at) VALUES (?,?,?,UTC_DATE(),'Test learner','B',?,?,UTC_TIMESTAMP())`,
-            [branch.id,randomUUID(),'a'.repeat(64),JSON.stringify({pricing:{label:'Fixture',total:10000},personalPhone:'0700000000',theoryMedium:'en'}),account.id]);
+            [otherBranch.id,randomUUID(),'a'.repeat(64),JSON.stringify({pricing:{label:'Fixture',total:10000},personalPhone:'0700000000',theoryMedium:'en'}),account.id]);
           const registrationId = String(learner.insertId);
-          const registration = `/branches/${branch.id}/registrations/${registrationId}`;
+          const registration = `/branches/${otherBranch.id}/registrations/${registrationId}`;
           assert.equal((await call(`${registration}/card`,{})).status,201);
           assert.equal((await call(`${registration}/dmt`)).status,200);
-          assert.equal((await call(`${desk}/learners/${registrationId}/payments`,{id:randomUUID(),kind:'Deposit',method:'Cash',amount:'500',cashReceived:'500',reference:''})).status,201);
-          assert.equal((await call(`${desk}/learners/${registrationId}/student-account`,{password:'S!2345'})).status,200);
+          assert.equal((await call(`${registration}/dmt`,{revision:0,notifyStudent:false,details:{reference:'DMT-FIXTURE',permitReceivedOn:null,retestOn:null,written:[],practical:[]}})).status,201);
+          assert.equal((await call(`${outside}/learners/${registrationId}/payments`,{id:randomUUID(),kind:'Deposit',method:'Cash',amount:'500',cashReceived:'500',reference:''})).status,201);
+          assert.equal((await call(`${outside}/learners/${registrationId}/student-account`,{password:'S!2345'})).status,200);
+          const readDirectory=await call('/staff/students?branch='+otherBranch.id);
+          assert.equal(readDirectory.status,200);
+          assert.ok((await readDirectory.json()).items.some(item=>item.id===registrationId));
+          assert.equal((await call(`/staff/students/${registrationId}`,{fullName:'Updated learner',initialsName:'T. Learner',email:'learner@example.test',mobile:'0700000000'})).status,201);
+          const overview=await call('/staff/overview?branch='+otherBranch.id);
+          assert.equal(overview.status,200);
+          assert.ok((await overview.json()).activity.some(row=>row.branch===otherBranch.id && row.metric==='registrations'));
           const studentLogin = await call('/student/login',{mobile:'0700000000',password:'S!2345'});
           assert.equal(studentLogin.status,204);
           const temporaryStudentCookie=studentLogin.headers.get('set-cookie').split(';')[0];
@@ -285,8 +297,8 @@ test('migration and real staff repository enforce new staff contact and password
           assert.equal((await call('/student/me',undefined,studentCookie)).status,200);
           const previousStudentId=await (await call('/student/digital-id',undefined,studentCookie)).json();
           const studentRecapture=`/identity/owner/student/${registrationId}/recapture`;
-          assert.equal((await call(studentRecapture,{})).status,403);
-          assert.equal((await call(studentRecapture,{},cookie)).status,204);
+          assert.equal((await call(`/identity/owner/student/${registrationId}`)).status,200);
+          assert.equal((await call(studentRecapture,{})).status,204);
           const blocked=await call('/student/me',undefined,studentCookie);
           assert.equal(blocked.status,403);
           assert.equal((await blocked.json()).code,'PROFILE_PHOTO_REQUIRED');
@@ -332,6 +344,9 @@ test('migration and real staff repository enforce new staff contact and password
 
         }
         if (role === 'front_desk') {
+          assert.deepEqual((await (await request('student-branches',null,staffCookie)).json()).map(item=>item.id),[branch.id]);
+          assert.equal((await fetch(`${url}/branches/${otherBranch.id}/front-desk/cashier/learners`,{headers:{Cookie:staffCookie}})).status,403);
+          assert.equal((await request('students',null,staffCookie)).status,403);
           const resetPassword = 'R!2345';
           const resetPath = `accounts/${account.id}/temporary-password`;
           assert.equal((await request(resetPath,{password:resetPassword},staffCookie)).status,403);

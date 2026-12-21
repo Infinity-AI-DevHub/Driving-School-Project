@@ -82,8 +82,8 @@ export class StaffRepository {
     return accounts.map((account) => ({ ...account, branchIds: branchesByStaff.get(account.id) ?? [] }));
   }
 
-  async listBranches(actor: StaffIdentity) {
-    if (actor.role === 'owner') {
+  async listBranches(actor: StaffIdentity, studentOperations = false) {
+    if (actor.role === 'owner' || (studentOperations && actor.role === 'main_office')) {
       const [rows] = await this.connections.mysql.query<BranchRow[]>('SELECT id, name FROM branches ORDER BY name');
       return rows;
     }
@@ -179,7 +179,7 @@ export class StaffRepository {
       const [[owner]] = await db.execute<(RowDataPacket & { role: StaffRole })[]>(
         'SELECT role FROM staff_accounts WHERE id=? FOR SHARE', [actor],
       );
-      if (owner?.role !== 'owner') throw new ForbiddenException('Owner access is required.');
+      if (owner?.role !== 'owner' && owner?.role !== 'main_office') throw new ForbiddenException('Student management access is required.');
       const [rows] = await db.execute<(RowDataPacket & { mobile: string; email: string | null })[]>(`
         SELECT a.mobile, JSON_UNQUOTE(JSON_EXTRACT(r.application,'$.email')) AS email FROM learner_registrations r JOIN student_accounts a ON a.registration_id=r.id
         WHERE r.id=? FOR UPDATE`, [id]);

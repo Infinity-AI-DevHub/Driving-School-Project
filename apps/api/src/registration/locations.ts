@@ -37,7 +37,7 @@ export class LearnerLocationsController {
     verifyOrigin(request);
     const actor = await this.auth.getIdentity(sessionToken(request));
     const { branch, address } = parse(z.object({ branch: z.uuid(), address: z.string().trim().min(3).max(800) }).strict(), body);
-    if (actor.role === 'instructor' || (actor.role !== 'owner' && !actor.branchIds.includes(branch))) throw new ForbiddenException();
+    if (actor.role === 'instructor' || (actor.role !== 'owner' && actor.role !== 'main_office' && !actor.branchIds.includes(branch))) throw new ForbiddenException();
     if (!config.PRIVATE_GEOCODER_SEARCH_URL) return searchLocalLocations(this.connections.mysql,address);
     const url = new URL(config.PRIVATE_GEOCODER_SEARCH_URL);
     for (const [key,value] of Object.entries({ q:address, countrycodes:'lk', format:'geocodejson', limit:'5' })) url.searchParams.set(key,value);

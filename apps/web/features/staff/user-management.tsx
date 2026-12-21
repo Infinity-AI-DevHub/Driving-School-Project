@@ -44,10 +44,11 @@ export function UserManagement() {
       const identity = await apiRequest<Staff>('/staff/me', undefined, controller.signal);
       if (controller.signal.aborted) return;
       setAccount(identity);
-      if (identity.role !== 'owner') return;
+      if (identity.role !== 'owner' && identity.role !== 'main_office') return;
+      if (identity.role === 'main_office') setSection('students');
       const [staff, branches, students] = await Promise.all([
-        apiRequest<Staff[]>('/staff/accounts', undefined, controller.signal),
-        apiRequest<Branch[]>('/staff/branches', undefined, controller.signal),
+        identity.role === 'owner' ? apiRequest<Staff[]>('/staff/accounts', undefined, controller.signal) : Promise.resolve([]),
+        apiRequest<Branch[]>('/staff/student-branches', undefined, controller.signal),
         apiRequest<StudentPage>('/staff/students', undefined, controller.signal),
       ]);
       if (!controller.signal.aborted) setDirectory({ owner: identity, staff, branches, students });
@@ -155,15 +156,15 @@ export function UserManagement() {
       current.filter((item) => printTargetKey(item) !== printTargetKey(target)));
   }
 
-  return <OperationsShell account={account} loading={!account && !error} title={translateInterface("User Management")} description="Find and edit staff and student accounts.">
+  return <OperationsShell account={account} loading={!account && !error} title={translateInterface("User Management")} description={account?.role === 'main_office' ? 'Search and edit student accounts across all branches.' : 'Find and edit staff and student accounts.'}>
     {error && <p className="staff-error" role="alert">{translateInterface(error)} {!account && <Link href="/login"><LocalText text={"Sign in"} /></Link>}</p>}
     {notice && <p className="office-notice" role="status">{translateInterface(notice)}</p>}
-    {account && account.role !== 'owner' ? <p role="alert"><LocalText text={"User Management requires owner access."} /></p> :
+    {account && account.role !== 'owner' && account.role !== 'main_office' ? <p role="alert"><LocalText text={"Student management requires owner or main office access."} /></p> :
       !directory ? !error && <p role="status"><LocalText text={"Loading accounts…"} /></p> :
       <div className="users-workspace">
         {batch && <BulkIdentities targets={batch} onClose={() => setBatch(undefined)} />}
         <section className="card office-section users-bulk-toolbar" aria-label={translateInterface("Bulk ID selection")}>
-          <div><h2><LocalText text={"Bulk ID printing"} /></h2><p role="status">{selected.length} <LocalText text={"of"} /> {maxPrintTargets} <LocalText text={"selected. Selection is shared across both lists."} /></p></div>
+          <div><h2><LocalText text={"Bulk ID printing"} /></h2><p role="status">{selected.length} <LocalText text={"of"} /> {maxPrintTargets} <LocalText text={account?.role === 'main_office' ? "selected." : "selected. Selection is shared across both lists."} /></p></div>
           <div className="users-account-actions">
             <button type="button" className="dmt-secondary" disabled={Boolean(editor) || !visible.some((target) => !selectedKeys.has(printTargetKey(target))) || selected.length >= maxPrintTargets}
               onClick={() => setSelected((current) => [...current, ...visible.filter((target) => !selectedKeys.has(printTargetKey(target)))].slice(0, maxPrintTargets))}><LocalText text={"Select loaded results"} /></button>
@@ -171,10 +172,10 @@ export function UserManagement() {
             <button type="button" className="button-primary" disabled={!selected.length} onClick={() => setBatch(selected)}><Printer size={17} aria-hidden="true" /> <LocalText text={"Set up print sheet"} /></button>
           </div>
         </section>
-        <div className="staff-segments users-tabs" role="group" aria-label={translateInterface("Account directory")}>
+        {account?.role === 'owner' && <div className="staff-segments users-tabs" role="group" aria-label={translateInterface("Account directory")}>
           <button type="button" aria-pressed={section === 'staff'} disabled={busy} onClick={() => switchSection('staff')}><UsersRound size={18} aria-hidden="true" /><LocalText text={"Staff accounts"} /></button>
           <button type="button" aria-pressed={section === 'students'} disabled={busy} onClick={() => switchSection('students')}><UserRound size={18} aria-hidden="true" /><LocalText text={"Student accounts"} /></button>
-        </div>
+        </div>}
         {editor ? <>{editor.kind === 'staff' ?
           <StaffEditor key={editor.record.id} staff={editor.record} branches={directory.branches} own={editor.record.id === directory.owner.id}
             busy={busy} onCancel={() => { setEditor(undefined); setError(''); }} onSave={saveStaff} onReset={resetStaffPassword} /> :
@@ -265,10 +266,10 @@ function StaffEditor({ staff, branches, own, busy, onCancel, onSave,onReset }: {
         {Object.entries(instructorTitles).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
       </select>
     </label>}
-    {role !== 'owner' && <fieldset key={role} className="staff-branches"><legend>{translateInterface(role === 'front_desk' ? 'Assigned branch' : 'Assigned branches')}</legend>
-      {branches.map(({ id, name }) => <label key={id} className="office-check"><input type={role === 'front_desk' ? 'radio' : 'checkbox'} name="branchIds" value={id}
-        required={role === 'front_desk'}
-        defaultChecked={staff.branchIds.includes(id) && (role !== 'front_desk' || staff.branchIds.length === 1)} />{name}</label>)}
+    {role !== 'owner' && <fieldset key={role} className="staff-branches"><legend>{translateInterface(role !== 'instructor' ? 'Assigned branch' : 'Assigned branches')}</legend>
+      {branches.map(({ id, name }) => <label key={id} className="office-check"><input type={role !== 'instructor' ? 'radio' : 'checkbox'} name="branchIds" value={id}
+        required={role !== 'instructor'}
+        defaultChecked={staff.branchIds.includes(id) && (role === 'instructor' || staff.branchIds.length === 1)} />{name}</label>)}
     </fieldset>}
     <div className="users-editor-actions"><button type="submit" className="button-primary" disabled={busy}><LocalText text={"Save changes"} /></button>
       <button type="button" className="dmt-secondary" disabled={busy} onClick={onCancel}><LocalText text={"Cancel"} /></button></div>
