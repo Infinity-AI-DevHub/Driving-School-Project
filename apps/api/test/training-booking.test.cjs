@@ -137,6 +137,21 @@ test('practical bookings enforce package allowance, availability and contextual 
     await curriculum.save('A', owner.id, { revision: 1, topics: ['Updated motorcycle curriculum'] });
     const completed = (await service.student(learner)).bookings.find(({ id }) => id === booking);
     assert.deepEqual([completed.completed, completed.score, completed.topics], [1, 83, completion.topics]);
+    const remainingBooking=(await service.student(learner)).bookings.find(item=>!item.completed);
+    await db.execute('UPDATE training_slots SET starts_at=UTC_TIMESTAMP()-INTERVAL 5 MINUTE WHERE id=?',[remainingBooking.slotId]);
+    const driveA={action:'start',id:randomUUID(),topic:'Updated motorcycle curriculum'};
+    await rejectsStatus(()=>service.driving(office,remainingBooking.id,driveA),403);
+    await service.driving(instructor,remainingBooking.id,driveA);
+    await service.driving(instructor,remainingBooking.id,driveA);
+    await rejectsStatus(()=>service.driving(instructor,remainingBooking.id,{action:'start',id:randomUUID(),topic:driveA.topic}),409);
+    await new Promise(resolve=>setTimeout(resolve,20));
+    await service.driving(instructor,remainingBooking.id,{action:'stop',id:driveA.id,comments:'Reverse'});
+    const driveB={...driveA,id:randomUUID()};
+    await service.driving(instructor,remainingBooking.id,driveB);
+    await new Promise(resolve=>setTimeout(resolve,20));
+    await service.driving(instructor,remainingBooking.id,{action:'stop',id:driveB.id,comments:'Second turn'});
+    await service.driving(instructor,remainingBooking.id,{action:'finish',score:90,comments:'Completed'});
+    assert.equal((await service.student(learner)).bookings.find(item=>item.id===remainingBooking.id).periods.length,2);
     const employee = await accountDigitalId(db, 'employee', instructor.id);
     assert.equal(employee, await accountDigitalId(db, 'employee', instructor.id));
     const officeId = await accountDigitalId(db, 'employee', office.id);
@@ -234,15 +249,18 @@ test('practical bookings enforce package allowance, availability and contextual 
     for(const id of notebookLearners) await pass(id);
     const manualStart=new Date(Date.now()-3*3600_000);manualStart.setUTCSeconds(0,0);
     const at=minutes=>new Date(manualStart.getTime()+minutes*60_000).toISOString();
-    const manual={id:randomUUID(),branch,instructor:instructor.id,vehicle:shared,startsAt:at(0),entries:notebookLearners.map((id,index)=>({registrationId:id,startedAt:at(index*20),completedAt:at(index*20+15),topics:['Updated motorcycle curriculum'],score:index?null:82,comments:'Notebook fixture'}))};
+    const manual={id:randomUUID(),branch,instructor:instructor.id,vehicle:shared,startsAt:at(0),entries:notebookLearners.map((id,index)=>({registrationId:id,startedAt:at(0),completedAt:at(40),periods:[{id:randomUUID(),topic:'Updated motorcycle curriculum',startedAt:at(index*10),completedAt:at(index*10+5),comments:''},{id:randomUUID(),topic:'Updated motorcycle curriculum',startedAt:at(index*10+20),completedAt:at(index*10+25),comments:''}],topics:['Updated motorcycle curriculum'],score:index?null:82,comments:'Notebook fixture'}))};
     await rejectsStatus(()=>service.recordManual(outsider,manual),403);
     await rejectsStatus(()=>service.recordManual(instructor,manual),403);
+    const overlapping={...manual,entries:[manual.entries[0],{...manual.entries[1],startedAt:at(0),periods:[{...manual.entries[1].periods[0],startedAt:at(1),completedAt:at(4)}]}]};
+    await rejectsStatus(()=>service.recordManual(office,overlapping),409);
     await service.recordManual(office,manual);
     await service.recordManual(office,manual);
+    assert.equal((await service.student(notebookLearners[0])).bookings[0].periods.length,2);
     const [[manualCount]]=await db.execute('SELECT COUNT(*) AS n FROM training_manual_entries WHERE session_id=?',[manual.id]);assert.equal(Number(manualCount.n),2);
     assert.equal((await service.student(notebookLearners[0])).plan[0].remaining,0);
     assert.equal((await service.student(notebookLearners[1])).bookings[0].manual,1);
-    await rejectsStatus(()=>service.recordManual(office,{...manual,id:randomUUID(),startsAt:at(60),entries:[{...manual.entries[0],startedAt:at(60),completedAt:at(75)}]}),409);
+    await rejectsStatus(()=>service.recordManual(office,{...manual,id:randomUUID(),startsAt:at(60),entries:[{...manual.entries[0],startedAt:at(60),completedAt:at(75),periods:undefined}]}),409);
 
     const feedback=new LearnerFeedback({mysql:db});
     const practical=(await feedback.contexts(notebookLearners[0],'practical','SHARED'))[0];
@@ -330,6 +348,27 @@ test('practical bookings enforce package allowance, availability and contextual 
     }
     assert.equal((await service.student(moving.learner)).plan[0].remaining, 0);
     await service.slot(instructor, { branch, date: colomboTomorrow, hour: 11, capacity: 2 });
+    const freshSlot=(await service.student(third)).slots.find(slot=>slot.startsAt===colomboTomorrow+'T05:30:00Z');
+    const liveA=await service.book(third,{slot:freshSlot.id,classCode:'A'});
+    const liveB=await service.book(staying.learner,{slot:freshSlot.id,classCode:'A'});
+    await db.execute('UPDATE training_slots SET starts_at=UTC_TIMESTAMP()-INTERVAL 10 MINUTE WHERE id=?',[freshSlot.id]);
+    const topic='Updated motorcycle curriculum';
+    const turnA={action:'start',id:randomUUID(),topic},turnB={action:'start',id:randomUUID(),topic};
+    await service.driving(instructor,liveA.id,turnA);
+    await rejectsStatus(()=>service.driving(instructor,liveB.id,turnB),409);
+    await new Promise(resolve=>setTimeout(resolve,20));
+    await service.driving(instructor,liveA.id,{action:'stop',id:turnA.id,comments:''});
+    await service.driving(instructor,liveB.id,turnB);
+    await new Promise(resolve=>setTimeout(resolve,20));
+    await service.driving(instructor,liveB.id,{action:'stop',id:turnB.id,comments:''});
+    const secondA={...turnA,id:randomUUID()};
+    await service.driving(instructor,liveA.id,secondA);
+    await new Promise(resolve=>setTimeout(resolve,20));
+    await service.driving(instructor,liveA.id,{action:'stop',id:secondA.id,comments:''});
+    await service.driving(instructor,liveA.id,{action:'finish',score:null,comments:''});
+    await service.driving(instructor,liveB.id,{action:'finish',score:null,comments:''});
+    assert.deepEqual((await service.student(third)).bookings.find(booking=>booking.id===liveA.id).periods.map(period=>period.id),[turnA.id,secondA.id]);
+    assert.deepEqual((await service.student(staying.learner)).bookings.find(booking=>booking.id===liveB.id).periods.map(period=>period.id),[turnB.id]);
   } finally {
     try {
       await db?.end();

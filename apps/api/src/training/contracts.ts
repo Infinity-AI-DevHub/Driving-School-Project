@@ -28,5 +28,12 @@ export const scanSchema = z.discriminatedUnion('action', [
 export const manualSessionSchema = z.object({
   id:z.uuid(), branch:z.uuid(), instructor:z.uuid(), vehicle:z.uuid(), startsAt:z.iso.datetime({offset:true}),
   entries:z.array(z.object({registrationId:registrationIdSchema,startedAt:z.iso.datetime({offset:true}),completedAt:z.iso.datetime({offset:true}),
+    periods:z.array(z.object({id:z.uuid(),topic:z.string().trim().min(1).max(255),startedAt:z.iso.datetime({offset:true}),completedAt:z.iso.datetime({offset:true}),comments:z.string().trim().max(500)}).strict()).min(1).max(100).optional(),
     topics:topicSelection,score:z.number().int().min(0).max(100).nullable(),comments:z.string().trim().max(500)}).strict()).min(1).max(30),
 }).strict().refine(({entries})=>new Set(entries.map(({registrationId})=>registrationId)).size===entries.length,'Select each student once per session.');
+
+export const drivingActionSchema = z.discriminatedUnion('action', [
+  z.object({action:z.literal('start'),id:z.uuid(),topic:z.string().trim().min(1).max(255)}).strict(),
+  z.object({action:z.literal('stop'),id:z.uuid(),comments:z.string().trim().max(500)}).strict(),
+  z.object({action:z.literal('finish'),score:z.number().int().min(0).max(100).nullable(),comments:z.string().trim().max(500)}).strict(),
+]);

@@ -8,19 +8,25 @@ import { formatMetric, formatTime, type Activity, type Fix, type Position, type 
 import { TrackingMap } from './tracking-map';
 import './tracking.css';
 
-export function PositionFacts({ point }: { point: Position }) {
+export function PositionFacts({ point, currentIgnition }: { point: Position; currentIgnition?: boolean | null }) {
+  const live = currentIgnition !== undefined;
   const sensorLabels: Record<string,string> = { totalDistance:'Tracker distance (m)',odometer:'Tracker odometer (m)',batteryLevel:'Battery level (%)',
     power:'External power (V)',battery:'Device battery (V)',fuel:'Fuel reading',fuelLevel:'Fuel level (%)',rpm:'Engine RPM',
     hours:'Engine running time (ms)',sat:'Satellites',rssi:'Signal strength',alarm:'Alarm',motion:'Movement detected',ignition:'Ignition' };
   return <dl className="gps-facts">
-    {([['Speed',formatMetric(point.speed,'km/h')],['Heading',formatMetric(point.heading,'°')],['Altitude',formatMetric(point.altitude,'m')],
+    {live && <>
+      <div><dt><LocalText text="Current ignition" /></dt><dd><LocalText text={currentIgnition === null ? 'Ignition unknown' : currentIgnition ? 'Engine on' : 'Engine off'} /></dd></div>
+      <div><dt><LocalText text="Last reported ignition" /></dt><dd><LocalText text={point.ignition === null ? 'Ignition unknown' : point.ignition ? 'Engine on' : 'Engine off'} /></dd></div>
+    </>}
+    {([[live ? 'Last recorded speed' : 'Speed',formatMetric(point.speed,'km/h')],['Heading',formatMetric(point.heading,'°')],['Altitude',formatMetric(point.altitude,'m')],
       ['Accuracy',formatMetric(point.accuracy,'m')],['GPS fix',formatTime(point.at)],['Coordinates',`${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}`],
       ['Address',point.address],['Protocol',point.protocol],['Device time',point.deviceTime && formatTime(point.deviceTime)],
       ['Provider received',point.serverTime && formatTime(point.serverTime)],['Geofences',point.geofenceIds?.join(', ')]] as const)
-      .filter(([,value]) => value).map(([label,value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+      .filter(([,value]) => value).map(([label,value]) => <div key={label}><dt><LocalText text={label} /></dt><dd>{value}</dd></div>)}
     {Object.entries(sensorLabels).map(([key,label]) => {
+      if (live && key === 'ignition') return null;
       const value = point.sensors[key];
-      return value == null ? null : <div key={key}><dt>{label}</dt><dd>{typeof value==='boolean' ? value?'Yes':'No' : value}</dd></div>;
+      return value == null ? null : <div key={key}><dt><LocalText text={label} /></dt><dd>{typeof value==='boolean' ? <LocalText text={value?'Yes':'No'} /> : value}</dd></div>;
     })}
   </dl>;
 }
@@ -68,20 +74,19 @@ export function TelemetryReport({ endpoint, vehicle = false, zones, diagnostics 
   if (!report) return <p role="status"><LocalText text={"Loading GPS report…"} /></p>;
   if (report.state !== 'ready') return <p role="status">{{
     disabled:diagnostics?'WegaGPS is awaiting activation.':'GPS report is temporarily unavailable.', unlinked:'No tracker was linked to this vehicle during the selected period.',
-    empty:'WegaGPS has no telemetry for this period.',
+    empty:'WegaGPS has no telemetry for this period.',unrecorded:'No individual driving periods recorded.',
   }[report.state]}</p>;
 
   return <section className="gps-report">
     <p>{formatTime(report.from)} – {formatTime(report.to)} · {report.samples ?? 0} <LocalText text={"GPS fixes"} /></p>
     {diagnostics && report.providerMetricWarning && <p role="status"><LocalText text="WegaGPS returned negative trip readings. Those values are shown as unavailable." /></p>}
     {diagnostics && !!report.unavailable?.length && <p role="status"><LocalText text={"Unavailable provider reports ·"} /> {report.unavailable.join(', ')}</p>}
-    {!vehicle && <p><LocalText text={"Vehicle telemetry from recorded attendance start to finish. Group lessons can share the same route."} /></p>}
+    {!vehicle && <p><LocalText text={"GPS fixes within the recorded individual driving periods. Distance and speed are estimates from those fixes."} /></p>}
     <dl className="gps-facts">
       {([['Distance',formatMetric(report.distanceMeters == null ? null : report.distanceMeters/1000,'km')],
         ['Average speed',formatMetric(report.averageSpeed,'km/h')],['Minimum recorded speed',formatMetric(report.minimumSpeed,'km/h')],
-        ['Maximum speed',formatMetric(report.maximumSpeed,'km/h')],['Reported fuel',formatMetric(report.fuelLitres,'L')],
-        ['Engine time',formatMetric(report.engineMilliseconds == null ? null : report.engineMilliseconds/3600000,'h')],
-        ...(vehicle ? [['Time on trips',formatMetric(report.tripMinutes,'min')],['Time stopped',formatMetric(report.stopMinutes,'min')]] : [])] as [string,string][])
+        ['Maximum speed',formatMetric(report.maximumSpeed,'km/h')],
+        ...(vehicle ? [['Reported fuel',formatMetric(report.fuelLitres,'L')],['Engine time',formatMetric(report.engineMilliseconds == null ? null : report.engineMilliseconds/3600000,'h')],['Time on trips',formatMetric(report.tripMinutes,'min')],['Time stopped',formatMetric(report.stopMinutes,'min')]] : [])] as [string,string][])
         .map(([name,value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}
     </dl>
     <div ref={mapRegion}>{(points.length > 0 || located) && <TrackingMap route={report.route} zones={zones} replayPoint={replayPoint} />}</div>
@@ -126,10 +131,10 @@ export function TelemetryReport({ endpoint, vehicle = false, zones, diagnostics 
   </section>;
 }
 
-export function LessonTelemetry({ id, student = false }: { id: string; student?: boolean }) {
+export function LessonTelemetry({ id, student = false, period, topic }: { id: string; student?: boolean; period?: string; topic?: string }) {
   const [open,setOpen] = useState(false);
   return <div className="gps-lesson">
-    <button type="button" className="dmt-secondary" aria-expanded={open} onClick={() => setOpen(!open)}>{open?'Hide lesson route':'View lesson route'}</button>
-    {open && <TelemetryReport endpoint={student ? `/student/training/bookings/${id}/gps` : `/staff/gps/lessons/${id}`} />}
+    <button type="button" className="dmt-secondary" aria-expanded={open} onClick={() => setOpen(!open)}><LocalText text={open?'Hide lesson route':'View lesson route'}/></button>
+    {open && <TelemetryReport endpoint={(student ? `/student/training/bookings/${id}/gps` : `/staff/gps/lessons/${id}`) + (period ? `?period=${period}` : topic ? `?topic=${encodeURIComponent(topic)}` : '')} />}
   </div>;
 }

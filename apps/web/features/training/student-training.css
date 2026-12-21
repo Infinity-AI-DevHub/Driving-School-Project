@@ -113,3 +113,7 @@
 .practical-curriculum summary { cursor: pointer; font-weight: 700; color: #543785; }
 .practical-curriculum ol { margin: 8px 0 2px; padding-inline-start: 22px; }
 .practical-curriculum li + li { margin-top: 4px; }
+
+.driving-history { display: grid; gap: 12px; min-width: 0; }
+.driving-history p { margin: 0; }
+.driving-history details > div { margin-top: 8px; }

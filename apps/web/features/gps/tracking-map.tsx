@@ -11,7 +11,7 @@ const noZones: Zone[] = [];
 const noHistory: HistoryPin[] = [];
 export function TrackingMap({ vehicles = [], route, selected, onSelect, zones = noZones, replayPoint, history = noHistory }: {
   zones?: Zone[]; replayPoint?: Fix; history?: HistoryPin[];
-  vehicles?: Pick<Vehicle, 'id' | 'plate' | 'position' | 'stale'>[]; route?: Fix[][]; selected?: string; onSelect?: (id: string) => void;
+  vehicles?: Pick<Vehicle, 'id' | 'plate' | 'position' | 'stale' | 'deviceStatus' | 'currentIgnition'>[]; route?: Fix[][]; selected?: string; onSelect?: (id: string) => void;
 }) {
   const { t: translateInterface } = useLocale();
   const host = useRef<HTMLDivElement>(null);
@@ -95,9 +95,12 @@ export function TrackingMap({ vehicles = [], route, selected, onSelect, zones = 
         const pin = document.createElement('button');
         pin.type = 'button';
         pin.className = 'gps-pin';
-        pin.dataset.state = point.ignition === null ? 'unknown' : point.ignition ? 'on' : 'off';
-        pin.dataset.stale = String(item.stale);
-        pin.setAttribute('aria-label', point.verified === false ? `${item.plate}, unverified last location` : `${item.plate}, ${item.stale ? 'stale reading, ' : ''}${point.ignition === null ? 'ignition unknown' : point.ignition ? 'engine on' : 'engine off'}`);
+        const stale = item.stale || item.deviceStatus !== 'online';
+        const ignition = item.currentIgnition;
+        pin.dataset.state = ignition == null ? 'unknown' : ignition ? 'on' : 'off';
+        pin.dataset.stale = String(Boolean(stale));
+        pin.setAttribute('aria-label', point.verified === false ? `${item.plate}, ${translateInterface('Unverified last location')}` :
+          `${item.plate}, ${stale ? translateInterface('Stale fix') + ', ' : ''}${translateInterface(ignition == null ? 'Ignition unknown' : ignition ? 'Engine on' : 'Engine off')}`);
         pin.setAttribute('aria-pressed',String(item.id===selected));
         const arrow = document.createElement('span');
         arrow.textContent = point.heading === null ? '●' : '▲';
@@ -127,7 +130,7 @@ export function TrackingMap({ vehicles = [], route, selected, onSelect, zones = 
       }
     });
     return () => { cancelled = true; };
-  }, [ready,route,selected,vehicles,history]);
+  }, [ready,route,selected,vehicles,history,translateInterface]);
 
   useEffect(() => {
     const view = map.current;

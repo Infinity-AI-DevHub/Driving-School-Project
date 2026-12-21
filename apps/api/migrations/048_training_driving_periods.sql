@@ -1,0 +1,20 @@
+CREATE TABLE IF NOT EXISTS training_driving_periods (
+  id CHAR(36) PRIMARY KEY,
+  booking_id CHAR(36) NOT NULL,
+  vehicle_id CHAR(36) NOT NULL,
+  topic VARCHAR(255) NOT NULL,
+  started_at DATETIME(3) NOT NULL,
+  ended_at DATETIME(3),
+  comments VARCHAR(500),
+  recorded_by CHAR(36) NOT NULL,
+  ended_by CHAR(36),
+  active_vehicle CHAR(36) GENERATED ALWAYS AS (IF(ended_at IS NULL, vehicle_id, NULL)) STORED,
+  UNIQUE KEY training_active_driver (active_vehicle),
+  KEY training_period_vehicle_time (vehicle_id, started_at, ended_at),
+  KEY training_period_booking_time (booking_id, started_at),
+  FOREIGN KEY (booking_id) REFERENCES training_bookings(id),
+  FOREIGN KEY (vehicle_id) REFERENCES fleet_vehicles(id),
+  FOREIGN KEY (recorded_by) REFERENCES staff_accounts(id),
+  FOREIGN KEY (ended_by) REFERENCES staff_accounts(id),
+  CHECK (ended_at IS NULL OR ended_at > started_at)
+);

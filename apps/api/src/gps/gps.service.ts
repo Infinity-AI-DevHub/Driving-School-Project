@@ -7,7 +7,7 @@ import type { StaffIdentity } from '../staff/repository';
 import type { VehicleInput } from '../fleet/contracts';
 import type { FleetRepository } from '../fleet/repository';
 import { GpsStream } from './gps-stream';
-import { type Fix, speedKmh, WegaGps } from './wegagps';
+import { currentIgnition, type Fix, speedKmh, WegaGps } from './wegagps';
 
 const dateColumn = (field: string) => `DATE_FORMAT(${field},'%Y-%m-%dT%H:%i:%s.%fZ')`;
 const iso = (date: string) => new Date(date).toISOString();
@@ -62,14 +62,17 @@ export class FleetGps {
       ? this.stream.unlinkedTrackers(new Set(rows.flatMap(({ deviceId }) => deviceId ? [deviceId] : [])))
       : [];
     return { state: this.stream.state, diagnostics: actor.role === 'owner' ? this.stream.diagnostics : undefined, lastLiveUpdate: actor.role === 'owner' && !branch ? this.stream.lastLiveUpdate : undefined, unlinkedTrackers, vehicles: rows.map((row) => {
-      const position: Fix | null = typeof row.position === 'string' ? JSON.parse(row.position) : row.position;
+      const stored: Fix | null = typeof row.position === 'string' ? JSON.parse(row.position) : row.position;
+      const position = stored && row.deviceId ? this.stream.latestReadingForFix(row.deviceId, stored) : stored;
       const fallback = !position && row.deviceId ? this.stream.unverifiedLocation(row.deviceId) : undefined;
+      const stale = position ? Date.now()-Date.parse(position.at)>120_000 : fallback ? true : null;
       return {
         ...row, odometer: row.counterAt && row.odometer !== null ? Number(row.odometer) : null,
         deviceId: actor.role === 'owner' ? row.deviceId : undefined, linked: row.deviceId !== null,
         position: position ? { ...position, deviceId: undefined } : fallback ?
           { ...fallback, verified:false, speed:null, heading:null, ignition:null, sensors:{} } : null,
-        stale: position ? Date.now()-Date.parse(position.at)>120_000 : fallback ? true : null,
+        stale,
+        currentIgnition: currentIgnition(position, row.deviceStatus),
       };
     }) };
   }
@@ -159,15 +162,49 @@ export class FleetGps {
       ({ id, plate, branchName, classCode, instructor, student, started, ended })), nextBefore: rows.length > 30 ? rows[29].id : null };
   }
 
-  async lessonReport(id: string, identity: { staff: StaffIdentity } | { student: string }) {
+  async lessonReport(id: string, identity: { staff: StaffIdentity } | { student: string }, periodId?: string, topic?: string) {
     const [[lesson]] = await this.connections.mysql.execute<Lesson[]>(`SELECT ${lessonFields} ${lessonFrom}
       WHERE bk.id=? AND bk.completed_at IS NOT NULL AND bk.started_at IS NOT NULL`, [id]);
     if (!lesson) throw new NotFoundException('Completed lesson not found.');
     const allowed = 'student' in identity ? identity.student === lesson.learnerId : identity.staff.role === 'owner' ||
       (identity.staff.role === 'instructor' && identity.staff.id === lesson.instructorId && identity.staff.branchIds.includes(lesson.branch));
     if (!allowed) throw new ForbiddenException('This lesson is outside your access.');
-    return this.visibleReport(await this.report(lesson.vehicleId,iso(lesson.started),iso(lesson.ended),false),
-      'staff' in identity && identity.staff.role === 'owner');
+    const [periods] = await this.connections.mysql.execute<RowDataPacket[]>(`SELECT id,topic,
+      ${dateColumn('started_at')} AS started,${dateColumn('ended_at')} AS ended FROM training_driving_periods
+      WHERE booking_id=? AND ended_at IS NOT NULL ORDER BY started_at`,[id]);
+    const selected = periods.filter(period=>(!periodId||period.id===periodId)&&(!topic||period.topic===topic));
+    if ((periodId||topic) && !selected.length) throw new NotFoundException('Driving period not found.');
+    if (!selected.length) return {state:'unrecorded',from:iso(lesson.started),to:iso(lesson.ended)};
+    const from=iso(selected[0].started),to=iso(selected.at(-1)!.ended);
+    if (!this.provider.enabled) return {state:'disabled',from,to};
+    const packets = [];
+    for (const period of selected) {
+      const start=iso(period.started),end=iso(period.ended);
+      const windows=await this.reportWindows(lesson.vehicleId,start,end);
+      for (const window of windows) {
+        const lower=iso(window.linked)>start?iso(window.linked):start;
+        const upper=window.unlinked&&iso(window.unlinked)<end?iso(window.unlinked):end;
+        if (lower>=upper) continue;
+        const packet=await this.provider.report(window.deviceId,lower,upper,false);
+        // Individual reports use only timestamped fixes inside the half-open driving interval.
+        packets.push({...packet,points:packet.points.filter(point=>point.at>=lower&&point.at<upper),
+          summary:undefined,trips:[],stops:[],events:[]});
+      }
+    }
+    if (!packets.length) return {state:'unlinked',from,to};
+    const report=this.summarize(packets,from,to,false);
+    let distance=0, pairs=0;
+    for (const packet of packets) {
+      for (let index=1;index<packet.points.length;index++) {
+        const a=packet.points[index-1],b=packet.points[index];
+        const elapsed=Date.parse(b.at)-Date.parse(a.at);
+        if (elapsed<=0||elapsed>600_000) continue;
+        const radians=Math.PI/180;
+        const h=Math.sin((b.lat-a.lat)*radians/2)**2+Math.cos(a.lat*radians)*Math.cos(b.lat*radians)*Math.sin((b.lng-a.lng)*radians/2)**2;
+        distance+=2*6371000*Math.asin(Math.sqrt(Math.min(1,h))); pairs++;
+      }
+    }
+    return {...report,distanceMeters:pairs?distance:null,unavailable:undefined,providerMetricWarning:undefined};
   }
 
   private visibleReport(report: Awaited<ReturnType<FleetGps['report']>>, owner: boolean) {

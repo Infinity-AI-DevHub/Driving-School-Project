@@ -8,7 +8,7 @@ import type { z } from 'zod';
 import { Connections } from '../infrastructure/connections';
 import { LearningService } from '../learning/learning';
 import type { StaffIdentity } from '../staff/repository';
-import { assignmentSchema, bookingSchema, creditSchema, manualSessionSchema, moveSlotSchema, scanSchema, slotSchema } from './contracts';
+import { assignmentSchema, bookingSchema, creditSchema, drivingActionSchema, manualSessionSchema, moveSlotSchema, scanSchema, slotSchema } from './contracts';
 
 import { PracticalCurriculum } from './curriculum';
 
@@ -93,6 +93,15 @@ export class TrainingService {
     });
   }
 
+  private async withDrivingPeriods(bookings: RowDataPacket[]) {
+    if (!bookings.length) return bookings;
+    const [periods] = await this.connections.mysql.query<RowDataPacket[]>(`SELECT id,booking_id AS bookingId,topic,comments,
+      DATE_FORMAT(started_at,'%Y-%m-%dT%H:%i:%s.%fZ') AS startedAt,
+      DATE_FORMAT(ended_at,'%Y-%m-%dT%H:%i:%s.%fZ') AS endedAt
+      FROM training_driving_periods WHERE booking_id IN (?) ORDER BY started_at,id`, [bookings.map(({id})=>id)]);
+    return bookings.map(booking=>({...booking,periods:periods.filter(period=>period.bookingId===booking.id)}));
+  }
+
   async student(id: string) {
     const db = this.connections.mysql;
     await this.requirePass(db, id);
@@ -113,7 +122,7 @@ export class TrainingService {
       HAVING seats>0 ORDER BY s.starts_at LIMIT 250`, [registration.branch, id]);
     const curriculum = await this.curriculum.list();
     const topicsByClass = Object.fromEntries(curriculum.filter(({ code }) => plan.some((item) => item.code === code)).map(({ code, topics }) => [code, topics]));
-    return { plan, bookings, slots, topicsByClass };
+    return { plan, bookings: await this.withDrivingPeriods(bookings), slots, topicsByClass };
   }
 
   private async availableSlot(db: PoolConnection, input: { slot: string; branch: string; instructor: string; vehicle: string; learner: string }) {
@@ -216,7 +225,7 @@ export class TrainingService {
       office ? db.execute<RowDataPacket[]>(`SELECT id,registration_plate AS plate,vehicle_class AS classCode
         FROM fleet_vehicles v WHERE v.archived_at IS NULL AND ${vehicleAtBranch('v','?')} AND vehicle_class IS NOT NULL ORDER BY registration_plate`, [branch]) : [[]],
     ]);
-    return { slots, bookings, instructors, vehicles };
+    return { slots, bookings: await this.withDrivingPeriods(bookings), instructors, vehicles };
   }
 
   assign(actor: StaffIdentity, input: z.infer<typeof assignmentSchema>) {
@@ -350,6 +359,14 @@ export class TrainingService {
       const from=Date.parse(entry.startedAt),to=Date.parse(entry.completedAt);
       return from<start-15*60_000 || to<=from || to>now || to-start>24*3600_000;
     })) throw new BadRequestException('Enter actual completed lesson times within the session and before the current time.');
+    const periods = input.entries.flatMap(entry => (entry.periods ?? []).map(period => ({...period,registrationId:entry.registrationId})));
+    for (const entry of input.entries) {
+      if (entry.periods?.some(period=>Date.parse(period.startedAt)<Date.parse(entry.startedAt) || Date.parse(period.completedAt)>Date.parse(entry.completedAt) ||
+        Date.parse(period.completedAt)<=Date.parse(period.startedAt) || !entry.topics.includes(period.topic))) throw new BadRequestException('Driving periods must be within the student attendance and match lesson topics.');
+    }
+    if (new Set(periods.map(period=>period.id)).size!==periods.length) throw new BadRequestException('Each driving period must have a unique ID.');
+    periods.sort((a,b)=>Date.parse(a.startedAt)-Date.parse(b.startedAt));
+    if (periods.some((period,index)=>index>0 && Date.parse(period.startedAt)<Date.parse(periods[index-1].completedAt))) throw new ConflictException('Driving periods overlap.');
     const hash=createHash('sha256').update(JSON.stringify([actor.id,input])).digest('hex');
     return this.transaction(async(db)=>{
       const registrations = new Map<string,Registration>();
@@ -358,6 +375,7 @@ export class TrainingService {
         if (registration.branch!==input.branch) throw new ForbiddenException('A learner is outside this branch.');
         registrations.set(registrationId,registration);
       }
+      await db.execute('SELECT id FROM staff_accounts WHERE id=? FOR UPDATE',[input.instructor]);
       await db.execute('SELECT id FROM branches WHERE id=? FOR UPDATE',[input.branch]);
       const [[prior]]=await db.execute<RowDataPacket[]>('SELECT request_hash AS hash FROM training_manual_sessions WHERE id=?',[input.id]);
       if(prior) { if(prior.hash!==hash) throw new ConflictException('This notebook submission was already used.'); return; }
@@ -390,6 +408,7 @@ export class TrainingService {
         if(entry.topics.some(topic=>!topics.includes(topic))) throw new ConflictException('Choose current curriculum topics for the vehicle class.');
         const previous=existing.find(row=>row.registration===entry.registrationId);
         if(previous && (previous.completed || previous.vehicle!==input.vehicle || previous.classCode!==vehicle.classCode)) throw new ConflictException('A selected learner already has a completed or different booking in this session.');
+        if(previous) { const [[period]]=await db.execute<RowDataPacket[]>('SELECT id FROM training_driving_periods WHERE booking_id=? LIMIT 1',[previous.id]); if(period) throw new ConflictException('This booking already has live driving periods.'); }
         if(previous?.started && previous.started.slice(0,16)!==sqlTime(entry.startedAt).slice(0,16)) throw new ConflictException('An existing scanned start time must be preserved.');
         const recordedStart=previous?.started??sqlTime(entry.startedAt);
         if(recordedStart>=sqlTime(entry.completedAt)) throw new BadRequestException('Lesson end must follow the recorded start.');
@@ -405,10 +424,70 @@ export class TrainingService {
           await db.execute('INSERT INTO training_bookings(id,registration_id,class_code,slot_id,vehicle_id,booked_at) VALUES (?,?,?,?,?,UTC_TIMESTAMP())',[booking,entry.registrationId,vehicle.classCode,slot.id,input.vehicle]);
         }
         await db.execute('UPDATE training_bookings SET started_at=?,completed_at=?,topics=?,score=?,comments=? WHERE id=?',[recordedStart,sqlTime(entry.completedAt),JSON.stringify(entry.topics),entry.score,entry.comments||null,booking]);
+        for (const period of entry.periods ?? []) {
+          const periodStart=new Date(period.startedAt).toISOString().slice(0,23).replace('T',' ');
+          const periodEnd=new Date(period.completedAt).toISOString().slice(0,23).replace('T',' ');
+          const [[overlap]]=await db.execute<RowDataPacket[]>(`SELECT p.id FROM training_driving_periods p JOIN training_bookings b ON b.id=p.booking_id JOIN training_slots s ON s.id=b.slot_id
+            WHERE (p.vehicle_id=? OR b.registration_id=? OR s.instructor_id=?) AND p.started_at<? AND (p.ended_at IS NULL OR p.ended_at>?) LIMIT 1`,
+          [input.vehicle,entry.registrationId,input.instructor,periodEnd,periodStart]);
+          if (overlap) throw new ConflictException('A driving period overlaps another record.');
+          await db.execute('INSERT INTO training_driving_periods(id,booking_id,vehicle_id,topic,started_at,ended_at,comments,recorded_by,ended_by) VALUES (?,?,?,?,?,?,?,?,?)',
+            [period.id,booking,input.vehicle,period.topic,periodStart,periodEnd,period.comments||null,actor.id,actor.id]);
+        }
         await db.execute('INSERT INTO training_manual_entries(booking_id,session_id) VALUES (?,?)',[booking,input.id]);
         await db.execute("INSERT INTO staff_audit(actor_id,action,target_id,occurred_at) VALUES (?,'training.notebook_completed',?,UTC_TIMESTAMP())",[actor.id,booking]);
         await learnerNotice(db,entry.registrationId,'lesson_completed',`lesson-completed:${booking}`,lessonRecorded);
       }
+    });
+  }
+
+  driving(actor: StaffIdentity, booking: string, input: z.infer<typeof drivingActionSchema>) {
+    return this.transaction(async db => {
+      const [[reference]] = await db.execute<RowDataPacket[]>('SELECT b.vehicle_id AS vehicle,b.registration_id AS registration,s.instructor_id AS instructor FROM training_bookings b JOIN training_slots s ON s.id=b.slot_id WHERE b.id=?',[booking]);
+      if (!reference) throw new NotFoundException('Booking not found.');
+      await db.execute('SELECT id FROM learner_registrations WHERE id=? FOR UPDATE',[reference.registration]);
+      await db.execute('SELECT id FROM staff_accounts WHERE id=? FOR UPDATE',[reference.instructor]);
+      await db.execute('SELECT id FROM fleet_vehicles WHERE id=? FOR UPDATE',[reference.vehicle]);
+      const [[row]] = await db.execute<RowDataPacket[]>(`SELECT b.vehicle_id AS vehicle,CAST(b.registration_id AS CHAR) AS registration,
+        b.class_code AS classCode,b.started_at AS started,b.completed_at AS completed,s.branch_id AS branch,
+        s.instructor_id AS instructor,s.cancelled_at AS cancelled,
+        UTC_TIMESTAMP() BETWEEN s.starts_at-INTERVAL 15 MINUTE AND s.starts_at+INTERVAL 1 HOUR AS canStart
+        FROM training_bookings b JOIN training_slots s ON s.id=b.slot_id WHERE b.id=? FOR UPDATE`,[booking]);
+      this.checkBranch(actor,row.branch);
+      if (actor.role !== 'owner' && (actor.role !== 'instructor' || actor.id !== row.instructor)) throw new ForbiddenException('Only the assigned instructor or owner can record driving.');
+      if (row.cancelled) throw new ConflictException('This booking is cancelled.');
+      const [periods] = await db.execute<RowDataPacket[]>('SELECT id,topic,ended_at AS ended FROM training_driving_periods WHERE booking_id=? ORDER BY started_at FOR UPDATE',[booking]);
+      const matching = input.action==='finish' ? undefined : periods.find(period=>period.id===input.id);
+      if (input.action==='start' && matching && matching.topic===input.topic) return;
+      if (input.action==='stop' && matching?.ended) return;
+      if (input.action==='finish' && row.completed && periods.length) return;
+      if (row.completed) throw new ConflictException('This booking is completed.');
+      if (input.action==='start') {
+        if (!row.started && !row.canStart) throw new ConflictException('Start driving during the booked session.');
+        if (row.started && !periods.length) throw new ConflictException('Finish the existing QR attendance record before using driving periods.');
+        if (!(await this.curriculum.topicsForCompletion(db,row.classCode)).includes(input.topic)) throw new BadRequestException('Choose a current lesson topic.');
+        const [[active]] = await db.execute<RowDataPacket[]>(`SELECT p.id FROM training_driving_periods p JOIN training_bookings b ON b.id=p.booking_id
+          JOIN training_slots s ON s.id=b.slot_id WHERE p.ended_at IS NULL AND
+          (p.vehicle_id=? OR b.registration_id=? OR s.instructor_id=?) LIMIT 1`,[row.vehicle,row.registration,row.instructor]);
+        if (active) throw new ConflictException('Stop the active driver before starting another driving period.');
+        const [[legacy]] = await db.execute<RowDataPacket[]>(`SELECT b.id FROM training_bookings b JOIN training_slots s ON s.id=b.slot_id
+          WHERE b.id<>? AND b.started_at IS NOT NULL AND b.completed_at IS NULL AND s.cancelled_at IS NULL
+          AND (b.vehicle_id=? OR b.registration_id=? OR s.instructor_id=?)
+          AND NOT EXISTS (SELECT 1 FROM training_driving_periods p WHERE p.booking_id=b.id) LIMIT 1`,[booking,row.vehicle,row.registration,row.instructor]);
+        if (legacy) throw new ConflictException('An existing QR attendance record is open.');
+
+        await db.execute('INSERT INTO training_driving_periods(id,booking_id,vehicle_id,topic,started_at,recorded_by) VALUES (?,?,?,?,UTC_TIMESTAMP(3),?)',[input.id,booking,row.vehicle,input.topic,actor.id]);
+        await db.execute('UPDATE training_bookings SET started_at=COALESCE(started_at,UTC_TIMESTAMP()) WHERE id=?',[booking]);
+      } else if (input.action==='stop') {
+        if (!matching) throw new ConflictException('No matching driving period.');
+        await db.execute('UPDATE training_driving_periods SET ended_at=UTC_TIMESTAMP(3),comments=?,ended_by=? WHERE id=?',[input.comments||null,actor.id,input.id]);
+      } else {
+        if (!periods.length || periods.some(period=>!period.ended)) throw new ConflictException('Stop all driving periods before completing the lesson.');
+        await db.execute('UPDATE training_bookings SET completed_at=UTC_TIMESTAMP(),topics=?,score=?,comments=? WHERE id=?',
+          [JSON.stringify([...new Set(periods.map(period=>period.topic))]),input.score,input.comments||null,booking]);
+        await learnerNotice(db,row.registration,'lesson_completed',`lesson-completed:${booking}`,lessonCompleted);
+      }
+      await db.execute('INSERT INTO staff_audit(actor_id,action,target_id,occurred_at) VALUES (?,?,?,UTC_TIMESTAMP())',[actor.id,`training.driving_${input.action}`,booking]);
     });
   }
 
@@ -424,6 +503,8 @@ export class TrainingService {
       if (actor.role !== 'owner' && (actor.role !== 'instructor' || actor.id !== row.instructor)) {
         throw new ForbiddenException('Only the booked instructor or owner can record attendance.');
       }
+      const [[period]] = await db.execute<RowDataPacket[]>('SELECT id FROM training_driving_periods WHERE booking_id=? LIMIT 1',[booking]);
+      if (period) throw new ConflictException('Use driving periods to finish this lesson.');
       if (row.cancelled || row.completed || (input.action === 'start' ? row.started || !row.canStart : !row.started) || !row.valid) {
         throw new ConflictException('Check the lesson status and scan the digital ID of the booked student.');
       }

@@ -59,3 +59,6 @@
 .training-confirmation { width:min(100%,30rem); border:0; border-radius:22px; padding:2rem; color:#241b36; text-align:center; }
 .training-confirmation::backdrop { background:#1b1327c9; }
 .training-confirmation p { margin:1rem 0; font-size:1.25rem; }
+
+.driving-history { display: grid; gap: 12px; min-width: 0; }
+.driving-history details > div { margin-top: 8px; }

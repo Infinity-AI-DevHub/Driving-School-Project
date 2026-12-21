@@ -5,7 +5,7 @@ const { join } = require('node:path');
 const { test } = require('node:test');
 const mysql = require('mysql2/promise');
 const { WebSocketServer } = require('ws');
-const { positions, WegaGps } = require('../dist/gps/wegagps');
+const { currentIgnition, positions, WegaGps } = require('../dist/gps/wegagps');
 const { FleetRepository } = require('../dist/fleet/repository');
 const { geofenceBoundary } = require('../dist/gps/geofences');
 const { GpsScheduledReports } = require('../dist/gps/scheduled-reports');
@@ -37,6 +37,12 @@ test('provider positions normalize speed, ignition and sensor availability', () 
   assert.equal(normalized.sensors.io1,42);
   assert.deepEqual(normalized.network,{ radioType:'lte',cellCount:1,wifiCount:1 });
   assert.equal(positions([{ ...fix, attributes: {} }])[0].ignition, null);
+  const now = Date.parse(fix.fixTime) + 60_000;
+  assert.equal(currentIgnition(normalized,'online',now),false);
+  assert.equal(currentIgnition(normalized,'offline',now),null);
+  assert.equal(currentIgnition({...normalized,valid:false},'online',now),null);
+  assert.equal(currentIgnition({...normalized,at:new Date(now+180_000).toISOString()},'online',now),null);
+  assert.equal(currentIgnition(normalized,'online',now+120_001),null);
 });
 
 test('route and summary queries use documented device and period filters and retain available reports', async () => {
@@ -151,7 +157,7 @@ test('GPS enforces vehicle and lesson access and carries tracked mileage forward
   try {
     uri.pathname = '/' + schema;
     db = mysql.createPool({ uri: uri.toString(), multipleStatements: true });
-    for (const name of ['001_staff','002_registrations','006_fleet','009_practical_training','010_vehicle_handover','015_group_training','022_wegagps','025_pending_fleet_details','026_fleet_audit_details','027_gps_report_schedule','043_fleet_vehicle_archive','044_vehicle_branch_assignments']) {
+    for (const name of ['001_staff','002_registrations','006_fleet','009_practical_training','010_vehicle_handover','015_group_training','022_wegagps','025_pending_fleet_details','026_fleet_audit_details','027_gps_report_schedule','043_fleet_vehicle_archive','044_vehicle_branch_assignments','048_training_driving_periods']) {
       await db.query(await readFile(join(__dirname,'../migrations',name+'.sql'),'utf8'));
     }
     const [branch,otherBranch,ownerId,teacherId,vehicle,slot,booking] = Array.from({ length:7 },() => randomUUID());
@@ -172,8 +178,9 @@ test('GPS enforces vehicle and lesson access and carries tracked mileage forward
       VALUES (?,?,'A',?,?,UTC_TIMESTAMP()-INTERVAL 2 HOUR,UTC_TIMESTAMP()-INTERVAL 60 MINUTE,UTC_TIMESTAMP()-INTERVAL 30 MINUTE)`,
       [booking,learnerId,slot,vehicle]);
     const provider = { enabled:true, activity:async () => ({ available:true,summary:{ distance:1600 },trips:[{}],stops:[] }),
-      report:async (_id,start) => ({
-      points:positions([{ ...fix,id:66,fixTime:start },{ ...fix,fixTime:new Date(Date.parse(start)+30000).toISOString(),speed:0 }]),
+      report:async (_id,start,end,detailed) => ({
+      points:positions([{ ...fix,id:66,fixTime:start },{ ...fix,fixTime:new Date(Date.parse(start)+30000).toISOString(),speed:0 },
+        ...(!detailed?[{...fix,latitude:8.1,fixTime:new Date(Date.parse(start)-1000).toISOString(),speed:99},{...fix,latitude:8.1,fixTime:end,speed:99}]:[])]),
       summary:{ distance:1600,maxSpeed:12,averageSpeed:2 }, trips:[{ deviceId:'123',distance:-3 }], stops:[],
       events:[{ deviceId:'123', type:'ignitionOn', eventTime:start, positionId:'66' }], unavailable:[],
     }) };
@@ -189,6 +196,7 @@ test('GPS enforces vehicle and lesson access and carries tracked mileage forward
     const unlinked = (await gps.fleet(owner)).unlinkedTrackers;
     assert.deepEqual(unlinked.map(({ id }) => id), ['999']);
     assert.ok(unlinked[0].position);
+    assert.equal(unlinked[0].currentIgnition,null);
     assert.deepEqual((await gps.fleet(owner, branch)).unlinkedTrackers, []);
     assert.deepEqual((await gps.fleet(desk, branch)).unlinkedTrackers, []);
     const [latest] = positions([{ ...fix,fixTime:new Date(Date.now()-10000).toISOString() }]);
@@ -196,6 +204,31 @@ test('GPS enforces vehicle and lesson access and carries tracked mileage forward
     await stream.persist({ ...latest,at:new Date(Date.now()-5000).toISOString(),sensors:{ totalDistance:2500 } });
     await stream.persist({ ...latest,sensors:{ totalDistance:60000 } });
     assert.equal((await gps.fleet(owner)).vehicles[0].odometer,8001.5);
+    // A last reported ACC-on value is historical evidence, not a live ignition state.
+    const onFix = { ...latest, ignition:true, sensors:{ ignition:true } };
+    await db.execute('UPDATE fleet_gps_assignments SET last_position=?,device_status=? WHERE active_device=?',
+      [JSON.stringify(onFix),'offline','123']);
+    let observed = (await gps.fleet(owner)).vehicles[0];
+    assert.equal(observed.position.ignition,true);
+    assert.equal(observed.currentIgnition,null);
+    await db.execute('UPDATE fleet_gps_assignments SET device_status=? WHERE active_device=?',['online','123']);
+    observed = (await gps.fleet(owner)).vehicles[0];
+    assert.equal(observed.currentIgnition,true);
+    const staleFix = { ...onFix, at:new Date(Date.now()-300_000).toISOString() };
+    await db.execute('UPDATE fleet_gps_assignments SET last_position=? WHERE active_device=?',[JSON.stringify(staleFix),'123']);
+    observed = (await gps.fleet(owner)).vehicles[0];
+    assert.equal(observed.stale,true);
+    assert.equal(observed.position.ignition,true);
+    assert.equal(observed.currentIgnition,null);
+    const [heartbeat] = positions([{ ...fix, fixTime:staleFix.at, deviceTime:new Date().toISOString(),
+      attributes:{ ignition:false } }]);
+    stream.enqueue([heartbeat], []);
+    observed = (await gps.fleet(owner)).vehicles[0];
+    assert.equal(observed.stale,true);
+    assert.equal(observed.currentIgnition,false);
+    assert.equal(observed.position.ignition,false);
+    await db.execute('UPDATE fleet_gps_assignments SET last_position=? WHERE active_device=?',[JSON.stringify(latest),'123']);
+
     const [registered] = await new FleetRepository({ mysql:db }).list(branch);
     assert.equal(registered.currentOdometer,8001.5);
     assert.equal(registered.odometerSource,'WegaGPS');
@@ -208,11 +241,24 @@ test('GPS enforces vehicle and lesson access and carries tracked mileage forward
     assert.equal((await gps.lessons(owner,undefined,booking)).items.length,0);
     await rejectsStatus(() => gps.lessonReport(booking,{ staff:desk }),403);
     await rejectsStatus(() => gps.lessonReport(booking,{ student:'999' }),403);
+    assert.equal((await gps.lessonReport(booking,{ student:learnerId })).state,'unrecorded');
+    const periodA=randomUUID(),periodB=randomUUID();
+    await db.execute(`INSERT INTO training_driving_periods(id,booking_id,vehicle_id,topic,started_at,ended_at,recorded_by,ended_by)
+      VALUES (?,?,?,'Reverse',UTC_TIMESTAMP()-INTERVAL 55 MINUTE,UTC_TIMESTAMP()-INTERVAL 50 MINUTE,?,?),
+      (?,?,?,'U-turn',UTC_TIMESTAMP()-INTERVAL 45 MINUTE,UTC_TIMESTAMP()-INTERVAL 40 MINUTE,?,?)`,
+      [periodA,booking,vehicle,teacherId,teacherId,periodB,booking,vehicle,teacherId,teacherId]);
     const report = await gps.lessonReport(booking,{ student:learnerId });
-    assert.equal(report.distanceMeters,1600);
+    assert.equal(report.distanceMeters,0);
+    assert.equal(report.route.length,2);
+    assert.equal(report.samples,4);
+    assert.ok(report.route.flat().every(point=>point.lat!==8.1));
+    assert.equal((await gps.lessonReport(booking,{student:learnerId},periodA)).route.length,1);
+    assert.equal((await gps.lessonReport(booking,{student:learnerId},undefined,'Reverse')).route.length,1);
+    await rejectsStatus(()=>gps.lessonReport(booking,{student:learnerId},undefined,'Unknown'),404);
+    await rejectsStatus(()=>gps.lessonReport(booking,{student:learnerId},randomUUID()),404);
     assert.equal(report.minimumSpeed,0);
     assert.equal(report.maximumSpeed,10*1.852);
-    assert.ok(report.events[0].position);
+    assert.equal(report.events.length,0);
     const fleetReport = await gps.vehicleReport(owner,vehicle,new Date(Date.now()-3600000).toISOString(),new Date().toISOString());
     assert.equal(fleetReport.averageSpeed,2*1.852);
     assert.equal(fleetReport.maximumSpeed,12*1.852);

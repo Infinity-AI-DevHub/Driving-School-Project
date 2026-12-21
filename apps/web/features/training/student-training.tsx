@@ -2,8 +2,8 @@
 
 import { LocalText, useLocale, type Language } from '../localization/locale';
 
-import { ArrowRight, CalendarDays, CarFront, Check, ChevronDown, Clock3, MapPin, QrCode, UserRound } from 'lucide-react';
-import { LessonTelemetry } from '../gps/report';
+import { ArrowRight, CalendarDays, CarFront, Check, ChevronDown, Clock3, MapPin, UserRound } from 'lucide-react';
+import { DrivingHistory } from './driving-periods';
 import { DigitalId } from '../identity/digital-id';
 import { useCallback, useEffect, useState } from 'react';
 import { apiRequest } from '../../lib/api';
@@ -176,8 +176,8 @@ export function StudentTraining({ branch }: { branch: string }) {
                 <ul>{booking.topics?.map((topic) => <li key={topic}><LocalText text={topic} /></li>)}</ul>
                 {booking.comments && <p>{booking.comments}</p>}
               </details> : booking.cancelled ? <p className="practical-muted"><LocalText text={"The lesson credit is available to book again."} /></p> :
-                <p className="practical-muted"><QrCode size={16} aria-hidden="true" /> <LocalText text={"Show your student ID when your instructor is ready to scan."} /></p>}
-              {Boolean(booking.completed) && <LessonTelemetry id={booking.id} student />}
+                <p className="practical-muted"><UserRound size={16} aria-hidden="true" /> <LocalText text={"Your instructor will record your attendance and each driving turn."} /></p>}
+              {Boolean(booking.completed) && <DrivingHistory booking={booking} student />}
               {Boolean(booking.canMove) && <>
                 <button type="button" className="button-primary" aria-expanded={moving === booking.id}
                   onClick={() => setMoving(moving === booking.id ? '' : booking.id)}><LocalText text={"Reschedule lesson"} /></button>

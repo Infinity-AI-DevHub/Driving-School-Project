@@ -65,6 +65,20 @@ export function positions(input: unknown, includeUnverified = false) {
   });
 }
 export type Fix = ReturnType<typeof positions>[number];
+
+// A parked tracker can send a new sensor packet while reusing its previous GPS fix.
+export function observationTime(fix: Pick<Fix, 'at' | 'deviceTime'>, now = Date.now()) {
+  const gpsTime = Date.parse(fix.at);
+  const deviceTime = fix.deviceTime ? Date.parse(fix.deviceTime) : NaN;
+  return Number.isFinite(deviceTime) && deviceTime >= gpsTime && deviceTime <= now + 60_000 ? deviceTime : gpsTime;
+}
+
+export function currentIgnition(fix: Fix | null | undefined, status: string | null | undefined, now = Date.now()) {
+  if (!fix || fix.valid === false || status !== 'online') return null;
+  const age = now - observationTime(fix, now);
+  return age >= -60_000 && age <= 120_000 ? fix.ignition ?? null : null;
+}
+
 export const devices = (input: unknown) => validRows(input, deviceSchema);
 const summaries = (input: unknown) => validRows(input, summarySchema);
 const activity = (input: unknown) => validRows(input, activitySchema);

@@ -1,7 +1,7 @@
 import { streamLearningMedia } from '../learning/catalog';
 import { randomBytes } from 'node:crypto';
 import {
-  BadRequestException, Body, Controller, ForbiddenException, Get, Header, HttpCode, Inject, Injectable, Module, NotFoundException, Param, Post, Req, Res, UnauthorizedException,
+  BadRequestException, Body, Controller, ForbiddenException, Get, Header, HttpCode, Inject, Injectable, Module, NotFoundException, Param, Post, Query, Req, Res, UnauthorizedException,
 } from '@nestjs/common';
 import { verify } from '@node-rs/argon2';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -299,8 +299,8 @@ class StudentController {
 
   @Get('training/bookings/:id/gps')
   @Header('Cache-Control', 'no-store')
-  async lessonGps(@Req() request: IncomingMessage, @Param('id') id: string) {
-    return this.gps.lessonReport(parse(z.uuid(),id), { student: await this.registrationId(request) });
+  async lessonGps(@Req() request: IncomingMessage, @Param('id') id: string, @Query('period') period: unknown, @Query('topic') topic: unknown) {
+    return this.gps.lessonReport(parse(z.uuid(),id), { student: await this.registrationId(request) },parse(z.uuid().optional(),period),parse(z.string().trim().min(1).max(255).optional(),topic));
   }
 
   @Get('training/dashboard-guide')

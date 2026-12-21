@@ -2,7 +2,7 @@ import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@ne
 import type { RowDataPacket } from 'mysql2/promise';
 import WebSocket from 'ws';
 import { Connections } from '../infrastructure/connections';
-import { devices, type Fix, positions, WegaGps, WegaGpsSessionError } from './wegagps';
+import { currentIgnition, devices, type Fix, observationTime, positions, WegaGps, WegaGpsSessionError } from './wegagps';
 
 const sqlDate = (iso: string) => iso.slice(0,23).replace('T',' ');
 
@@ -20,6 +20,12 @@ export class GpsStream implements OnModuleInit, OnModuleDestroy {
   private readonly unverifiedLocations = new Map<string, { lat: number; lng: number; at: string }>();
 
   unverifiedLocation(deviceId: string) { return this.unverifiedLocations.get(deviceId); }
+
+  latestReadingForFix(deviceId: string, stored: Fix) {
+    const latest = this.latestFixes.get(deviceId);
+    // Refresh sensors for the same stored location without changing historical GPS mileage.
+    return latest && latest.at === stored.at && observationTime(latest) > observationTime(stored) ? latest : stored;
+  }
 
   private readonly trackers = new Map<string, ReturnType<typeof devices>[number]>();
   private readonly fixes = new Map<string, Fix>();
@@ -58,14 +64,16 @@ export class GpsStream implements OnModuleInit, OnModuleDestroy {
   unlinkedTrackers(linked: ReadonlySet<string>) {
     return [...this.trackers.values()].filter(({ id }) => !linked.has(id)).map((tracker) => {
       const fix = this.latestFixes.get(tracker.id);
+      const stale = fix ? Date.now() - Date.parse(fix.at) > 120_000 : null;
       return {
         id: tracker.id,
         name: tracker.name ?? tracker.id,
         deviceStatus: tracker.status ?? null,
         lastContact: tracker.lastUpdate ?? null,
-        stale: fix ? Date.now() - Date.parse(fix.at) > 120_000 : null,
+        stale,
+        currentIgnition: currentIgnition(fix, tracker.status),
         position: fix ? { lat: fix.lat, lng: fix.lng, at: fix.at, speed: fix.speed,
-          heading: fix.heading, ignition: fix.ignition, geofenceIds: fix.geofenceIds, sensors: {
+          heading: fix.heading, ignition: fix.ignition, geofenceIds: fix.geofenceIds, deviceTime:fix.deviceTime, serverTime:fix.serverTime, sensors: {
             batteryLevel: fix.sensors.batteryLevel, charge: fix.sensors.charge, rssi: fix.sensors.rssi, power: fix.sensors.power,
           } } : null,
       };
@@ -146,8 +154,10 @@ export class GpsStream implements OnModuleInit, OnModuleDestroy {
   private enqueue(fixes: Fix[], trackers: ReturnType<typeof devices>, live = false) {
     for (const point of fixes) {
       if (Date.parse(point.at) > Date.now()+60_000) continue;
-      if ((this.latestFixes.size < 4000 || this.latestFixes.has(point.deviceId)) &&
-          (this.latestFixes.get(point.deviceId)?.at ?? '') < point.at) {
+      const previous = this.latestFixes.get(point.deviceId);
+      const newer = !previous || previous.at < point.at ||
+        (previous.at === point.at && observationTime(previous) < observationTime(point));
+      if ((this.latestFixes.size < 4000 || previous) && newer) {
         this.latestFixes.set(point.deviceId, point);
         if (live) this.latestSocketFixAt = new Date().toISOString();
       }

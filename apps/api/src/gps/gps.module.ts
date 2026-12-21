@@ -142,8 +142,8 @@ class GpsController {
 
   @Get('lessons/:id')
   @Header('Cache-Control','no-store')
-  async lesson(@Req() req: IncomingMessage, @Param('id') id: string) {
-    return this.gps.lessonReport(parse(z.uuid(),id),{ staff: await this.actor(req) });
+  async lesson(@Req() req: IncomingMessage, @Param('id') id: string, @Query('period') period: unknown, @Query('topic') topic: unknown) {
+    return this.gps.lessonReport(parse(z.uuid(),id),{ staff: await this.actor(req) },parse(z.uuid().optional(),period),parse(z.string().trim().min(1).max(255).optional(),topic));
   }
 
   private actor(req: IncomingMessage) { return this.auth.getIdentity(sessionToken(req)); }

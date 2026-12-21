@@ -16,7 +16,7 @@ import { TrackingMap } from './tracking-map';
 import './tracking.css';
 
 type Branch = { id: string; name: string };
-type UnlinkedTracker = Pick<Vehicle, 'id' | 'deviceStatus' | 'stale' | 'position'> & { name: string; lastContact?: string | null };
+type UnlinkedTracker = Pick<Vehicle, 'id' | 'deviceStatus' | 'stale' | 'position' | 'currentIgnition'> & { name: string; lastContact?: string | null };
 type Fleet = { diagnostics?: { connectionIssue:'credentials'|'connection'|null; snapshotFailed:boolean; storageFailed:boolean }; state:'disabled'|'connected'|'connecting'; vehicles:Vehicle[]; unlinkedTrackers?: UnlinkedTracker[]; lastLiveUpdate?: string | null };
 type Lesson = { id:string; plate:string; branchName:string; classCode:string; instructor:string; student:string; started:string; ended:string };
 type Page = { items:Lesson[]; nextBefore:string|null };
@@ -141,13 +141,13 @@ function FleetView({ branch,branches,owner,zones,zoneError }: { branch:string; b
   const zone = zones.find(({ id }) => id === selectedZone);
   const unlinked = fleet?.unlinkedTrackers ?? [];
   const visibleTrackers = unlinked.filter((tracker) => insideZone(tracker.position,zone) && (filter === 'all' ||
-    (filter === 'moving' ? !tracker.stale && (tracker.position?.speed ?? 0) > 0 :
+    (filter === 'moving' ? !tracker.stale && tracker.deviceStatus === 'online' && (tracker.position?.speed ?? 0) > 0 :
       tracker.stale || tracker.deviceStatus === 'offline' || !tracker.position)));
   const trackerPins = visibleTrackers.map((tracker) => ({ ...tracker, id: `tracker:${tracker.id}`, plate: tracker.name }));
   const selectedTracker = unlinked.find(({ id }) => `tracker:${id}` === selected);
   const current = vehicles.find((item) => item.id===selected);
   const visible = vehicles.filter((item) => insideZone(item.position,zone) && (filter==='all' ||
-    (filter==='moving' ? !item.stale && (item.position?.speed ?? 0)>0 : item.linked && (item.stale || item.deviceStatus==='offline' || !item.position))));
+    (filter==='moving' ? !item.stale && item.deviceStatus === 'online' && (item.position?.speed ?? 0)>0 : item.linked && (item.stale || item.deviceStatus==='offline' || !item.position))));
   const selection = [...visible, ...trackerPins];
   const focusedVehicle = current ?? (selectedTracker && { ...selectedTracker, id: selected, plate: selectedTracker.name });
   const mapVehicles = selected && focusedVehicle ? [focusedVehicle] : selection;
@@ -179,7 +179,7 @@ function FleetView({ branch,branches,owner,zones,zoneError }: { branch:string; b
   }
 
   const trackable = [...vehicles, ...unlinked];
-  const active = trackable.filter((item) => item.position?.ignition===true && !item.stale).length;
+  const active = trackable.filter((item) => item.currentIgnition===true).length;
   const stale = [...vehicles.filter((item) => item.linked), ...unlinked]
     .filter((item) => item.stale || item.deviceStatus === 'offline' || !item.position).length;
 
@@ -269,7 +269,7 @@ function FleetView({ branch,branches,owner,zones,zoneError }: { branch:string; b
           <LocalText text="Link tracker" />
         </button></li>;
       })}</ul>
-      {selectedTracker?.position && <PositionFacts point={selectedTracker.position} />}
+      {selectedTracker?.position && <PositionFacts point={selectedTracker.position} currentIgnition={selectedTracker.currentIgnition ?? null} />}
       {selectedTracker && <details key={selectedTracker.id}><summary><LocalText text="Tracker history" /> · {selectedTracker.name}</summary>
         <DateReport path={`${base}/trackers/${selectedTracker.id}`} zones={zones} allowDownloads />
       </details>}
@@ -384,7 +384,7 @@ function VehicleReport({ item,owner,zones,refresh }: { item:Vehicle; owner:boole
       <div><dt><LocalText text={"Opening odometer"} /></dt><dd>{formatMetric(item.startingOdometer,'km')}</dd></div>
       <div><dt><LocalText text={"Tracker status"} /></dt><dd>{item.deviceStatus ?? (item.linked?'Awaiting status':'Tracker not linked')}</dd></div></dl>
     {item.position?.verified === false && <p><LocalText text="Unverified last location" /></p>}
-    {item.position && <details><summary><LocalText text={"Latest position and sensors ·"} /> {formatTime(item.position.at)}</summary><PositionFacts point={item.position} /></details>}
+    {item.position && <details><summary><LocalText text={"Latest position and sensors ·"} /> {formatTime(item.position.at)}</summary><PositionFacts point={item.position} currentIgnition={item.currentIgnition ?? null} /></details>}
     {owner && <form className="gps-controls" onSubmit={(event) => void save(event)}>
       <label className="office-field"><span><LocalText text={"WegaGPS device ID"} /></span><input value={device} inputMode="numeric" pattern="[0-9]{1,20}" maxLength={20}
         placeholder={translateInterface("Enter numeric device ID")} onChange={(event) => setDevice(event.target.value)} /></label>

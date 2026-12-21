@@ -5,7 +5,7 @@ import { LocalText, useLocale } from '../localization/locale';
 import { CalendarDays, CarFront, Check, ClipboardCheck, Clock3, CornerUpRight, Fuel, Gauge, GitFork, Package, Power, Route, ScanLine, Signpost, Truck, Undo2, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { LessonTelemetry } from '../gps/report';
+import { DrivingHistory, LiveDriving } from './driving-periods';
 import { apiRequest } from '../../lib/api';
 import { BranchPicker, OperationsShell, type WorkspaceAccount } from '../office/operations-shell';
 import { NotebookSession } from './notebook-session';
@@ -207,9 +207,12 @@ function BranchWorkspace({ branch, branchName, account }: { branch: string; bran
           {Boolean(booking.manual) && <p><LocalText text="Recorded from notebook"/> · {booking.actualStart&&slotTime(booking.actualStart)} – {booking.actualEnd&&slotTime(booking.actualEnd)}</p>}
           {canNotebook && !booking.completed && !booking.cancelled && <button type="button" className="dmt-secondary" onClick={()=>setNotebook({booking})}><LocalText text="Record from notebook"/></button>}
           <p>{booking.instructor} · {booking.vehicle} <LocalText text={"· Class"} /> {booking.classCode}</p>
-          {booking.completed ? <><p><LocalText text={"Score"} /> {booking.score===null?translateInterface('Not recorded'):`${booking.score}/100`} · {booking.topics?.join(', ')}</p>{booking.comments && <p>{booking.comments}</p>}{(account.role==='owner' || account.role==='instructor') && <LessonTelemetry id={booking.id} />}</> :
+          {booking.completed ? <><p><LocalText text={"Score"} /> {booking.score===null?translateInterface('Not recorded'):`${booking.score}/100`} · {booking.topics?.join(', ')}</p>{booking.comments && <p>{booking.comments}</p>}{(account.role==='owner' || account.role==='instructor') && <DrivingHistory booking={booking} />}</> :
             !booking.cancelled && Boolean(booking.canScan) && (account.role === 'owner' || account.id === booking.instructorId) && <>
-              <button type="button" className="button-primary" disabled={busy} onClick={() => setAttendance(attendance?.id === booking.id ? undefined : booking)}>
+              {(!booking.started || !!booking.periods?.length) && <LiveDriving booking={booking} topics={data.topicsByClass[booking.classCode]??[]} busy={busy}
+                blocked={data.bookings.some(other=>other.id!==booking.id && (other.vehicleId===booking.vehicleId || other.instructorId===booking.instructorId) && other.periods?.some(period=>!period.endedAt))}
+                onAction={body=>void run(async()=>{await apiRequest(`/staff/training/bookings/${booking.id}/driving`,{body});await refresh();},'Driving record saved.')}/>}
+              {Boolean(booking.started && !booking.periods?.length) && <><button type="button" className="button-primary" disabled={busy} onClick={() => setAttendance(attendance?.id === booking.id ? undefined : booking)}>
                 <ScanLine size={18} /> {translateInterface(attendance?.id === booking.id ? 'Close scanner' : booking.started ? 'Scan student ID to finish' : 'Scan student ID to start')}
               </button>
               {attendance?.id === booking.id && <RecordAttendance booking={booking} topics={data.topicsByClass[booking.classCode] ?? []} busy={busy} onSubmit={(body) => void run(async () => {
@@ -217,7 +220,7 @@ function BranchWorkspace({ branch, branchName, account }: { branch: string; bran
                 setConfirmation({ student: booking.student, finished: Boolean(booking.started) });
                 setAttendance(undefined);
                 await refresh();
-              }, booking.started ? 'Lesson completed.' : 'Attendance recorded. Lesson started.')} />}
+              }, booking.started ? 'Lesson completed.' : 'Attendance recorded. Lesson started.')} />}</>}
             </>}
         </article>)}
       </section>}
