@@ -184,7 +184,7 @@ export class VehicleHandover {
 
   async fleetLinks(actor: StaffIdentity, branch: string, id: string, expense: string) {
     await this.expenseAccess(actor, branch, id);
-    if (actor.role !== 'front_desk' && actor.role !== 'owner') throw new ForbiddenException('Front desk access is required.');
+    if (actor.role === 'instructor') throw new ForbiddenException('Office staff access is required.');
     const [rows] = await this.connections.mysql.execute<RowDataPacket[]>(`
       SELECT 'fuel' AS kind,f.id,DATE_FORMAT(f.filled_on,'%Y-%m-%d') AS recordedOn,CONCAT(f.litres,' L') AS detail
       FROM vehicle_handover_expenses e JOIN vehicle_handovers h ON h.id=e.handover_id

@@ -51,7 +51,7 @@ export function OperationsShell({ account, title, description, tools, children, 
   const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState('');
   const baseLinks = account?.role === 'owner' ? links : account && account.role !== 'instructor' ? links.slice(0, -1) : links.slice(0, 3);
-  const canCollect = account?.role === 'owner' || account?.role === 'front_desk';
+  const canCollect = account && account.role !== 'instructor';
   const roleLinks = baseLinks.flatMap((link) => canCollect && link.href === '/office/registration'
     ? [link, { href: '/office/payments', label: 'Payments', Icon: ReceiptText }] : [link]);
   const allowedLinks = [...roleLinks,
@@ -66,8 +66,8 @@ export function OperationsShell({ account, title, description, tools, children, 
     ...(account?.role === 'owner' ? [{ href:'/staff/feedback',label:'Student feedback',Icon:MessageSquareText }] : []),
     ...(account?.role === 'owner' ? [{ href: '/staff/sms', label: 'SMS centre', Icon: MessageSquareText }] : []),
   ];
-  const primary = account?.role === 'front_desk' ? ['/staff', '/office/registration', '/office/payments'] :
-    account?.role === 'main_office' || account?.role === 'owner' ? ['/staff', '/office/registration', '/staff/training'] :
+  const primary = account?.role === 'front_desk' || account?.role === 'main_office' ? ['/staff', '/office/registration', '/office/payments'] :
+    account?.role === 'owner' ? ['/staff', '/office/registration', '/staff/training'] :
     ['/staff', '/staff/training', '/staff/vehicles'];
   const initials = account?.displayName.trim().split(/\s+/).slice(0, 2).map((part) => Array.from(part)[0]).join('');
 

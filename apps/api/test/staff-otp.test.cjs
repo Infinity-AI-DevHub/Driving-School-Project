@@ -139,19 +139,25 @@ test('migration and real staff repository enforce new staff contact and password
     const { config } = require('../dist/infrastructure/config');
     const { NestFactory } = require('@nestjs/core');
     const { StaffModule } = require('../dist/staff/staff.module');
+    const { RegistrationModule } = require('../dist/registration/registration.module');
+    const { FleetModule } = require('../dist/fleet/fleet.module');
     const { InfrastructureModule } = require('../dist/infrastructure/infrastructure.module');
     const { Connections } = require('../dist/infrastructure/connections');
     const originalUrl=config.DATABASE_URL;
+    const originalSms=config.SMS_PROVIDER;
+    const originalSmtpPassword=config.STAFF_OTP_SMTP_PASSWORD;
     config.DATABASE_URL=uri.toString();
+    config.SMS_PROVIDER='disabled';
+    config.STAFF_OTP_SMTP_PASSWORD=undefined;
     let app;
     try {
-      app=await NestFactory.create({module:class StaffTestModule{},imports:[InfrastructureModule,StaffModule]},{logger:false,abortOnError:false});
+      app=await NestFactory.create({module:class StaffTestModule{},imports:[InfrastructureModule,StaffModule,RegistrationModule,FleetModule]},{logger:false,abortOnError:false});
       const connection=app.get(Connections);
       await connection.connectRedis();
       let deliveredCode;
       app.get(StaffOtpDelivery).send=async (_email,_mobile,code)=>{deliveredCode=code;};
       let invitation;
-      app.get(CredentialsDelivery).staff=async (email,mobile,password)=>{invitation={email,mobile,password};return {smsStatus:'accepted',emailStatus:'accepted'};};
+      app.select(StaffModule).get(CredentialsDelivery,{strict:true}).staff=async (email,mobile,password)=>{invitation={email,mobile,password};return {smsStatus:'accepted',emailStatus:'accepted'};};
       await app.listen(0,'127.0.0.1');
       const url=await app.getUrl();
       const request=(path,body,cookie)=>fetch(url+'/staff/'+path,{
@@ -186,7 +192,7 @@ test('migration and real staff repository enforce new staff contact and password
       assert.equal((await request('profile-photo',{jpeg:jpeg.toString('base64')},cookie)).status,204);
       assert.equal((await request('me',null,cookie)).status,200);
       const branch = await repo.createBranch('Assigned branch', owner.id);
-      await repo.createBranch('Other branch', owner.id);
+      const otherBranch = await repo.createBranch('Other branch', owner.id);
       const attendanceRequest = (path, body, auth) => fetch(url+'/attendance/'+path,{
         method:'POST',headers:{Origin:config.WEB_ORIGIN,'Content-Type':'application/json',...(auth&&{Cookie:auth})},body:JSON.stringify(body)
       });
@@ -242,6 +248,35 @@ test('migration and real staff repository enforce new staff contact and password
         const attendance = await fetch(url+'/attendance/status',{headers:{Cookie:staffCookie}});
         assert.equal(attendance.status,200);
         assert.deepEqual(await attendance.json(),{working:false});
+        if (role === 'main_office') {
+          const call = (path, body, auth=staffCookie) => fetch(url+path, {
+            method:body===undefined?'GET':'POST', headers:{Origin:config.WEB_ORIGIN,'Content-Type':'application/json',Cookie:auth},
+            ...(body!==undefined&&{body:JSON.stringify(body)})
+          });
+          const desk = `/branches/${branch.id}/front-desk`;
+          const outside = `/branches/${otherBranch.id}/front-desk`;
+          const enquiry = {id:randomUUID(),fullName:'Test learner',mobile:'0700000000',channel:'Walk-in',notes:''};
+          assert.equal((await call(`${desk}/enquiries`,enquiry)).status,204);
+          assert.equal((await call(`${outside}/enquiries`,{...enquiry,id:randomUUID()})).status,403);
+          assert.equal((await call(`${desk}/cashier/learners`)).status,200);
+          assert.equal((await call(`${outside}/cashier/learners`)).status,403);
+          const [learner] = await db.execute(`INSERT INTO learner_registrations (branch_id,request_id,request_hash,registered_on,full_name,vehicle_classes,application,created_by,created_at) VALUES (?,?,?,UTC_DATE(),'Test learner','B',?,?,UTC_TIMESTAMP())`,
+            [branch.id,randomUUID(),'a'.repeat(64),JSON.stringify({pricing:{label:'Fixture',total:10000},personalPhone:'0700000000',theoryMedium:'en'}),account.id]);
+          const registrationId = String(learner.insertId);
+          const registration = `/branches/${branch.id}/registrations/${registrationId}`;
+          assert.equal((await call(`${registration}/card`,{})).status,201);
+          assert.equal((await call(`${registration}/dmt`)).status,200);
+          assert.equal((await call(`${desk}/learners/${registrationId}/payments`,{id:randomUUID(),kind:'Deposit',method:'Cash',amount:'500',cashReceived:'500',reference:''})).status,201);
+          assert.equal((await call(`${desk}/learners/${registrationId}/student-account`,{password:'S!2345'})).status,200);
+          const vehicle = {id:randomUUID(),plate:'TEST-MAIN-OFFICE',make:'Fixture',model:'Training',vehicleClass:'B',fuelType:'Petrol',startingOdometer:100};
+          const fleet = `/branches/${branch.id}/fleet`;
+          assert.equal((await call(fleet,vehicle)).status,403);
+          assert.equal((await call(fleet,vehicle,cookie)).status,201);
+          const job = {id:randomUUID(),kind:'Repair',description:'Test repair',dueDate:'2026-12-21'};
+          assert.equal((await call(`${fleet}/${vehicle.id}/maintenance`,job)).status,201);
+          assert.equal((await call(`${fleet}/${vehicle.id}/fuel`,{id:randomUUID(),filledOn:'2026-12-21',odometer:110,litres:'2',totalCost:'500'})).status,201);
+          assert.equal((await call(`/branches/${otherBranch.id}/fleet/${vehicle.id}/maintenance`,{...job,id:randomUUID()})).status,403);
+        }
         if (role === 'front_desk') {
           const resetPassword = 'R!2345';
           const resetPath = `accounts/${account.id}/temporary-password`;
@@ -290,6 +325,8 @@ test('migration and real staff repository enforce new staff contact and password
     } finally {
       if (app) await app.close();
       config.DATABASE_URL=originalUrl;
+      config.SMS_PROVIDER=originalSms;
+      config.STAFF_OTP_SMTP_PASSWORD=originalSmtpPassword;
     }
 
   } finally {

@@ -260,7 +260,7 @@ function HandoverBranch({ account, branch }: { account: Account; branch: string 
               </button>
             </> : <AttendanceScanner onCode={captureEmployee} prompt="Point the camera at the driver’s digital employee ID." />)}
           </>}
-          {Boolean(item.released) && <HandoverExpenses endpoint={`${endpoint}/${item.id}/expenses`} canLink={account.role === 'front_desk' || account.role === 'owner'} />}
+          {Boolean(item.released) && <HandoverExpenses endpoint={`${endpoint}/${item.id}/expenses`} canLink={account.role !== 'instructor'} />}
         </article>;
         })}
       </section>}

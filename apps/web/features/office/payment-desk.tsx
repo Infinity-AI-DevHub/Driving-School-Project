@@ -26,8 +26,8 @@ export function PaymentDesk() {
       try {
         const staff = await apiRequest<WorkspaceAccount>('/staff/me', undefined, controller.signal);
         setAccount(staff);
-        if (staff.role !== 'front_desk' && staff.role !== 'owner') {
-          setError('The payment desk is available to front-desk officers and owners.');
+        if (staff.role === 'instructor') {
+          setError('The payment desk is available to front desk, main office and owner accounts.');
           return;
         }
         const items = await apiRequest<Branch[]>('/staff/branches', undefined, controller.signal);

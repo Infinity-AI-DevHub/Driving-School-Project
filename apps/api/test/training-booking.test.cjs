@@ -57,6 +57,8 @@ test('practical bookings enforce package allowance, availability and contextual 
     }
     const owner = await staff('owner');
     const office = await staff('front_desk');
+    const mainOffice = await staff('main_office');
+    const outsideMainOffice = await staff('main_office', otherBranch);
     const outsider = await staff('front_desk', otherBranch);
     const instructor = await staff('instructor');
     const otherInstructor = await staff('instructor');
@@ -183,10 +185,11 @@ test('practical bookings enforce package allowance, availability and contextual 
       const fuel = randomUUID();
       await db.execute(`INSERT INTO fleet_fuel (id,vehicle_id,filled_on,odometer,litres,total_cost,created_by,created_at)
         VALUES (?,?,UTC_DATE(),1,4.5,1500.50,?,UTC_TIMESTAMP())`, [fuel,vehicle,office.id]);
-      assert.deepEqual((await handovers.fleetLinks(office, branch, request.id, expense.id)).map(({ id }) => id), [fuel]);
+      assert.deepEqual((await handovers.fleetLinks(mainOffice, branch, request.id, expense.id)).map(({ id }) => id), [fuel]);
+      await rejectsStatus(() => handovers.fleetLinks(outsideMainOffice, branch, request.id, expense.id), 403);
       await rejectsStatus(() => handovers.linkFleet(instructor, branch, request.id, expense.id, { kind: 'fuel', record: fuel }), 403);
-      await handovers.linkFleet(office, branch, request.id, expense.id, { kind: 'fuel', record: fuel });
-      await handovers.linkFleet(office, branch, request.id, expense.id, { kind: 'fuel', record: fuel });
+      await handovers.linkFleet(mainOffice, branch, request.id, expense.id, { kind: 'fuel', record: fuel });
+      await handovers.linkFleet(mainOffice, branch, request.id, expense.id, { kind: 'fuel', record: fuel });
       assert.equal((await handovers.expenses(office, branch, request.id))[0].fleetRecord, fuel);
       await rejectsStatus(() => handovers.returned(office, branch, request.id, officeId), 409);
       await handovers.returned(office, branch, request.id, employee);
@@ -244,18 +247,19 @@ test('practical bookings enforce package allowance, availability and contextual 
     await fleet.remove(null,pending,owner.id);
     assert.ok(!(await fleet.list(null)).some(({id})=>id===pending));
 
-    // A front desk officer records a historical group notebook session in one transaction.
+    // Main office staff record a historical group notebook session in one transaction.
     const notebookLearners=[await register(),await register()];
     for(const id of notebookLearners) await pass(id);
     const manualStart=new Date(Date.now()-3*3600_000);manualStart.setUTCSeconds(0,0);
     const at=minutes=>new Date(manualStart.getTime()+minutes*60_000).toISOString();
     const manual={id:randomUUID(),branch,instructor:instructor.id,vehicle:shared,startsAt:at(0),entries:notebookLearners.map((id,index)=>({registrationId:id,startedAt:at(0),completedAt:at(40),periods:[{id:randomUUID(),topic:'Updated motorcycle curriculum',startedAt:at(index*10),completedAt:at(index*10+5),comments:''},{id:randomUUID(),topic:'Updated motorcycle curriculum',startedAt:at(index*10+20),completedAt:at(index*10+25),comments:''}],topics:['Updated motorcycle curriculum'],score:index?null:82,comments:'Notebook fixture'}))};
     await rejectsStatus(()=>service.recordManual(outsider,manual),403);
+    await rejectsStatus(()=>service.recordManual(outsideMainOffice,manual),403);
     await rejectsStatus(()=>service.recordManual(instructor,manual),403);
     const overlapping={...manual,entries:[manual.entries[0],{...manual.entries[1],startedAt:at(0),periods:[{...manual.entries[1].periods[0],startedAt:at(1),completedAt:at(4)}]}]};
     await rejectsStatus(()=>service.recordManual(office,overlapping),409);
-    await service.recordManual(office,manual);
-    await service.recordManual(office,manual);
+    await service.recordManual(mainOffice,manual);
+    await service.recordManual(mainOffice,manual);
     assert.equal((await service.student(notebookLearners[0])).bookings[0].periods.length,2);
     const [[manualCount]]=await db.execute('SELECT COUNT(*) AS n FROM training_manual_entries WHERE session_id=?',[manual.id]);assert.equal(Number(manualCount.n),2);
     assert.equal((await service.student(notebookLearners[0])).plan[0].remaining,0);

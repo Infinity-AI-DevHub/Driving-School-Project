@@ -93,7 +93,7 @@ class FleetController {
     const actor = await this.auth.getIdentity(sessionToken(request));
     parse(fleetId, branchId);
     if (actor.role === 'owner') return actor;
-    if (!actor.branchIds.includes(branchId) || actor.role === 'instructor' || (write && actor.role !== 'front_desk')) {
+    if (!actor.branchIds.includes(branchId) || actor.role === 'instructor') {
       throw new ForbiddenException('You do not have access to this branch operation');
     }
     return actor;

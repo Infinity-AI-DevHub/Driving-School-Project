@@ -58,7 +58,8 @@ test('registration and cards enforce branch and role boundaries and tolerate ret
     assert.equal((await request(endpoint, { method: 'POST', cookie: mainOffice, body: { ...application, fullName: 'Changed' } })).status, 409);
     const cardEndpoint = `${endpoint}/${registration.id}/card`;
     assert.equal((await request(cardEndpoint, { cookie: mainOffice })).status, 404);
-    assert.equal((await request(cardEndpoint, { method: 'POST', cookie: mainOffice })).status, 403);
+    assert.equal((await request(cardEndpoint, { method: 'POST', cookie: mainOffice })).status, 201);
+    assert.equal((await request(`${unrelated}/${registration.id}/card`, { method: 'POST', cookie: mainOffice })).status, 403);
     assert.equal((await request(`${unrelated}/${registration.id}/card`, { method: 'POST', cookie: frontDesk })).status, 403);
     const cards = await Promise.all([1, 2].map(async () => {
       const response = await request(cardEndpoint, { method: 'POST', cookie: frontDesk });

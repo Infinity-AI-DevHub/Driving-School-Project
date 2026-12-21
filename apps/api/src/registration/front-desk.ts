@@ -395,12 +395,12 @@ export class FrontDeskRecords {
 export class FrontDeskController {
   constructor(private readonly auth: StaffAuth, private readonly records: FrontDeskRecords) {}
 
-  private async access(request: IncomingMessage, branch: string, operation: boolean | 'cashier' | 'documents' = false) {
-    if (operation === true || operation === 'documents') verifyOrigin(request);
+  private async access(request: IncomingMessage, branch: string, write = false) {
+    if (write) verifyOrigin(request);
     parse(z.uuid(), branch);
     const actor = await this.auth.getIdentity(sessionToken(request));
     if (actor.role !== 'owner' && (!actor.branchIds.includes(branch) ||
-      (actor.role !== 'front_desk' && (actor.role !== 'main_office' || (operation && operation !== 'documents'))))) {
+      actor.role === 'instructor')) {
       throw new ForbiddenException('This branch operation is outside your access.');
     }
     return actor.id;
@@ -409,7 +409,7 @@ export class FrontDeskController {
   @Get('cashier/learners')
   @Header('Cache-Control', 'no-store')
   async cashierLearners(@Req() request: IncomingMessage, @Param('branch') branch: string, @Query() query: unknown) {
-    await this.access(request, branch, 'cashier');
+    await this.access(request, branch);
     return this.records.cashierLearners(branch, parse(cashierQuery, query));
   }
 
@@ -454,13 +454,13 @@ export class FrontDeskController {
   @Post('learners/:id/checklist')
   @HttpCode(204)
   async checklist(@Req() request: IncomingMessage, @Param('branch') branch: string, @Param('id') id: string, @Body() body: unknown) {
-    await this.records.updateChecklist(branch,parse(registrationIdSchema,id),await this.access(request,branch,'documents'),parse(checklistInput,body));
+    await this.records.updateChecklist(branch,parse(registrationIdSchema,id),await this.access(request,branch,true),parse(checklistInput,body));
   }
 
   @Post('learners/:id/application')
   @HttpCode(204)
   async upload(@Req() request: IncomingMessage, @Param('branch') branch: string, @Param('id') id: string, @Body() body: unknown) {
-    await this.records.saveSignedPage(branch,parse(registrationIdSchema,id),await this.access(request,branch,'documents'),parse(signedInput,body));
+    await this.records.saveSignedPage(branch,parse(registrationIdSchema,id),await this.access(request,branch,true),parse(signedInput,body));
   }
 
   @Get('learners/:id/application/:page')
@@ -473,7 +473,7 @@ export class FrontDeskController {
   @Post('learners/:id/evidence')
   @HttpCode(204)
   async saveEvidence(@Req() request: IncomingMessage, @Param('branch') branch:string,@Param('id') id:string,@Body() body:unknown) {
-    await this.records.saveEvidence(branch,parse(registrationIdSchema,id),await this.access(request,branch,'documents'),parse(evidenceInput,body));
+    await this.records.saveEvidence(branch,parse(registrationIdSchema,id),await this.access(request,branch,true),parse(evidenceInput,body));
   }
 
   @Get('learners/:id/evidence/:type/:page')

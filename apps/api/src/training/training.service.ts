@@ -351,7 +351,7 @@ export class TrainingService {
 
   recordManual(actor:StaffIdentity,input:z.infer<typeof manualSessionSchema>) {
     this.checkBranch(actor,input.branch,true);
-    if (actor.role!=='owner' && actor.role!=='front_desk') throw new ForbiddenException('Only the owner or branch front desk can enter notebook lessons.');
+    if (actor.role==='instructor') throw new ForbiddenException('Only the owner or assigned office staff can enter notebook lessons.');
     const sqlTime=(value:string)=>new Date(value).toISOString().slice(0,19).replace('T',' ');
     const start=new Date(input.startsAt).getTime();
     const now=Date.now();

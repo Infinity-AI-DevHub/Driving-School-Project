@@ -99,7 +99,10 @@ export function StaffOverview({ role, name, branches }: { role: StaffRole; name:
     { label: 'Written exams', value: data?.summary.writtenScheduled, note: 'Next 7 calendar days', icon: CalendarDays, href: '/office/registration' },
     { label: 'Practical exams', value: data?.summary.practicalScheduled, note: 'Next 7 calendar days', icon: ClipboardCheck, href: '/office/registration' },
     { label: 'New registrations', value: data && total('registrations'), note: translateInterface('Last {days} days').replace('{days}', String(days)), icon: UsersRound, href: '/office/registration' },
+    { label: 'Cards to issue', value: data?.summary.cardsPending, icon: ClipboardCheck, href: '/office/registration' },
+    { label: 'Keys awaiting release', value: data?.summary.handoversWaiting, icon: KeyRound, href: '/staff/vehicles' },
     practical[2],
+    practical[3],
   ] : practical;
   const periods = data ? chartPeriods(data, metric) : [];
   const max = Math.max(1, ...periods.map(({ value }) => value));
@@ -134,7 +137,14 @@ export function StaffOverview({ role, name, branches }: { role: StaffRole; name:
           <Link className="button-primary" href={`/staff/training?today=1${branchParam}#practical-sessions`}><LocalText text="Lessons today" /></Link>
           <Link className="dmt-secondary" href="/staff/vehicles"><LocalText text="Vehicle checkout" /></Link>
         </> : <>
+          <form action="/office/payments" className="gps-controls">
+            {branch && <input type="hidden" name="branch" value={branch} />}
+            <label className="office-field"><span><LocalText text="Find a student" /></span><input name="search" type="search" maxLength={160} /></label>
+            <button className="button-primary"><LocalText text="Search" /></button>
+          </form>
           <Link className="button-primary" href={`/office/registration?new${branchParam}`}><LocalText text="Register student" /></Link>
+          <Link className="dmt-secondary" href={`/office/payments?${branch ? `branch=${branch}` : ''}`}><LocalText text="Take payment" /></Link>
+          <Link className="dmt-secondary" href={`/staff/vehicles?${branch ? `branch=${branch}` : ''}#scan-employee-id`}><LocalText text="Scan employee ID" /></Link>
           {[
           ['missing', 'Missing documents'], ['arrange', 'Exams to arrange'],
           ['results', 'Results to enter'], ['ready', 'Licences ready'],

@@ -61,13 +61,13 @@ export function RegistrationWorkspace() {
   }, []);
 
   return (
-    <OperationsShell account={session ?? undefined} loading={loading} title={session?.role === 'main_office' ? 'DMT operations' : 'Learner registrations'}
-      description={session?.role === 'main_office' ? 'Track documents, paperwork, exams and licence issuance by branch.' : 'Manage branch applications, student cards and DMT records.'}
+    <OperationsShell account={session ?? undefined} loading={loading} title="Learner registrations"
+      description="Manage branch applications, student cards and DMT records."
       tools={session?.branches.length ? <BranchPicker fixed={session.role === 'front_desk'} branches={session.branches} value={branchId} onChange={setBranchId} /> : undefined}>
       {loading && <p role="status"><LocalText text={"Checking staff access…"} /></p>}
       {error && <div className="staff-error" role="alert">{translateInterface(error)}{signIn && <> <Link href="/login" className="text-link"><LocalText text={"Sign in"} /></Link></>}</div>}
       {session && session.role !== 'instructor' && (session.branches.length ? (
-        <BranchRegistrations key={branchId} branchId={branchId} owner={session.role === 'owner'} canWrite={session.role !== 'main_office'} canManageDmt={session.role !== 'front_desk'} />
+        <BranchRegistrations key={branchId} branchId={branchId} owner={session.role === 'owner'} canWrite canManageDmt={session.role !== 'front_desk'} />
       ) : <p><LocalText text={"No branches are available to this account."} /></p>)}
     </OperationsShell>
   );

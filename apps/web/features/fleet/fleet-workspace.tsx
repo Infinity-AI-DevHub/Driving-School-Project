@@ -69,7 +69,7 @@ export function FleetWorkspace() {
       {!access && !error && <p role="status"><LocalText text={"Checking staff access…"} /></p>}
       {access && access.role !== 'instructor' && (branch ?
         branch === 'unassigned' && access.role === 'owner' ? <PendingFleet branches={access.branches} onSaved={setBranch} /> :
-        <BranchFleet key={branch} branch={branch} branches={access.branches} onBranchChange={setBranch} canWrite={access.role !== 'main_office'} canRegister={access.role === 'owner'} />
+        <BranchFleet key={branch} branch={branch} branches={access.branches} onBranchChange={setBranch} canWrite canRegister={access.role === 'owner'} />
       : <p><LocalText text={"No branches are available to this account."} /></p>)}
     </OperationsShell>
   );

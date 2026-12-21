@@ -140,10 +140,10 @@ export function StaffPortal() {
                   <div className="operations-quick-title"><span className="tile-icon purple"><ClipboardList size={19} /></span><strong>{translateInterface(session.account.role === 'main_office' ? 'Learners and exams' : 'Learner registrations')}</strong><ArrowUpRight size={17} aria-hidden="true" /></div>
                   <p>{t(session.account.role === 'main_office' ? 'Review branch records and manage DMT exams.' : 'Open branch applications and student cards.')}</p>
                 </Link>
-                {session.account.role !== 'main_office' && <Link className="operations-quick-link" href="/office/payments">
+                <Link className="operations-quick-link" href="/office/payments">
                   <div className="operations-quick-title"><span className="tile-icon purple"><ReceiptText size={19} /></span><strong><LocalText text={"Payment desk"} /></strong><ArrowUpRight size={17} aria-hidden="true" /></div>
                   <p><LocalText text={"Collect student payments and print receipts."} /></p>
-                </Link>}
+                </Link>
                 <Link className="operations-quick-link" href="/office/fleet">
                   <div className="operations-quick-title"><span className="tile-icon blue"><CarFront size={19} /></span><strong><LocalText text={"Fleet"} /></strong><ArrowUpRight size={17} aria-hidden="true" /></div>
                   <p><LocalText text={"View vehicles, upcoming service and fuel history."} /></p>

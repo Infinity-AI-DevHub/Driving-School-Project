@@ -62,7 +62,7 @@ function BranchWorkspace({ branch, branchName, account }: { branch: string; bran
   const [confirmation, setConfirmation] = useState<{ student: string; finished: boolean }>();
   const [attendance, setAttendance] = useState<Booking>();
   const [notebook,setNotebook]=useState<{booking?:Booking}>();
-  const canNotebook=account.role==='owner'||account.role==='front_desk';
+  const canNotebook=account.role!=='instructor';
   const office = account.role !== 'instructor';
   const [view, setView] = useState<'schedule' | 'availability' | 'learners'>(() =>
     office && typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('learner') ? 'learners' : 'schedule');

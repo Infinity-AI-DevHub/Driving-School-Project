@@ -46,9 +46,9 @@ test('fleet permissions, maintenance state and fuel records', async () => {
     const path = `${base}/${vehicle.id}`;
     const job = { id: randomUUID(), kind: 'Repair', description: 'Fixture repair', dueDate: '2026-12-12' };
     const fuel = { id: randomUUID(), filledOn: '2026-12-05', odometer: 2100, litres: '15.250', totalCost: '5000.00', receiptReference: 'F-001' };
-    assert.equal((await request(`${path}/maintenance`, { method: 'POST', cookie: frontDesk, body: job })).status, 201);
+    assert.equal((await request(`${path}/maintenance`, { method: 'POST', cookie: mainOffice, body: job })).status, 201);
     assert.equal((await request(`${path}/fuel`, { method: 'POST', cookie: frontDesk, body: { ...fuel, odometer: 1999 } })).status, 400);
-    const competing = await Promise.all([1, 2].map(() => request(`${path}/fuel`, { method: 'POST', cookie: frontDesk, body: fuel })));
+    const competing = await Promise.all([frontDesk, mainOffice].map(cookie => request(`${path}/fuel`, { method: 'POST', cookie, body: fuel })));
     assert.deepEqual(competing.map(({ status }) => status).sort(), [201, 409]);
     const update = `${path}/maintenance/${job.id}`;
     assert.equal((await request(update, { method: 'POST', cookie: frontDesk, body: { status: 'In service' } })).status, 201);

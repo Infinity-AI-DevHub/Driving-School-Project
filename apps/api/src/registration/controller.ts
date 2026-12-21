@@ -151,7 +151,7 @@ export class RegistrationController {
       await this.registrations.assertBranchExists(branchId);
       return actor;
     }
-    if (!actor.branchIds.includes(branchId) || actor.role === 'instructor' || (requiredRole && actor.role !== requiredRole)) {
+    if (!actor.branchIds.includes(branchId) || actor.role === 'instructor' || (requiredRole && actor.role !== requiredRole && actor.role !== 'main_office')) {
       throw new ForbiddenException('You do not have access to this branch operation');
     }
     return actor;
