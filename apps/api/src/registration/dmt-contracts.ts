@@ -5,8 +5,9 @@ const examDate = z.iso.date().refine((value) => value >= '1900-01-01');
 const attempt = z.object({
   date: examDate,
   result: z.enum(['Scheduled', 'Passed', 'Failed', 'Absent', 'Cancelled']),
+  reason: z.string().trim().min(1).max(1000).optional(),
   marks: z.number().min(0).max(100).optional(),
-}).strict().refine((value) => value.marks === undefined || ['Passed','Failed'].includes(value.result), 'Marks require a recorded result.');
+}).strict().refine((value) => value.marks === undefined || ['Passed','Failed'].includes(value.result), 'Marks require a recorded result.').refine(value => !value.reason || ['Failed','Absent','Cancelled'].includes(value.result), 'Reason requires an unsuccessful outcome.');
 
 const attempts = z.array(attempt).max(30).refine(
   (rows) => new Set(rows.map(({ date }) => date)).size === rows.length,

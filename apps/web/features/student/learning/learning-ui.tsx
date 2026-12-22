@@ -267,7 +267,7 @@ export function LearningUi({ student, refreshAccess }: { student: StudentProfile
   }
 
   const studyTitle = tab === 'theory' ? t.readingMaterials : tab === 'instructions' ? instructionLabels[medium] : tab === 'signs' ? referenceLabels[medium] : data?.categories?.find(({id}) => tab === `custom-${id}`)?.title ?? t.readingMaterials;
-  if (student.learning.mode === 'passed' || blocked) return <section className="card detail-card"><h1>DMT written exam</h1><ExamAttempts title="Written exam" attempts={student.exams.written} /></section>;
+  if (student.learning.mode === 'passed' || blocked) return <section className="card detail-card"><h1>DMT written exam</h1><ExamAttempts title="Written exam" attempts={student.exams.written} retestOn={student.exams.retestOn} /></section>;
 
   return (
     <div className="learning-workspace" lang={student.learning.medium}>
@@ -404,7 +404,7 @@ export function LearningUi({ student, refreshAccess }: { student: StudentProfile
               })}
             </div>
           </section>}
-          <ExamAttempts title={student.learning.medium === 'si' ? 'නිල ලිඛිත පරීක්ෂණය' : student.learning.medium === 'ta' ? 'உத்தியோகபூர்வ எழுத்துத் தேர்வு' : 'Official written exam'} attempts={student.exams.written} medium={student.learning.medium} />
+          <ExamAttempts title={student.learning.medium === 'si' ? 'නිල ලිඛිත පරීක්ෂණය' : student.learning.medium === 'ta' ? 'உத்தியோகபூர்வ எழுத்துத் தேர்வு' : 'Official written exam'} attempts={student.exams.written} medium={student.learning.medium} retestOn={student.exams.retestOn} />
         </>}
       {student.learning.mode === 'study' && <a className="text-link learning-credits" href="/road-signs/credits.html">{creditLabels[student.learning.medium]}</a>}
     </div>

@@ -7,7 +7,7 @@ import { DmtUpdateOptions,type DmtSubmissionOptions } from './dmt-updates';
 
 const outcomes = ['Scheduled', 'Passed', 'Failed', 'Absent', 'Cancelled'] as const;
 type Outcome = typeof outcomes[number];
-type Attempt = { date: string; result: Outcome; marks?: number };
+type Attempt = { date: string; result: Outcome; marks?: number; reason?: string };
 type AttemptField = Attempt & { key: number };
 
 export type DmtDetails = {
@@ -42,7 +42,7 @@ function AttemptFields({ legend, attempts, onChange }: {
           </label>
           <label className="office-field"><span>{legend} <LocalText text={"result"} /> {index + 1}</span>
             <select value={attempt.result} onChange={(event) => {
-              onChange(attempts.map((item) => item.key === attempt.key ? { ...item, result: event.target.value as Outcome, marks: ['Passed','Failed'].includes(event.target.value) ? item.marks : undefined } : item));
+              onChange(attempts.map((item) => item.key === attempt.key ? { ...item, result: event.target.value as Outcome, marks: ['Passed','Failed'].includes(event.target.value) ? item.marks : undefined, reason: ['Failed','Absent','Cancelled'].includes(event.target.value) ? item.reason : undefined } : item));
             }}>
               {outcomes.map((outcome) => <option key={outcome}>{outcome}</option>)}
             </select>
@@ -52,6 +52,9 @@ function AttemptFields({ legend, attempts, onChange }: {
               const marks = event.target.value === '' ? undefined : Number(event.target.value);
               onChange(attempts.map((item) => item.key === attempt.key ? { ...item, marks } : item));
             }} />
+          </label>}
+          {['Failed','Absent','Cancelled'].includes(attempt.result) && <label className="office-field"><span><LocalText text="Result reason (optional)" /></span>
+            <textarea maxLength={1000} value={attempt.reason ?? ''} onChange={event => onChange(attempts.map(item => item.key === attempt.key ? { ...item, reason: event.target.value } : item))} />
           </label>}
           <button type="button" className="dmt-secondary" aria-label={`Remove ${legend.toLowerCase()} attempt ${index + 1}`}
             onClick={() => onChange(attempts.filter(({ key }) => key !== attempt.key))}><LocalText text={"Remove"} /></button>
@@ -98,7 +101,7 @@ export function DmtEditor({ record, learnerName, busy, onSave, onClose, onSendSm
       event.preventDefault();
       const values = new FormData(event.currentTarget);
       const text = (key: string) => String(values.get(key) ?? '').trim() || null;
-      const exams = (items: AttemptField[]) => items.map(({ date, result, marks }) => ({ date, result, ...(marks !== undefined && { marks }) }));
+      const exams = (items: AttemptField[]) => items.map(({ date, result, marks, reason }) => ({ date, result, ...(marks !== undefined && { marks }), ...(reason?.trim() && { reason: reason.trim() }) }));
       onSave({
         revision: record.revision,
         ...options,

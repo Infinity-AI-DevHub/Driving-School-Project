@@ -1,4 +1,4 @@
-export type ExamAttempt = { date: string; result: 'Scheduled' | 'Passed' | 'Failed' | 'Absent' | 'Cancelled' };
+export type ExamAttempt = { date: string; result: 'Scheduled' | 'Passed' | 'Failed' | 'Absent' | 'Cancelled'; marks?: number; reason?: string };
 
 export type StudentProfile = {
   name: string;

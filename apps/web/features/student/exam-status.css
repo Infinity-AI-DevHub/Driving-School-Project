@@ -1,0 +1,11 @@
+.student-exam-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 9px; }
+.student-exam-attempt { padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; display: grid; gap: 7px; overflow-wrap: anywhere; }
+.student-exam-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.student-exam-attempt p { margin: 0; }
+.student-exam-status { padding: 4px 9px; border-radius: 20px; background: #ece7f6; color: #4e3875; font-size: .85rem; }
+.student-exam-attempt[data-result="Scheduled"] { border-color: #dacbf6; }
+.student-exam-countdown { font-size: 1.2rem; color: #7750c0; }
+.student-exam-attempt[data-result="Passed"] .student-exam-status { color: #13623e; background: #dcf5e4; }
+.student-exam-attempt[data-result="Failed"] .student-exam-status { color: #a52c32; background: #ffe4e5; }
+.student-exam-attempt[data-result="Absent"] .student-exam-status,
+.student-exam-attempt[data-result="Cancelled"] .student-exam-status { color: #87560f; background: #fff0d5; }

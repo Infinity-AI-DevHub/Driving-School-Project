@@ -117,9 +117,10 @@ export function UserManagement() {
 
   function saveStudent(record: Student, values: FormData) {
     void run(async () => {
-      const updated = await apiRequest<Pick<Student, 'id' | 'fullName' | 'initialsName' | 'mobile' | 'email'>>(`/staff/students/${record.id}`, { body: {
+      const updated = await apiRequest<(Pick<Student, 'id' | 'fullName' | 'initialsName' | 'mobile' | 'email'> & {status:string})>(`/staff/students/${record.id}`, { body: {
         fullName: values.get('fullName'), initialsName: values.get('initialsName'), email: values.get('email'), mobile: values.get('mobile'),
       } });
+      if(updated.status==='pending'){setEditor(undefined);setNotice('Change request submitted for admin approval.');return;}
       setDirectory((current) => current && { ...current, students: {
         ...current.students, items: current.students.items.map((item) => item.id === updated.id ? { ...item, ...updated } : item),
       } });
@@ -179,7 +180,7 @@ export function UserManagement() {
         {editor ? <>{editor.kind === 'staff' ?
           <StaffEditor key={editor.record.id} staff={editor.record} branches={directory.branches} own={editor.record.id === directory.owner.id}
             busy={busy} onCancel={() => { setEditor(undefined); setError(''); }} onSave={saveStaff} onReset={resetStaffPassword} /> :
-          <StudentEditor key={editor.record.id} student={editor.record} busy={busy}
+          <StudentEditor key={editor.record.id} student={editor.record} busy={busy} owner={account?.role==='owner'}
             onCancel={() => { setEditor(undefined); setError(''); }} onSave={saveStudent} />}
           <section className="card office-section users-editor">
             <h2><LocalText text="Digital ID photo" /></h2>
@@ -282,8 +283,8 @@ function StaffEditor({ staff, branches, own, busy, onCancel, onSave,onReset }: {
   </form></>;
 }
 
-function StudentEditor({ student, busy, onCancel, onSave }: {
-  student: Student; busy: boolean; onCancel: () => void; onSave: (student: Student, values: FormData) => void;
+function StudentEditor({ student, busy, owner, onCancel, onSave }: {
+  student: Student; busy: boolean; owner:boolean; onCancel: () => void; onSave: (student: Student, values: FormData) => void;
 }) {
   return <form className="card office-section users-editor" onSubmit={(event) => {
     event.preventDefault();
@@ -295,7 +296,7 @@ function StudentEditor({ student, busy, onCancel, onSave }: {
     <label className="office-field"><span><LocalText text={"Name with initials"} /></span><input name="initialsName" defaultValue={student.initialsName} maxLength={160} required /></label>
     <label className="office-field"><span><LocalText text={"Email address"} /></span><input type="email" name="email" defaultValue={student.email} maxLength={254} required /></label>
     <label className="office-field"><span><LocalText text={"Sign-in mobile number"} /></span><input type="tel" name="mobile" defaultValue={mobile(student.mobile)} maxLength={28} required /></label>
-    <div className="users-editor-actions"><button type="submit" className="button-primary" disabled={busy}><LocalText text={"Save changes"} /></button>
+    <div className="users-editor-actions"><button type="submit" className="button-primary" disabled={busy}><LocalText text={owner?"Save changes":"Submit for admin approval"} /></button>
       <button type="button" className="dmt-secondary" disabled={busy} onClick={onCancel}><LocalText text={"Cancel"} /></button></div>
   </form>;
 }

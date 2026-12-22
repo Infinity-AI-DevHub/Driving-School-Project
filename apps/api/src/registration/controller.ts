@@ -1,3 +1,4 @@
+import { RegistrationChanges, registrationChanges } from './record-changes';
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Header, Param, Post, Query, Req } from '@nestjs/common';
 import { z } from 'zod';
 import type { IncomingMessage } from 'node:http';
@@ -23,6 +24,7 @@ export class RegistrationController {
     private readonly cases: DmtCases,
     private readonly updates:DmtUpdates,
     private readonly learning: LearningService,
+    private readonly changes: RegistrationChanges,
   ) {}
 
   @Get()
@@ -59,6 +61,34 @@ export class RegistrationController {
       throw new BadRequestException(parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`));
     }
     return this.registrations.create(branchId, actor.id, parsed.data);
+  }
+
+  @Get('change-requests') @Header('Cache-Control','no-store')
+  async pendingChanges(@Req() request:IncomingMessage,@Param('branchId') branch:string) {
+    return this.changes.pending(await this.authorize(request,branch),branch);
+  }
+
+  @Post('change-requests/:requestId') @Header('Cache-Control','no-store')
+  async reviewChange(@Req() request:IncomingMessage,@Param('branchId') branch:string,@Param('requestId') id:string,@Body() body:unknown) {
+    verifyOrigin(request);
+    return this.changes.review(await this.authorize(request,branch),branch,parse(z.uuid(),id),parse(z.object({approve:z.boolean()}).strict(),body).approve);
+  }
+
+  @Get(':id/details') @Header('Cache-Control','no-store')
+  async details(@Req() request:IncomingMessage,@Param('branchId') branch:string,@Param('id') id:string) {
+    return this.changes.read(await this.authorize(request,branch),branch,parse(registrationIdSchema,id));
+  }
+
+  @Post(':id/details') @Header('Cache-Control','no-store')
+  async changeDetails(@Req() request:IncomingMessage,@Param('branchId') branch:string,@Param('id') id:string,@Body() body:unknown) {
+    verifyOrigin(request);
+    return this.changes.submit(await this.authorize(request,branch),parse(registrationIdSchema,id),parse(registrationChanges,body),branch);
+  }
+
+  @Post(':id/delete') @Header('Cache-Control','no-store')
+  async deleteRegistration(@Req() request:IncomingMessage,@Param('branchId') branch:string,@Param('id') id:string) {
+    verifyOrigin(request);
+    return this.changes.remove(await this.authorize(request,branch),branch,parse(registrationIdSchema,id));
   }
 
   @Get(':id/card')

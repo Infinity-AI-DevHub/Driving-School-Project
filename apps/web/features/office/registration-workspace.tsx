@@ -14,6 +14,7 @@ import { DmtEditor, type DmtRecord, type ExamNotice } from './dmt-record';
 import { StudentCard, type StudentCardData } from './student-card';
 import { lkr, type Catalog } from '../pricing/catalog';
 import { EnquiryDesk, LearnerDeskRecord, type Enquiry } from './front-desk-records';
+import { RegistrationDetails, RegistrationReviews } from './registration-details';
 import { TraineeApplication } from './trainee-application';
 
 type Branch = { id: string; name: string };
@@ -92,6 +93,8 @@ function BranchRegistrations({ branchId, canWrite, canManageDmt, owner }: { owne
   const [draft, setDraft] = useState<{ requestId: string; enquiryId?: string; values: Record<string, string> }>();
   const [draftLoaded, setDraftLoaded] = useState(false);
   const [enquiry, setEnquiry] = useState<Enquiry>();
+  const [details, setDetails] = useState<Registration>();
+  const [reviews, setReviews] = useState(false);
   const [deskRecord, setDeskRecord] = useState<Registration>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -225,13 +228,13 @@ function BranchRegistrations({ branchId, canWrite, canManageDmt, owner }: { owne
     <div className="office-form">
       {error && <p className="staff-error" role="alert">{translateInterface(error)}</p>}
       {message && <p className="office-notice" role="status">{message}</p>}
-      {canWrite && !creating && !draft && !deskRecord && !report && !dmt && <EnquiryDesk endpoint={`/branches/${branchId}/front-desk/enquiries`} onConvert={(item) => {
+      {canWrite && !creating && !draft && !deskRecord && !report && !dmt && !details && !reviews && <EnquiryDesk endpoint={`/branches/${branchId}/front-desk/enquiries`} onConvert={(item) => {
         requestId.current = crypto.randomUUID();
         setEnquiry(item);
         setCard(null);
         setCreating(true);
       }} />}
-      {deskRecord ? <LearnerDeskRecord endpoint={`/branches/${branchId}/front-desk/learners/${deskRecord.id}`}
+      {reviews ? <RegistrationReviews endpoint={endpoint+'/change-requests'} onClose={()=>setReviews(false)} onSaved={()=>void apiRequest<Page>(listEndpoint).then(setResults)} /> : details ? <RegistrationDetails endpoint={endpoint+'/'+details.id} owner={owner} onClose={()=>setDetails(undefined)} onSaved={()=>void apiRequest<Page>(listEndpoint).then(setResults)} /> : deskRecord ? <LearnerDeskRecord endpoint={`/branches/${branchId}/front-desk/learners/${deskRecord.id}`}
         reference={deskRecord.reference} branchName={deskRecord.branchName} canWrite={canWrite} onClose={() => setDeskRecord(undefined)} /> : report ? <LearningProgress name={report.name} report={report.data} onClose={() => setReport(null)} /> : dmt ? (
         <>
         <DmtCasePanel key={dmt.caseRecord.workflow.revision} record={dmt.caseRecord} busy={busy} onSave={saveCase}
@@ -266,6 +269,7 @@ function BranchRegistrations({ branchId, canWrite, canManageDmt, owner }: { owne
               setCreating(true);
             }}><FilePlus2 size={17} /> <LocalText text={draft ? "Resume draft" : "New registration"} /></button>
           </div>
+          {owner && <button type="button" className="dmt-secondary" onClick={()=>setReviews(true)}><LocalText text="Student change approvals" /></button>}
           {draft && <button type="button" className="dmt-secondary" disabled={busy} onClick={() => {
             if (!window.confirm(translateInterface('Discard this saved application draft?'))) return;
             void run(async () => {
@@ -307,6 +311,7 @@ function BranchRegistrations({ branchId, canWrite, canManageDmt, owner }: { owne
                       {item.dmt.updatedAt && <> · <LocalText text="Last updated" /> {new Date(item.dmt.updatedAt).toLocaleString('en-LK', { timeZone:'Asia/Colombo' })}</>}
                       {item.dmt.followUpOn && ` · Follow up ${item.dmt.followUpOn}`}</span>}</div>
                   <div className="registration-row-actions">
+                    <button type="button" className="dmt-secondary" onClick={()=>{setCard(null);setDetails(item);}}><LocalText text="View student details" /></button>
                     <button type="button" className="dmt-secondary" onClick={() => { setCard(null); setDeskRecord(item); }}><LocalText text={"Documents & payments"} /></button>
                     <button type="button" className="dmt-secondary" disabled={busy} onClick={() => void run(async () => {
                       const data = await apiRequest<ProgressReport>(`${endpoint}/${item.id}/learning`);

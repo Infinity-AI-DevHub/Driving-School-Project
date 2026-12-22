@@ -10,7 +10,8 @@ import { AssignedBranch, type StaffRole } from '../office/operations-shell';
 import './staff-overview.css';
 
 type Branch = { id: string; name: string };
-type Metric = 'registrations' | 'completed';
+type Metric = 'registrations' | 'recorded' | 'completed';
+const metricLabels: Record<Metric, string> = { registrations: 'Registrations', recorded: 'Records added', completed: 'Completed lessons' };
 type ActivityRow = { branch: string; day: string; metric: Metric; count: number };
 type Overview = {
   first: string; today: string; days: number; activity: ActivityRow[];
@@ -25,12 +26,14 @@ const heading = {
   main_office: 'Exams and training',
   instructor: 'Your training activity',
 };
+const fullDayLabel = new Intl.DateTimeFormat('en-LK', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const dayLabel = new Intl.DateTimeFormat('en-LK', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const dayMs = 86_400_000;
-const formatDay = (time: number) => dayLabel.format(new Date(time));
+const formatDay = (time: number) => fullDayLabel.format(new Date(time));
 
 function chartPeriods(overview: Overview, metric: Metric) {
-  const size = overview.days <= 7 ? 1 : overview.days <= 30 ? 5 : 15;
+  const size = overview.days <= 7 ? 1 : Math.ceil(overview.days / 6);
+  const label = overview.days > 365 ? new Intl.DateTimeFormat('en-LK', { month: 'short', year: '2-digit', timeZone: 'UTC' }) : dayLabel;
   const start = Date.parse(overview.first);
   return Array.from({ length: Math.ceil(overview.days / size) }, (_, index) => {
     const from = start + index * size * dayMs;
@@ -39,14 +42,14 @@ function chartPeriods(overview: Overview, metric: Metric) {
       const day = Date.parse(row.day);
       return row.metric === metric && day >= from && day <= to ? sum + Number(row.count) : sum;
     }, 0);
-    return { value, label: formatDay(from), range: from === to ? formatDay(from) : `${formatDay(from)} – ${formatDay(to)}` };
+    return { value, label: label.format(new Date(from)), range: from === to ? formatDay(from) : `${formatDay(from)} – ${formatDay(to)}` };
   });
 }
 
 export function StaffOverview({ role, name, branches }: { role: StaffRole; name: string; branches: Branch[] }) {
   const { t: translateInterface } = useLocale();
   const [branch, setBranch] = useState('');
-  const [days, setDays] = useState(30);
+  const [days, setDays] = useState<7 | 30 | 90 | 'all'>('all');
   const [metric, setMetric] = useState<Metric>(role === 'instructor' ? 'completed' : 'registrations');
   const [selected, setSelected] = useState<number>();
   const [request, setRequest] = useState<{ key: string; data?: Overview; error?: string }>();
@@ -102,6 +105,7 @@ export function StaffOverview({ role, name, branches }: { role: StaffRole; name:
   const branchParam = branch ? `&branch=${encodeURIComponent(branch)}` : '';
 
   const total = (type: Metric) => data?.activity.reduce((sum, row) => row.metric === type ? sum + Number(row.count) : sum, 0) ?? 0;
+  const periodNote = days === 'all' ? 'All time' : translateInterface('Last {days} days').replace('{days}', String(days));
   const practical = [
     { label: 'Lessons today', value: data?.summary.bookingsToday, icon: CalendarDays, href: '/staff/training' },
     { label: 'Lessons in progress', value: data?.summary.inProgress, icon: Activity, href: '/staff/training' },
@@ -111,13 +115,13 @@ export function StaffOverview({ role, name, branches }: { role: StaffRole; name:
   const totalLearners = { label: 'Total registered learners', value: data?.summary.totalLearners, note: 'All registration dates', icon: UsersRound, href: '/office/registration' };
   const metrics = role === 'owner' ? [
     totalLearners,
-    { label: 'New registrations', value: data && total('registrations'), note: translateInterface('Last {days} days').replace('{days}', String(days)), icon: UsersRound, href: '/office/registration' },
-    { label: 'Lessons completed', value: data && total('completed'), note: translateInterface('Last {days} days').replace('{days}', String(days)), icon: ClipboardCheck, href: '/staff/training' },
+    { label: days === 'all' ? 'Registrations' : 'New registrations', value: data && total('registrations'), note: periodNote, icon: UsersRound, href: '/office/registration' },
+    { label: 'Lessons completed', value: data && total('completed'), note: periodNote, icon: ClipboardCheck, href: '/staff/training' },
     { label: 'Upcoming lessons', value: data?.summary.upcoming, note: 'Next 7 days', icon: CalendarDays, href: '/staff/training' },
     { label: 'Vehicles out', value: data?.summary.vehiclesOut, note: data ? translateInterface('Of {count} fleet vehicles').replace('{count}', String(data.summary.vehicles)) : undefined, icon: CarFront, href: '/staff/vehicles' },
   ] : role === 'front_desk' ? [
     totalLearners,
-    { label: 'New registrations', value: data && total('registrations'), note: translateInterface('Last {days} days').replace('{days}', String(days)), icon: UsersRound, href: '/office/registration' },
+    { label: days === 'all' ? 'Registrations' : 'New registrations', value: data && total('registrations'), note: periodNote, icon: UsersRound, href: '/office/registration' },
     { label: 'Cards to issue', value: data?.summary.cardsPending, icon: ClipboardCheck, href: '/office/registration' },
     { label: 'Keys awaiting release', value: data?.summary.handoversWaiting, icon: KeyRound, href: '/staff/vehicles' },
     practical[3],
@@ -125,7 +129,7 @@ export function StaffOverview({ role, name, branches }: { role: StaffRole; name:
     totalLearners,
     { label: 'Written exams', value: data?.summary.writtenScheduled, note: 'Next 7 calendar days', icon: CalendarDays, href: '/office/registration' },
     { label: 'Practical exams', value: data?.summary.practicalScheduled, note: 'Next 7 calendar days', icon: ClipboardCheck, href: '/office/registration' },
-    { label: 'New registrations', value: data && total('registrations'), note: translateInterface('Last {days} days').replace('{days}', String(days)), icon: UsersRound, href: '/office/registration' },
+    { label: days === 'all' ? 'Registrations' : 'New registrations', value: data && total('registrations'), note: periodNote, icon: UsersRound, href: '/office/registration' },
     { label: 'Cards to issue', value: data?.summary.cardsPending, icon: ClipboardCheck, href: '/office/registration' },
     { label: 'Keys awaiting release', value: data?.summary.handoversWaiting, icon: KeyRound, href: '/staff/vehicles' },
     practical[2],
@@ -186,7 +190,7 @@ export function StaffOverview({ role, name, branches }: { role: StaffRole; name:
         <option value="">{translateInterface(role === 'owner' || role === 'main_office' ? 'All branches' : 'All assigned branches')}</option>{branches.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
       </select></label>}
       <div className="staff-segments" role="group" aria-label={translateInterface("Reporting period")}>
-        {[7, 30, 90].map((amount) => <button key={amount} type="button" aria-pressed={days === amount} onClick={() => { setDays(amount); setSelected(undefined); }}>{translateInterface('{days} days').replace('{days}', String(amount))}</button>)}
+        {([7, 30, 90, 'all'] as const).map((amount) => <button key={amount} type="button" aria-pressed={days === amount} onClick={() => { setDays(amount); setSelected(undefined); }}>{amount === 'all' ? translateInterface('All time') : translateInterface('{days} days').replace('{days}', String(amount))}</button>)}
       </div>
     </div>
     {error && <p className="staff-error" role="alert">{translateInterface(error)}</p>}
@@ -205,18 +209,24 @@ export function StaffOverview({ role, name, branches }: { role: StaffRole; name:
           <h3><LocalText text={"Activity over time"} /></h3>
           {role !== 'instructor' && <div className="staff-segments" role="group" aria-label={translateInterface("Activity metric")}>
             <button type="button" aria-pressed={metric === 'registrations'} onClick={() => { setMetric('registrations'); setSelected(undefined); }}><LocalText text={"Registrations"} /></button>
+            <button type="button" aria-pressed={metric === 'recorded'} onClick={() => { setMetric('recorded'); setSelected(undefined); }}><LocalText text="Records added" /></button>
             <button type="button" aria-pressed={metric === 'completed'} onClick={() => { setMetric('completed'); setSelected(undefined); }}><LocalText text={"Completed lessons"} /></button>
           </div>}
-          <p className="staff-chart-label" aria-live="polite">{selection ? `${selection.range} · ${selection.value}` : `${total(metric)} ${metric === 'registrations' ? 'registrations' : 'completed lessons'} in this period`}</p>
-          <div className="staff-chart-bars" role="group" aria-label={translateInterface("Select a chart period")}>
+          <p className="staff-chart-label" aria-live="polite">{selection ? `${selection.range} · ${selection.value}` : `${translateInterface(metricLabels[metric])} · ${total(metric)}`}</p>
+          <p className="staff-chart-label">{metric === 'registrations' ? translateInterface('Based on actual registration dates') : metric === 'recorded' ? translateInterface('Based on when records were entered into the system') : translateInterface('Based on lesson completion dates')}</p>
+          {total(metric) === 0 ? <div className="staff-chart-empty">
+            <p><LocalText text="No activity in this date range." /></p>
+            {days !== 'all' && <button className="dmt-secondary" type="button" onClick={() => { setDays('all'); setSelected(undefined); }}><LocalText text="View all time" /></button>}
+          </div> : <div className="staff-chart-bars" role="group" aria-label={translateInterface("Select a chart period")}>
             {periods.map(({ value, label, range }, index) => <button key={range} type="button" aria-pressed={selected === index}
               aria-label={`${range}: ${value}`} onClick={() => setSelected(index)}>
-              <span style={{ height: `${value / max * 100}%` }} /><small>{label}</small>
+              <span style={{ height: `${value / max * 100}%` }} /><strong>{value}</strong><small>{label}</small>
             </button>)}
-          </div>
+          </div>}
         </section>
         {!frontDesk && <section className="staff-chart">
           <h3><Building2 size={19} aria-hidden="true" /> <LocalText text={"By branch"} /></h3>
+          <p className="staff-chart-label">{translateInterface(metricLabels[metric])} · {translateInterface(periodNote)}</p>
           {!branchTotals.length && <p><LocalText text={"No branches assigned."} /></p>}
           {branchTotals.map(({ id, name, value }) => <button key={id} className="staff-branch-bar" type="button"
             aria-pressed={branch === id} onClick={() => { setBranch(branch === id ? '' : id); setSelected(undefined); }}>

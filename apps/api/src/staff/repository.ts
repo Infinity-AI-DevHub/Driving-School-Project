@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { Connections } from '../infrastructure/connections';
-import type { InstructorTitle, StaffEdit, StaffInput, StaffRole, StudentDirectoryQuery, StudentEdit } from './contracts';
+import type { InstructorTitle, StaffEdit, StaffInput, StaffRole, StudentDirectoryQuery } from './contracts';
 
 export interface StaffIdentity {
   id: string;
@@ -172,30 +172,6 @@ export class StaffRepository {
       searchText, searchText, searchText?.replace(/^0/, '94') ?? null, searchText]);
     const items = rows.slice(0, 50).map((row) => ({ ...row, reference: `RS-${row.id.padStart(6, '0')}` }));
     return { items, nextBefore: rows.length > 50 ? items.at(-1)?.id : undefined };
-  }
-
-  async updateStudent(id: string, input: StudentEdit, actor: string) {
-    await this.transaction(async (db) => {
-      const [[owner]] = await db.execute<(RowDataPacket & { role: StaffRole })[]>(
-        'SELECT role FROM staff_accounts WHERE id=? FOR SHARE', [actor],
-      );
-      if (owner?.role !== 'owner' && owner?.role !== 'main_office') throw new ForbiddenException('Student management access is required.');
-      const [rows] = await db.execute<(RowDataPacket & { mobile: string; email: string | null })[]>(`
-        SELECT a.mobile, JSON_UNQUOTE(JSON_EXTRACT(r.application,'$.email')) AS email FROM learner_registrations r JOIN student_accounts a ON a.registration_id=r.id
-        WHERE r.id=? FOR UPDATE`, [id]);
-      if (!rows[0]) throw new NotFoundException('Student account not found.');
-      await db.execute(`UPDATE learner_registrations SET full_name=?,
-        application=JSON_SET(application,'$.initialsName',?,'$.email',?,'$.personalPhone',?) WHERE id=?`,
-      [input.fullName, input.initialsName, input.email, input.mobile, id]);
-      if (rows[0].mobile !== input.mobile) {
-        await db.execute('UPDATE student_accounts SET mobile=? WHERE registration_id=?', [input.mobile, id]);
-        await db.execute('DELETE FROM student_sessions WHERE registration_id=?', [id]);
-      }
-      await recordOwnerContactEdit(db, 'student', id, 'email', rows[0].email, input.email, actor);
-      await recordOwnerContactEdit(db, 'student', id, 'mobile', rows[0].mobile, input.mobile, actor);
-      await this.audit(db, actor, 'student.updated', id);
-    });
-    return { id, ...input };
   }
 
   async updateInstructorTitle(id: string, title: InstructorTitle, actor: string) {

@@ -14,11 +14,17 @@ import { DashboardGuide } from '../training/dashboard-guide';
 import { PracticalMaterials } from './learning/learning-material';
 import { StudentTraining } from '../training/student-training';
 import type { ExamAttempt, StudentProfile } from './student-data';
+import './exam-status.css';
 
-export function ExamAttempts({ title, attempts, medium }: {
-  title: string; attempts: ExamAttempt[]; medium?: StudentProfile['learning']['medium'];
+export function practicalRetest(student:StudentProfile) {
+  const passedOn=student.exams.written.filter(attempt=>attempt.result==='Passed').map(attempt=>attempt.date).sort().at(-1);
+  return passedOn && student.learning.mode==='passed' && student.exams.retestOn && student.exams.retestOn>passedOn ? student.exams.retestOn : null;
+}
+
+export function ExamAttempts({ title, attempts, medium, retestOn }: {
+  title: string; attempts: ExamAttempt[]; medium?: StudentProfile['learning']['medium']; retestOn?: string | null;
 }) {
-  const { language } = useLocale();
+  const { language, t } = useLocale();
   const examLanguage = medium ?? language;
   const outcomes = {
     en: { Scheduled: 'Scheduled', Passed: 'Passed', Failed: 'Failed', Absent: 'Absent', Cancelled: 'Cancelled' },
@@ -27,14 +33,27 @@ export function ExamAttempts({ title, attempts, medium }: {
   } as const;
   const empty = { en: 'No exam dates or results have been recorded.', si: 'විභාග දින හෝ ප්‍රතිඵල තවම සටහන් කර නැත.', ta: 'தேர்வுத் தேதிகள் அல்லது முடிவுகள் இன்னும் பதிவு செய்யப்படவில்லை.' };
 
+  const today = new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Colombo',dateStyle:'short'}).format(new Date());
+  const countdown = (date: string) => {
+    const days = Math.round((Date.parse(date) - Date.parse(today)) / 86400000);
+    return days > 0 ? t('{days} days remaining').replace('{days}', String(days)) : days === 0 ? t('Exam today') : t('Awaiting exam result');
+  };
+  const latest = attempts.toSorted((a,b)=>a.date.localeCompare(b.date)).at(-1);
+  const retry = retestOn && (!latest || (latest.result !== 'Passed' && retestOn > latest.date)) ? retestOn : null;
   return (
     <section className="card detail-card">
       <h2>{title}</h2>
       {attempts.length ? (
-        <ul className="document-list">
-          {attempts.map(({ date, result }) => <li key={date}><time dateTime={date}>{date}</time><strong>{outcomes[examLanguage][result]}</strong></li>)}
+        <ul className="student-exam-list">
+          {attempts.toSorted((a,b)=>b.date.localeCompare(a.date)).map(({ date, result, marks, reason }) => <li key={date} className="student-exam-attempt" data-result={result}>
+            <div className="student-exam-heading"><time dateTime={date}>{date}</time><strong className="student-exam-status">{outcomes[examLanguage][result]}</strong></div>
+            {result === 'Scheduled' && <strong className="student-exam-countdown">{countdown(date)}</strong>}
+            {marks !== undefined && <p><LocalText text="Marks" /> · <strong>{marks}</strong></p>}
+            {reason && <p><LocalText text="Reason" /> · {reason}</p>}
+          </li>)}
         </ul>
       ) : <p>{empty[examLanguage]}</p>}
+      {retry && <div className="student-exam-attempt" data-result="Scheduled"><div className="student-exam-heading"><strong><LocalText text="Next retest" /></strong><time dateTime={retry}>{retry}</time></div><strong className="student-exam-countdown">{countdown(retry)}</strong></div>}
     </section>
   );
 }
@@ -53,8 +72,8 @@ export function StudentLessons({ student }: { student: StudentProfile }) {
           <section className="card detail-card"><h2><LocalText text={"Practical lessons"} /></h2><p><LocalText text={"Booking opens after the school confirms your DMT written pass."} /></p>
             <Link className="text-link" href="/student/theory"><LocalText text={"Open theory learning"} /> <ArrowRight size={16} /></Link></section>
         </>}
-      <ExamAttempts title={translateInterface("Practical test")} attempts={student.exams.practical} />
-      {student.exams.retestOn && <section className="card detail-card"><h2><LocalText text={"Next retest"} /></h2><time dateTime={student.exams.retestOn}>{student.exams.retestOn}</time></section>}
+      <ExamAttempts title={translateInterface("Practical test")} attempts={student.exams.practical} retestOn={practicalRetest(student)} />
+
     </div>
   );
 }

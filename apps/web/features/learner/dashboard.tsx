@@ -11,6 +11,7 @@ import { slotTime, type Booking, type Plan } from '../training/training-data';
 import type { StudentProfile } from '../student/student-data';
 import { DigitalId } from '../identity/digital-id';
 import { paymentMoney } from '../office/payment-amounts';
+import { ExamAttempts, practicalRetest } from '../student/sections';
 import { Journey } from './widgets';
 
 const shortcuts = [
@@ -72,11 +73,13 @@ export function Dashboard({ student }: { student: StudentProfile }) {
                 <Link href={hasPassed ? '/student/lessons' : '/student/theory'} className="button-primary">
                   {translateInterface(hasPassed ? nextBooking ? 'View appointment' : 'Book a lesson' : 'Practise for the written exam')} <ArrowRight size={17} />
                 </Link>
-                {!hasPassed && <p><LocalText text="Contact your branch if your written exam result is missing." /></p>}
+
 
             </div>
           </section>
 
+          <ExamAttempts title={translateInterface('Written test')} attempts={student.exams.written} retestOn={!hasPassed ? student.exams.retestOn : null} />
+          {hasPassed && <ExamAttempts title={translateInterface('Practical test')} attempts={student.exams.practical} retestOn={practicalRetest(student)} />}
           <DigitalId kind="student" label="Show digital student ID" className="dmt-secondary" />
           <section className="dashboard-section" aria-labelledby="quick-heading">
             <h2 id="quick-heading"><LocalText text={"Quick access"} /></h2>

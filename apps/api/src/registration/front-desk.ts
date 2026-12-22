@@ -1,3 +1,4 @@
+import { RegistrationChanges, registrationChanges } from './record-changes';
 import { CredentialsDelivery } from '../messaging/credentials-delivery';
 import { SmsService } from '../messaging/messaging.module';
 import { config } from '../infrastructure/config';
@@ -159,20 +160,6 @@ export class FrontDeskRecords {
     });
     return { name: learner.name, studentAccount: { created:Boolean(account), pendingPasswordChange:Boolean(account?.pending), registeredPhone:learner.personalPhone, mobile:account?.mobile ?? sriLankanMobile(learner.personalPhone ?? '') }, ...documents, payments, total, paid, balance: total === null ? null : total - paid,
       plan: plan && { revision: plan.revision, items: schedule }, today: colomboDate.format(new Date()) };
-  }
-
-  async correctStudentMobile(branch: string, id: string, actor: string, input: string) {
-    const mobile = sriLankanMobile(input);
-    if (!mobile) throw new BadRequestException('Enter a 10-digit Sri Lankan mobile number starting with 07.');
-    await this.transaction(async (db) => {
-      const learner = await this.learner(branch,id,db,true);
-      const [[account]] = await db.execute<RowDataPacket[]>('SELECT registration_id FROM student_accounts WHERE registration_id=?',[id]);
-      if (account) throw new ConflictException('This student already has an account.');
-      if (sriLankanMobile(learner.personalPhone ?? '') === mobile) return;
-      await db.execute("UPDATE learner_registrations SET application=JSON_SET(application,'$.personalPhone',?) WHERE id=?",
-        ['0'+mobile.slice(2),id]);
-      await this.audit(db,actor,'student.mobile_corrected',id);
-    });
   }
 
   async createStudentAccount(branch: string, id: string, actor: string, password: string, replaceTemporary = false) {
@@ -393,7 +380,7 @@ export class FrontDeskRecords {
 
 @Controller('branches/:branch/front-desk')
 export class FrontDeskController {
-  constructor(private readonly auth: StaffAuth, private readonly records: FrontDeskRecords) {}
+  constructor(private readonly auth: StaffAuth, private readonly records: FrontDeskRecords, private readonly changes: RegistrationChanges) {}
 
   private async access(request: IncomingMessage, branch: string, write = false) {
     if (write) verifyOrigin(request);
@@ -434,12 +421,13 @@ export class FrontDeskController {
   }
 
   @Post('learners/:id/student-mobile')
-  @HttpCode(204)
+  @HttpCode(200)
   @Header('Cache-Control', 'no-store')
   async correctStudentMobile(@Req() request: IncomingMessage, @Param('branch') branch: string, @Param('id') id: string, @Body() body: unknown) {
-    const actor = await this.access(request,branch,true);
+    await this.access(request,branch,true);
+    const actor = await this.auth.getIdentity(sessionToken(request));
     const { mobile } = parse(z.object({ mobile:z.string().min(1).max(28) }).strict(),body);
-    return this.records.correctStudentMobile(branch,parse(registrationIdSchema,id),actor,mobile);
+    return this.changes.submit(actor,parse(registrationIdSchema,id),parse(registrationChanges,{personalPhone:mobile}),branch);
   }
 
   @Post('learners/:id/student-account')

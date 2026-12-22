@@ -34,22 +34,22 @@ export class LearningService {
   constructor(private readonly connections: Connections, private readonly catalog:LearningCatalog = new LearningCatalog(connections)) {}
 
   async access(id: string, db: Sql = this.connections.mysql): Promise<Access> {
-    type Row = RowDataPacket & { medium: string | null; passed: number; written: Exam[] | null };
+    type Row = RowDataPacket & { medium: string | null; written: Exam[] | null; retestOn: string | null };
     const [rows] = await db.execute<Row[]>(
       `SELECT JSON_UNQUOTE(JSON_EXTRACT(r.application, '$.theoryMedium')) AS medium,
-        EXISTS(SELECT 1 FROM learner_dmt_revisions p WHERE p.registration_id = r.id
-          AND JSON_SEARCH(p.details, 'one', 'Passed', NULL, '$.written[*].result') IS NOT NULL) AS passed,
         (SELECT JSON_EXTRACT(d.details, '$.written') FROM learner_dmt_revisions d
-         WHERE d.registration_id = r.id ORDER BY d.revision DESC LIMIT 1) AS written
+         WHERE d.registration_id = r.id ORDER BY d.revision DESC LIMIT 1) AS written,
+        (SELECT NULLIF(JSON_UNQUOTE(JSON_EXTRACT(d.details, '$.retestOn')), 'null') FROM learner_dmt_revisions d
+         WHERE d.registration_id = r.id ORDER BY d.revision DESC LIMIT 1) AS retestOn
        FROM learner_registrations r WHERE r.id = CAST(? AS UNSIGNED)`, [id],
     );
     const row = rows[0];
     if (!row) throw new NotFoundException('Registration not found');
     const medium = media.find((value) => value === row.medium) ?? 'en';
-    if (row.passed) return { medium, mode: 'passed' };
     const entries: Exam[] = typeof row.written === 'string' ? JSON.parse(row.written) : row.written ?? [];
+    if (entries.some(({result,date}) => result === 'Passed' && date <= localDate())) return { medium, mode: 'passed' };
     const failure = entries.filter(({ result }) => result === 'Failed' || result === 'Absent').at(-1);
-    const retryScheduled = failure && entries.some(({ result, date }) => result === 'Scheduled' && date > failure.date);
+    const retryScheduled = failure && (entries.some(({ result, date }) => result === 'Scheduled' && date > failure.date) || Boolean(row.retestOn && row.retestOn > failure.date));
     return { medium, mode: failure && !retryScheduled ? 'awaiting_retest' : 'study' };
   }
 

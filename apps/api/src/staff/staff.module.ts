@@ -1,3 +1,4 @@
+import { RegistrationChanges } from '../registration/record-changes';
 import { CredentialsDelivery } from '../messaging/credentials-delivery';
 import { StaffOtp } from './otp';
 import { StaffOtpDelivery } from '../messaging/staff-otp-delivery';
@@ -12,7 +13,7 @@ import { StaffRepository } from './repository';
 @Module({
   imports: [MessagingModule],
   controllers: [StaffController, AttendanceController],
-  providers: [EmployeeAttendance, StaffAuth, StaffRepository, StaffOverview, StaffOtp, StaffOtpDelivery, CredentialsDelivery],
-  exports: [StaffAuth],
+  providers: [RegistrationChanges, EmployeeAttendance, StaffAuth, StaffRepository, StaffOverview, StaffOtp, StaffOtpDelivery, CredentialsDelivery],
+  exports: [StaffAuth, RegistrationChanges],
 })
 export class StaffModule {}

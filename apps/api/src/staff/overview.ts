@@ -8,10 +8,10 @@ import type { StaffIdentity } from './repository';
 
 export const overviewQuery = z.object({
   branch: z.uuid().optional(),
-  days: z.enum(['7', '30', '90']).default('30').transform(Number),
+  days: z.enum(['7', '30', '90', 'all']).default('all').transform(value => value === 'all' ? value : Number(value)),
 }).strict();
 
-type Activity = RowDataPacket & { branch: string; day: string; metric: 'registrations' | 'completed'; count: number };
+type Activity = RowDataPacket & { branch: string; day: string; metric: 'registrations' | 'recorded' | 'completed'; count: number };
 type Summary = RowDataPacket & {
   bookingsToday: number; inProgress: number; upcoming: number; handoversWaiting: number; vehiclesOut: number;
   totalLearners: number; overduePayments: number; vehicles: number; cardsPending: number; writtenScheduled: number; practicalScheduled: number;
@@ -40,9 +40,9 @@ export class StaffOverview {
     const scopeParams = [...allowed.params, ...studentAllowed.params];
     const instructor = actor.role === 'instructor' ? actor.id : null;
     const today = colombo.format(new Date());
-    const first = new Date(Date.parse(today) - (days - 1) * 86400000).toISOString().slice(0, 10);
+    const first = days === 'all' ? null : new Date(Date.parse(today) - (days - 1) * 86400000).toISOString().slice(0, 10);
     const start = new Date(today + 'T00:00:00+05:30').toISOString().slice(0,19).replace('T',' ');
-    const startPeriod = new Date(first + 'T00:00:00+05:30').toISOString().slice(0,19).replace('T',' ');
+    const startPeriod = first ? new Date(first + 'T00:00:00+05:30').toISOString().slice(0,19).replace('T',' ') : null;
     const canViewLearners = instructor === null;
     const canViewExams = actor.role === 'owner' || actor.role === 'main_office';
     const scope = `WITH allowed AS (
@@ -61,13 +61,17 @@ export class StaffOverview {
       db.execute<Activity[]>(`${scope}
         SELECT branch, day, metric, COUNT(*) AS count FROM (
           SELECT r.branch_id AS branch, DATE_FORMAT(r.registered_on,'%Y-%m-%d') AS day, 'registrations' AS metric
-          FROM learner_registrations r JOIN student_allowed a ON a.id=r.branch_id WHERE ${learnerFilter} AND r.registered_on BETWEEN ? AND ?
+          FROM learner_registrations r JOIN student_allowed a ON a.id=r.branch_id WHERE ${learnerFilter} AND r.registered_on<=? ${first ? 'AND r.registered_on>=?' : ''}
+          UNION ALL
+          SELECT r.branch_id, DATE_FORMAT(r.created_at + INTERVAL 330 MINUTE,'%Y-%m-%d'), 'recorded'
+          FROM learner_registrations r JOIN student_allowed a ON a.id=r.branch_id
+          WHERE ${learnerFilter} AND r.created_at<DATE_ADD(?, INTERVAL 1 DAY) ${startPeriod ? 'AND r.created_at>=?' : ''}
           UNION ALL
           SELECT s.branch_id, DATE_FORMAT(b.completed_at + INTERVAL 330 MINUTE,'%Y-%m-%d'), 'completed'
           FROM training_bookings b JOIN training_slots s ON s.id=b.slot_id JOIN allowed a ON a.id=s.branch_id
-          WHERE b.completed_at>=? AND b.completed_at<DATE_ADD(?, INTERVAL 1 DAY) ${instructorFilter}
+          WHERE b.completed_at<DATE_ADD(?, INTERVAL 1 DAY) ${startPeriod ? 'AND b.completed_at>=?' : ''} ${instructorFilter}
         ) activity GROUP BY branch, day, metric ORDER BY day`,
-      [...scopeParams, first, today, startPeriod, start, ...instructorParams]),
+      [...scopeParams, today, ...(first ? [first] : []), start, ...(startPeriod ? [startPeriod] : []), start, ...(startPeriod ? [startPeriod] : []), ...instructorParams]),
       db.execute<Summary[]>(`${scope},
         bookings AS (
           SELECT s.starts_at, b.started_at, b.completed_at FROM training_slots s
@@ -104,6 +108,8 @@ export class StaffOverview {
           (SELECT COUNT(*) FROM exams WHERE kind=2 AND result='Scheduled' AND examDate BETWEEN ? AND DATE_ADD(?, INTERVAL 6 DAY)) AS practicalScheduled`,
       [...scopeParams, ...instructorParams, ...instructorParams, start, start, today, today, today, today]),
     ]);
-    return { first, today, days, activity, summary: rows[0] };
+    const periodStart = first ?? activity[0]?.day ?? today;
+    const periodDays = Math.round((Date.parse(today) - Date.parse(periodStart)) / 86400000) + 1;
+    return { first: periodStart, today, days: periodDays, activity, summary: rows[0] };
   }
 }

@@ -1,3 +1,4 @@
+import { RegistrationChanges } from '../registration/record-changes';
 import { CredentialsDelivery } from '../messaging/credentials-delivery';
 import {
   BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Header, HttpCode, Param, Post, Query, Req, Res,
@@ -23,7 +24,7 @@ function handleConflict(error: unknown): never {
 
 @Controller('staff')
 export class StaffController {
-  constructor(private readonly auth: StaffAuth, private readonly repository: StaffRepository, private readonly overviewService: StaffOverview,private readonly credentials:CredentialsDelivery) {}
+  constructor(private readonly auth: StaffAuth, private readonly repository: StaffRepository, private readonly overviewService: StaffOverview,private readonly credentials:CredentialsDelivery, private readonly registrationChanges:RegistrationChanges) {}
 
   @Post('login')
   @HttpCode(200)
@@ -193,7 +194,9 @@ export class StaffController {
     verifyOrigin(request);
     const actor = await this.studentManager(request);
     try {
-      return await this.repository.updateStudent(parse(registrationIdSchema, id), parse(studentEditSchema, body), actor.id);
+      const input=parse(studentEditSchema,body);
+      const result=await this.registrationChanges.submit(actor,parse(registrationIdSchema,id),{fullName:input.fullName,initialsName:input.initialsName,email:input.email,personalPhone:input.mobile});
+      return {id,...input,...result};
     } catch (error) {
       if ((error as { code?: string }).code === 'ER_DUP_ENTRY') throw new ConflictException('This mobile number is already used by another student account.');
       throw error;

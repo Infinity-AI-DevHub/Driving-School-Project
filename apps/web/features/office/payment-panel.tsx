@@ -23,6 +23,7 @@ function StudentAccountSetup({ endpoint, account, onRefresh }: { endpoint:string
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
   const [created,setCreated] = useState(false);
+  const [mobilePending,setMobilePending]=useState(false);
   const [replaceTemporary,setReplaceTemporary] = useState(false);
   const [emailStatus,setEmailStatus]=useState<'accepted'|'failed'|'disabled'|'missing'>();
   const [smsStatus,setSmsStatus] = useState<'accepted'|'rejected'|'unknown'|'disabled'>();
@@ -50,7 +51,8 @@ function StudentAccountSetup({ endpoint, account, onRefresh }: { endpoint:string
         const correctedMobile = new FormData(event.currentTarget).get('mobile');
         setBusy(true); setError('');
         try {
-          await apiRequest(`${endpoint}/student-mobile`,{body:{mobile:correctedMobile}});
+          const response=await apiRequest<{status:string}>(`${endpoint}/student-mobile`,{body:{mobile:correctedMobile}});
+          setMobilePending(response.status==='pending');
           await onRefresh();
         } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not update the personal mobile number.'); }
         finally { setBusy(false); }
@@ -59,7 +61,8 @@ function StudentAccountSetup({ endpoint, account, onRefresh }: { endpoint:string
           <input name="mobile" type="tel" autoComplete="off" defaultValue={registeredPhone ?? ''} maxLength={28} required />
           <small><LocalText text="Enter a 10-digit Sri Lankan mobile number starting with 07." /></small>
         </label>
-        <button disabled={busy} className="button-primary"><LocalText text="Save personal mobile number" /></button>
+        {mobilePending && <p role="status"><LocalText text="Change request submitted for admin approval." /></p>}
+        <button disabled={busy||mobilePending} className="button-primary"><LocalText text="Save personal mobile number" /></button>
       </form> :
       <form className="office-form" onSubmit={async (event) => {
         event.preventDefault();
