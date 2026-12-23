@@ -62,3 +62,17 @@
 
 .driving-history { display: grid; gap: 12px; min-width: 0; }
 .driving-history details > div { margin-top: 8px; }
+.curriculum-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.curriculum-toolbar .staff-segments button { display: inline-flex; align-items: center; gap: 8px; }
+.curriculum-library { display: grid; gap: 12px; }
+.curriculum-library .section-heading p { margin: 5px 0 0; color: var(--muted); }
+.curriculum-group { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.curriculum-group-header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 11px; }
+.curriculum-topic-toggle { flex: 1 1 180px; display: grid; gap: 5px; background: transparent; border: 0; text-align: left; color: inherit; cursor: pointer; }
+.curriculum-topic-toggle small { color: var(--muted); }
+.curriculum-group-body { border-top: 1px solid var(--line); padding: 14px; display: grid; gap: 12px; }
+.curriculum-group-body > .dmt-secondary { justify-self: start; }
+.curriculum-child { display: flex; flex-wrap: wrap; align-items: end; gap: 6px; }
+.curriculum-child .office-field { flex: 1 1 190px; }
+.curriculum-delete { color: #a72e45; }
+.curriculum-assignment-title { flex: 1 1 180px; }

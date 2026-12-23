@@ -1,3 +1,4 @@
+export type TopicGroup = {id:string;title:string;children:{id:string;title:string;label:string}[]};
 export type Plan = {
   code: string; label: string; lessons: number; paid: number; remaining: number;
   instructor: string | null; vehicle: string | null; instructorId: string | null; vehicleId: string | null;

@@ -38,7 +38,7 @@ Personal ID routes use the authenticated account. The identity management route 
 
 The bulk ID lookup requires an owner session, or a main office session containing exclusively student targets, and a valid request origin. It rejects duplicate targets, caps a batch at 50 accounts, disables caching and audits each credential retrieved.
 
-Only owners may edit a vehicle class curriculum. The API rejects stale changes, audits each saved revision and validates submitted attendance topics against the booked class.
+Only owners may edit the practical topic library and vehicle class assignments. The API validates unique topic IDs and names, child membership and class codes, rejects stale changes, audits each saved revision, and validates submitted attendance topics against the booked class under a shared catalogue lock. Recorded lesson labels are retained.
 
 GPS tracker mapping and the provider tracker directory require the owner role. Fleet reads enforce branch membership, instructor lesson reports require the booked instructor and branch, and student lesson reports require registration ownership. GPS API responses disable caching. Provider credentials, session cookies and raw network metadata remain server-side. Device metadata sent to the UI excludes contact, telephone and hardware identifiers. OpenFreeMap receives basemap tile requests for the map viewport. The provider key should grant read-only access to the driving school’s devices and reports.
 

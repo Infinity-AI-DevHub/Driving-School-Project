@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { LocalText, useLocale } from '../localization/locale';
 import { LessonTelemetry } from '../gps/report';
-import { type Booking, slotTime } from './training-data';
+import { type Booking, type TopicGroup, slotTime } from './training-data';
 
 export function DrivingHistory({booking,student=false}:{booking:Booking;student?:boolean}) {
   const periods=booking.periods??[];
@@ -30,7 +30,14 @@ export function DrivingHistory({booking,student=false}:{booking:Booking;student?
   </section>;
 }
 
-export function LiveDriving({booking,topics,busy,blocked,onAction}:{booking:Booking;topics:string[];busy:boolean;blocked:boolean;onAction:(body:unknown)=>void}) {
+export function TopicOptions({topics,groups}:{topics:string[];groups?:TopicGroup[]}) {
+  const {t}=useLocale();
+  return <>{groups ? groups.map(group=>group.children.length ?
+    <optgroup key={group.id} label={t(group.title)}>{group.children.map(child=><option key={child.id} value={child.label}>{t(child.title)}</option>)}</optgroup> :
+    <option key={group.id} value={group.title}>{t(group.title)}</option>) : topics.map(topic=><option key={topic} value={topic}>{t(topic)}</option>)}</>;
+}
+
+export function LiveDriving({booking,topics,groups,busy,blocked,onAction}:{booking:Booking;topics:string[];groups?:TopicGroup[];busy:boolean;blocked:boolean;onAction:(body:unknown)=>void}) {
   const {t}=useLocale();
   const [topic,setTopic]=useState('');
   const [comments,setComments]=useState('');
@@ -44,7 +51,7 @@ export function LiveDriving({booking,topics,busy,blocked,onAction}:{booking:Book
       <label><LocalText text="Lesson comments"/><textarea value={comments} maxLength={500} onChange={event=>setComments(event.target.value)}/></label>
       <button type="button" className="button-primary" disabled={busy} onClick={()=>onAction({action:'stop',id:active.id,comments})}><LocalText text="Stop driving / instructor transfer"/></button>
     </> : <>
-      <label className="office-field"><span><LocalText text="Driving lesson"/></span><select value={topic} onChange={event=>setTopic(event.target.value)}><option value="">{t("Select topic")}</option>{topics.map(item=><option key={item} value={item}>{t(item)}</option>)}</select></label>
+      <label className="office-field"><span><LocalText text="Driving lesson"/></span><select value={topic} onChange={event=>setTopic(event.target.value)}><option value="">{t("Select topic")}</option><TopicOptions topics={topics} groups={groups}/></select></label>
       <button type="button" className="button-primary" disabled={busy||blocked||!topic} onClick={()=>{setComments('');onAction({action:'start',id:crypto.randomUUID(),topic});}}><LocalText text="Start driving"/></button>
       {blocked&&<p role="status"><LocalText text="Stop the current driver before starting this student."/></p>}
       {periods.length>0&&<details><summary><LocalText text="Finish training and save feedback"/></summary>

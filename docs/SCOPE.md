@@ -114,7 +114,7 @@ The payment desk supports custom dated instalment schedules and mixed-tender che
 
 Staff and students can manage their display name, text size, reduced motion and password from Settings. Email and mobile replacements require manual owner verification and approval. Previous contact values are visible to owners through contact history.
 
-Owners configure the practical lesson checklist per vehicle class. Instructors can select multiple topics for the booked class, and students can review the class curriculum and their completed session topics.
+Owners maintain a reusable practical main-topic and subtopic library, with add, edit, delete and ordering controls. They assign the relevant main topics and individual subtopics to each vehicle class. Instructors can select assigned topics for the booked class, and students can review the nested class curriculum and their historical completed session topics.
 
 The GPS workspace provides branch-scoped fleet maps, tracker mappings, last-seen and stale status, vehicle routes and summaries, and completed-lesson telemetry for owners, assigned instructors and the booked students. Live provider operation remains subject to the WegaGPS key, installed device sensors, account permissions and verification against live data.
 

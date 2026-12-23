@@ -11,7 +11,9 @@ import { slotTime, type Booking, type Plan } from './training-data';
 import './student-training.css';
 
 type Slot = { id: string; classCode: string; startsAt: string; seats: number };
-type Training = { plan: Plan[]; slots: Slot[]; bookings: Booking[]; topicsByClass: Record<string,string[]> };
+import type { TopicGroup } from "./training-data";
+
+type Training = { plan: Plan[]; slots: Slot[]; bookings: Booking[]; topicsByClass: Record<string,string[]>; topicGroupsByClass?:Record<string,TopicGroup[]> };
 const zone = { timeZone: 'Asia/Colombo' };
 const dayKey = new Intl.DateTimeFormat('en-CA', { ...zone, year: 'numeric', month: '2-digit', day: '2-digit' });
 const calendarFormats = Object.fromEntries((['en', 'si', 'ta'] as const).map((language) => [language, {
@@ -132,7 +134,7 @@ export function StudentTraining({ branch }: { branch: string }) {
               </div>
               <details className="practical-curriculum">
                 <summary><LocalText text={"Lessons for class"} /> {item.code}</summary>
-                <ol>{(data.topicsByClass[item.code] ?? []).map((topic) => <li key={topic}><LocalText text={topic} /></li>)}</ol>
+                <ol>{data.topicGroupsByClass?.[item.code] ? data.topicGroupsByClass[item.code].map(group=><li key={group.id}><strong><LocalText text={group.title}/></strong>{group.children.length>0&&<ul>{group.children.map(child=><li key={child.id}><LocalText text={child.title}/></li>)}</ul>}</li>) : (data.topicsByClass[item.code] ?? []).map(topic=><li key={topic}><LocalText text={topic}/></li>)}</ol>
               </details>
               <div className="practical-usage"><span>{booked} <LocalText text={"booked"} /></span><strong>{item.remaining} <LocalText text={"available"} /></strong></div>
               <progress value={booked} max={item.lessons + item.paid} aria-label={`${item.label} lessons booked`} />

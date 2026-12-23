@@ -83,6 +83,11 @@ test('practical bookings enforce package allowance, availability and contextual 
     const curriculum = new PracticalCurriculum({ mysql: db });
     const service = new TrainingService({ mysql: db }, new LearningService({ mysql: db }), curriculum);
     const defaults = await curriculum.list();
+    const initialCatalogue=await curriculum.catalogue();
+    const inspection=initialCatalogue.groups.find(group=>group.title==='Vehicle Inspection');
+    assert.deepEqual(inspection.children.map(child=>child.title),['Exterior','Interior']);
+    assert.ok(initialCatalogue.groups.find(group=>group.title==='Mechanism').children.some(child=>child.title==='air brakes'));
+    assert.deepEqual(initialCatalogue.groups.find(group=>group.title==='Reverse').children.map(child=>child.title),['Straight','LHS 90°']);
     assert.ok(defaults.find(({ code }) => code === 'CE').topics.includes('Trailer Attachment and Detachment'));
     assert.ok(!defaults.find(({ code }) => code === 'A').topics.includes('Trailer Attachment and Detachment'));
     await curriculum.save('A', owner.id, { revision: 0, topics: ['Reverse (Straight)', 'Motorcycle balance'] });
@@ -373,6 +378,23 @@ test('practical bookings enforce package allowance, availability and contextual 
     await service.driving(instructor,liveB.id,{action:'finish',score:null,comments:''});
     assert.deepEqual((await service.student(third)).bookings.find(booking=>booking.id===liveA.id).periods.map(period=>period.id),[turnA.id,secondA.id]);
     assert.deepEqual((await service.student(staying.learner)).bookings.find(booking=>booking.id===liveB.id).periods.map(period=>period.id),[turnB.id]);
+    const draft=await curriculum.catalogue();
+    const previousTopic=draft.groups.find(group=>group.title===topic);
+    const newGroup={id:randomUUID(),title:'Motorcycle handling',children:[{id:randomUUID(),title:'Balance'},{id:randomUUID(),title:'Slow turns'}]};
+    const update={revision:draft.revision,sourceVersion:draft.sourceVersion,groups:[...draft.groups,newGroup],
+      assignments:draft.assignments.map(item=>item.code==='A'?{...item,groups:[{groupId:newGroup.id,childIds:[newGroup.children[0].id]}]}:item)};
+    await curriculum.saveCatalogue(owner.id,update);
+    assert.deepEqual((await service.student(third)).topicsByClass.A,['Motorcycle handling (Balance)']);
+    assert.ok(!(await curriculum.list()).find(row=>row.code==='B').topics.includes('Motorcycle handling (Balance)'));
+    await rejectsStatus(()=>curriculum.saveCatalogue(owner.id,update),409);
+    const saved=await curriculum.catalogue();
+    const renamed={...newGroup,title:'Low speed control',children:[{...newGroup.children[0],title:'Steady balance'}]};
+    await curriculum.saveCatalogue(owner.id,{revision:saved.revision,sourceVersion:saved.sourceVersion,
+      groups:saved.groups.filter(group=>group.id!==previousTopic.id).map(group=>group.id===newGroup.id?renamed:group),
+      assignments:saved.assignments.map(item=>({...item,groups:item.groups.filter(group=>group.groupId!==previousTopic.id)}))});
+    assert.deepEqual((await service.student(third)).topicsByClass.A,['Low speed control (Steady balance)']);
+    assert.equal((await service.student(third)).bookings.find(booking=>booking.id===liveA.id).periods[0].topic,topic);
+
   } finally {
     try {
       await db?.end();

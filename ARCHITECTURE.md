@@ -105,7 +105,7 @@ The employee and student digital credentials use one fixed-size card renderer fo
 
 Bulk ID printing uses the existing credential builders and one owner-authorised batch lookup with individual access audit entries. The browser arranges and scales the shared card renderer on A4 sheets, preserving the ID-1 aspect ratio and existing QR. The server returns credential data for selected accounts only and does not store generated print sheets.
 
-The practical curriculum follows vehicle class codes from Pricing. Owners save ordered revision snapshots in MySQL. Attendance completion validates the selected labels against the current class curriculum under a shared class lock and persists those labels with the booking. Later curriculum changes leave completed booking records intact.
+The practical curriculum follows vehicle class codes from Pricing. Migration 050 adds a school-wide, revisioned main-topic and subtopic catalogue with stable topic IDs and ordered per-class assignments. The initial view derives the hierarchy from supplied and previously saved flat labels, splitting bracketed lists and merging matching main topics. Owners manage the library and class assignments together with optimistic revision and legacy-source version checks. A shared catalogue row lock serializes edits with attendance topic validation. The API publishes assigned hierarchy and flattened recording labels; completed bookings and driving periods retain the labels recorded at the time. Legacy flat edits are accepted only before the first catalogue save.
 
 ### GPS tracking
 

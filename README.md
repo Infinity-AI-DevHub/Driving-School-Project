@@ -180,7 +180,7 @@ For multiple cards, select people in either User Management list and choose **Se
 
 ### Practical lesson topics by vehicle class
 
-Apply migration 021. As an owner, open **Training → Configure lesson topics**, select a vehicle class and save its ordered checklist. All 14 supplied topics are available to add. The initial CE checklist includes all 14 topics. Other classes start with the general checklist, and the owner can add gas filling, trailer attachment and detachment, trailer and machine leveling, or loading and unloading wherever applicable.
+Apply migrations 021 and 050. As an owner, open **Training → Configure lesson topics**. In **Topic library**, add, edit, delete or reorder main topics and subtopics, then use **Vehicle class assignments** to select the relevant topics and subtopics for each class and save the curriculum. Existing flat labels seed the library, including each bracketed subtopic and existing class assignments. CE initially includes the full supplied list and other classes inherit the general list; owners can select the precise applicable topics. Instructors and students see the assigned hierarchy, with previous completed lesson labels retained.
 
 Instructors see the booked class’s topics when they complete attendance. Students can expand the checklist for each class in their package from **My lessons**. Completed sessions retain the topic names recorded at the time.
 

@@ -7,7 +7,7 @@ import { StaffAuth } from '../staff/auth';
 import { parse, sessionToken, verifyOrigin } from '../staff/http';
 import { StaffModule } from '../staff/staff.module';
 import { assignmentSchema, creditSchema, drivingActionSchema, manualSessionSchema, moveSlotSchema, scanSchema, slotSchema } from './contracts';
-import { curriculumClass, curriculumUpdate, PracticalCurriculum, practicalTopics } from './curriculum';
+import { catalogueUpdate, curriculumClass, curriculumUpdate, PracticalCurriculum } from './curriculum';
 import { TrainingService } from './training.service';
 
 @Controller('staff/training')
@@ -19,14 +19,22 @@ class TrainingController {
   async view(@Req() request: IncomingMessage, @Query('branch') branch: unknown) {
     const view = await this.training.staffView(await this.identity(request), parse(z.uuid(), branch));
     const curriculum = await this.curriculum.list();
-    return { ...view, topicsByClass: Object.fromEntries(curriculum.map(({ code, topics }) => [code, topics])) };
+    return { ...view, topicsByClass: Object.fromEntries(curriculum.map(({ code, topics }) => [code, topics])), topicGroupsByClass:Object.fromEntries(curriculum.map(({code,groups})=>[code,groups])) };
   }
 
   @Get('curriculum')
   @Header('Cache-Control', 'no-store')
   async curricula(@Req() request: IncomingMessage) {
     await this.owner(request);
-    return { classes: await this.curriculum.list(), templates: practicalTopics };
+    return this.curriculum.catalogue();
+  }
+
+  @Post('curriculum')
+  @HttpCode(204)
+  async saveCatalogue(@Req() request: IncomingMessage,@Body() body:unknown) {
+    verifyOrigin(request);
+    const actor=await this.owner(request);
+    await this.curriculum.saveCatalogue(actor.id,parse(catalogueUpdate,body));
   }
 
   @Post('curriculum/:code')

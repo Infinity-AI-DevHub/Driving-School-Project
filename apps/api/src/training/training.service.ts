@@ -122,7 +122,7 @@ export class TrainingService {
       HAVING seats>0 ORDER BY s.starts_at LIMIT 250`, [registration.branch, id]);
     const curriculum = await this.curriculum.list();
     const topicsByClass = Object.fromEntries(curriculum.filter(({ code }) => plan.some((item) => item.code === code)).map(({ code, topics }) => [code, topics]));
-    return { plan, bookings: await this.withDrivingPeriods(bookings), slots, topicsByClass };
+    return { plan, bookings: await this.withDrivingPeriods(bookings), slots, topicsByClass, topicGroupsByClass:Object.fromEntries(curriculum.filter(({code})=>plan.some(item=>item.code===code)).map(({code,groups})=>[code,groups])) };
   }
 
   private async availableSlot(db: PoolConnection, input: { slot: string; branch: string; instructor: string; vehicle: string; learner: string }) {

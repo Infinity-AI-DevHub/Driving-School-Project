@@ -10,7 +10,7 @@ import { apiRequest } from '../../lib/api';
 import { BranchPicker, OperationsShell, type WorkspaceAccount } from '../office/operations-shell';
 import { NotebookSession } from './notebook-session';
 import { AttendanceScanner } from './attendance-scanner';
-import { slotTime, type Booking, type Plan } from './training-data';
+import { slotTime, type Booking, type Plan, type TopicGroup } from './training-data';
 import './training.css';
 
 type Branch = { id: string; name: string };
@@ -21,6 +21,7 @@ type BranchTraining = {
   instructors: { id: string; name: string }[];
   vehicles: { id: string; plate: string; classCode: string }[];
   topicsByClass: Record<string, string[]>;
+  topicGroupsByClass?:Record<string,TopicGroup[]>;
 };
 type Run = (work: () => Promise<void>, message: string) => Promise<void>;
 
@@ -209,7 +210,7 @@ function BranchWorkspace({ branch, branchName, account }: { branch: string; bran
           <p>{booking.instructor} · {booking.vehicle} <LocalText text={"· Class"} /> {booking.classCode}</p>
           {booking.completed ? <><p><LocalText text={"Score"} /> {booking.score===null?translateInterface('Not recorded'):`${booking.score}/100`} · {booking.topics?.join(', ')}</p>{booking.comments && <p>{booking.comments}</p>}{(account.role==='owner' || account.role==='instructor') && <DrivingHistory booking={booking} />}</> :
             !booking.cancelled && Boolean(booking.canScan) && (account.role === 'owner' || account.id === booking.instructorId) && <>
-              {(!booking.started || !!booking.periods?.length) && <LiveDriving booking={booking} topics={data.topicsByClass[booking.classCode]??[]} busy={busy}
+              {(!booking.started || !!booking.periods?.length) && <LiveDriving booking={booking} topics={data.topicsByClass[booking.classCode]??[]} groups={data.topicGroupsByClass?.[booking.classCode]} busy={busy}
                 blocked={data.bookings.some(other=>other.id!==booking.id && (other.vehicleId===booking.vehicleId || other.instructorId===booking.instructorId) && other.periods?.some(period=>!period.endedAt))}
                 onAction={body=>void run(async()=>{await apiRequest(`/staff/training/bookings/${booking.id}/driving`,{body});await refresh();},'Driving record saved.')}/>}
               {Boolean(booking.started && !booking.periods?.length) && <><button type="button" className="button-primary" disabled={busy} onClick={() => setAttendance(attendance?.id === booking.id ? undefined : booking)}>

@@ -4,13 +4,15 @@ import { BookOpen, Plus, Search, Trash2 } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
 import { LocalText,useLocale } from '../localization/locale';
 import { slotTime,type Booking } from './training-data';
+import { TopicOptions } from './driving-periods';
+import type { TopicGroup } from './training-data';
 import './notebook.css';
 
 type Learner={id:string;fullName:string;reference:string;vehicleClasses:string};
 type Period={id:string;topic:string;start:string;end:string;comments:string};
 const blankPeriod=():Period=>({id:crypto.randomUUID(),topic:"",start:"",end:"",comments:""});
 type Row={periods:Period[];key:string;learner?:Learner;start:string;end:string;topics:string[];score:string;comments:string};
-type Data={instructors:{id:string;name:string}[];vehicles:{id:string;plate:string;classCode:string}[];topicsByClass:Record<string,string[]>;bookings:Booking[]};
+type Data={instructors:{id:string;name:string}[];vehicles:{id:string;plate:string;classCode:string}[];topicsByClass:Record<string,string[]>;topicGroupsByClass?:Record<string,TopicGroup[]>;bookings:Booking[]};
 const localTime=(iso:string)=>new Date(Date.parse(iso)+330*60_000).toISOString().slice(0,16);
 const blank=(start=''):Row=>({key:crypto.randomUUID(),start,end:'',topics:[],periods:[blankPeriod()],score:'',comments:''});
 function LearnerSearch({branch,learner,onSelect}:{branch:string;learner?:Learner;onSelect:(learner:Learner)=>void}){
@@ -34,7 +36,7 @@ export function NotebookSession({branch,data,busy,onSave,onClose,initial}:{branc
       <p><LocalText text="Add a separate period each time this student drives. Leave instructor transfers and other students out."/></p>
       {row.periods.map(period=><div className="notebook-row" key={period.id}>
         <div className="office-fields">
-          <label className="office-field"><span><LocalText text="Driving lesson"/></span><select required value={period.topic} onChange={event=>update(row.key,{periods:row.periods.map(item=>item.id===period.id?{...item,topic:event.target.value}:item)})}><option value="">{t("Select topic")}</option>{topics.map(topic=><option key={topic} value={topic}>{t(topic)}</option>)}</select></label>
+          <label className="office-field"><span><LocalText text="Driving lesson"/></span><select required value={period.topic} onChange={event=>update(row.key,{periods:row.periods.map(item=>item.id===period.id?{...item,topic:event.target.value}:item)})}><option value="">{t("Select topic")}</option><TopicOptions topics={topics} groups={data.topicGroupsByClass?.[selectedVehicle?.classCode??'']}/></select></label>
           <label className="office-field"><span><LocalText text="Driving start"/></span><input type="datetime-local" required min={row.start||undefined} max={row.end||undefined} value={period.start} onChange={event=>update(row.key,{periods:row.periods.map(item=>item.id===period.id?{...item,start:event.target.value}:item)})}/></label>
           <label className="office-field"><span><LocalText text="Driving end"/></span><input type="datetime-local" required min={period.start||undefined} max={row.end||undefined} value={period.end} onChange={event=>update(row.key,{periods:row.periods.map(item=>item.id===period.id?{...item,end:event.target.value}:item)})}/></label>
         </div>
