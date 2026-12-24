@@ -170,7 +170,7 @@ export function StudentTraining({ branch }: { branch: string }) {
             return <article key={booking.id} id={`booking-${booking.id}`} className="practical-card practical-session">
               <div className="practical-card-title">
                 <span className="practical-date"><small>{weekday.format(date)}</small><strong>{dayLabel.format(date)}</strong></span>
-                <div><h3>{timeLabel.format(date)} <LocalText text={"· Class"} /> {booking.classCode}</h3><p>{booking.instructor} · {booking.vehicle}</p></div>
+                <div><h3>{timeLabel.format(date)} <LocalText text={"· Class"} /> {booking.classCode}</h3><p>{booking.instructor} · {booking.vehicle}</p>{booking.plannedTopic && <p><LocalText text="Planned lesson topic" /> · {booking.plannedTopic}</p>}</div>
               </div>
               <span className="practical-status" data-completed={Boolean(booking.completed)}>{translateInterface(booking.cancelled ? 'Cancelled' : booking.completed ? 'Completed' : booking.started ? 'In progress' : booking.moved ? 'Rescheduled' : 'Booked')}</span>
               {booking.completed ? <details className="practical-feedback">

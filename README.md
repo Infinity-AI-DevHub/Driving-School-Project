@@ -226,7 +226,7 @@ The staff access integration test requires a checked-out disposable instructor i
 
 Owners can review the live Text.lk balance in **SMS centre**. A balance of 100 units or less shows a top-up warning. If the balance cannot be checked, the panel reports the issue without treating it as zero credit. The latest send issue gives a safe next step. Owner **GPS tracking** shows WegaGPS session, connection, snapshot and storage warnings above the map. Temporary fleet refresh failures retry automatically, and geofence loading has a separate warning and retry so a boundary failure does not interrupt live vehicle positions.
 
-After recording a deposit or other payment, an owner, front-desk officer or main office employee can open the learner's Payments panel and choose **Create student account**. The student's registered personal mobile is the username. The system sends the temporary password to the student's registered mobile and email in their registered medium. At first sign-in, they set their own password and sign in again. Main office staff can register students and save drafts within assigned branches.
+After recording a deposit or other payment, an owner, front-desk officer or main office employee can open the learner's Payments panel and choose **Create student account**. The student's registered personal mobile is the username. The system sends the temporary password to the student's registered mobile by SMS in the registered medium plus English for Sinhala or Tamil students, and by email in the registered medium. At first sign-in, they set their own password and sign in again. Main office staff can register students and save drafts within assigned branches.
 
 Account setup sends the login URL, mobile username, temporary password, and first-sign-in instructions by Text.lk. Set `STUDENT_LOGIN_URL` to the reachable login page when the API's `WEB_ORIGIN` is local. This message uses the SMS provider setting independently of automated operational notices. The payment panel shows the provider outcome and can issue a replacement while the account is still awaiting its first password change.
 
@@ -290,7 +290,7 @@ The branch register supports server-side search by learner name, registration nu
 
 ### Learner SMS language
 
-Automatic learner messages, including first-login credentials, welcome messages, payment receipts and reminders, booking changes and completion, and DMT notices, use the learner's registered theory medium (Sinhala, English or Tamil). Existing registrations with missing medium use English. The owner SMS centre filters registered recipients by the chosen SMS language and offers matching translated templates. Staff write free-form messages in the chosen language and can review the final text before sending. Existing queued messages retain the original prepared text; no historical messages are resent.
+Automatic learner messages, including first-login credentials, welcome messages, payment receipts and reminders, booking changes and completion, and DMT notices, include Sinhala and English for Sinhala-medium learners, Tamil and English for Tamil-medium learners, and English for English-medium learners or registrations with missing medium. Both language versions are included in one SMS payload. Apply migration 051 for longer queued messages. The owner SMS centre filters recipients by registered medium, fills both language versions from templates, and requires a separate English version for Sinhala or Tamil free-form campaigns. Staff review the combined message before sending. Existing queued messages retain the original prepared text; no historical messages are resent.
 
 ### DMT update evidence and notification choices
 
@@ -328,3 +328,12 @@ Protected portal initialization uses the shared animated Ruwansiri preloader whi
 ### Registration corrections
 
 Apply migration 049. In Learner registrations, open **View student details**. Office staff can submit personal and contact corrections for owner approval. Owners open **Student change approvals** in the branch register to compare and approve or reject requests. Owners can edit directly and may delete unused registrations without linked records.
+
+
+### Learner register, documents and training reports
+
+Owners and main office can use **All branches** in Learners and choose the registration branch inside a new application. Front desk registration uses the assigned branch. Record a dated written pass to enter L permit, MT and DSR numbers and their optional received dates. Certificate entry opens seven days before a non-cancelled practical trial. Class D Bus and class CE Prime mover each have their own certificate number and receipt date. Use the DMT evidence uploader to attach supporting photos to the saved revision.
+
+After migration 052, staff can set a planned topic on an active practical booking. In **Learning materials**, link each practical material to the exact curriculum topic and vehicle class. A student with a planned topic on their current or next booking sees the matching materials. Issued cards read current data and show the first four payments, recorded exam dates and permit information. Learners download a PDF from Profile, office staff from Learners, and assigned instructors from a booking in Training. The PDF shows reading, mock attempts, official results, completed lessons and comments, and routes and speed metrics when GPS history exists for individual driving periods.
+
+The owner dashboard shows the application's project directory disk usage plus allocated table and index sizes for its database against a 50 GB monitoring budget. The reading refreshes at most every five minutes, and warns at 90%. Shared server services, backups, external logs and caches outside the project directory require separate server monitoring.

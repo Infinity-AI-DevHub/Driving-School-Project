@@ -9,7 +9,7 @@ const {learnerNotice,bookingNotices,registrationWelcome}=require('../dist/messag
 const {FrontDeskRecords}=require('../dist/registration/front-desk');
 const {DmtRepository}=require('../dist/registration/dmt-repository');
 const {ExamSms}=require('../dist/registration/exam-sms');
-const {learnerMessage,studentLogin}=require('../dist/messaging/sms-templates');
+const {learnerMessage,studentLogin,customDmtUpdate}=require('../dist/messaging/sms-templates');
 const {dmtUpdateSchema}=require('../dist/registration/dmt-contracts');
 const {config}=require('../dist/infrastructure/config');
 const rejects=(action,status)=>assert.rejects(action,(error)=>error.getStatus?.()===status);
@@ -25,7 +25,7 @@ test('SMS outbox validates the approved recipients, records outcomes once and se
     url.pathname='/'+schema;
     db=mysql.createPool({uri:url.href,multipleStatements:true});
     for(const migration of ['001_staff','002_registrations','003_dmt_records','004_sms_delivery','005_student_sessions','006_fleet','009_practical_training','010_vehicle_handover','013_vehicle_expenses',
-      '015_group_training','016_front_desk','018_cashier_tender','019_pos_split_and_plans','020_account_settings','022_wegagps','023_sms_outbox','030_student_first_password','042_dmt_updates']){
+      '015_group_training','016_front_desk','018_cashier_tender','019_pos_split_and_plans','020_account_settings','022_wegagps','023_sms_outbox','030_student_first_password','042_dmt_updates','051_bilingual_student_sms','052_booking_lesson_topic']){
       await db.query(await readFile(join(__dirname,'../migrations',migration+'.sql'),'utf8'));
     }
     const [branch,owner,vehicle,slot,booking]=Array.from({length:5},()=>randomUUID());
@@ -138,7 +138,7 @@ test('SMS outbox validates the approved recipients, records outcomes once and se
       finally {connection.release();}
       await desk.takePayment(branch,id,owner,{...deposit,id:randomUUID()});
       await desk.createStudentAccount(branch,id,owner,'password123');
-      const dmtFields={reference:null,permitReceivedOn:null,retestOn:null,written:[],practical:[],dsrNumber:'0001',mtNumber:'MT/123',certificateNumber:'CERT-42'};
+      const dmtFields={reference:null,permitReceivedOn:null,retestOn:null,written:[{date:today,result:'Passed'}],practical:[{date:today,result:'Scheduled'}],dsrNumber:'0001',mtNumber:'MT/123',certificateNumber:'CERT-42'};
       const added=await dmt.save(branch,id,owner,dmtUpdateSchema.parse({revision:0,details:dmtFields}));
       assert.equal(added.details.dsrNumber,'0001');
       const edited=await dmt.save(branch,id,owner,dmtUpdateSchema.parse({revision:1,details:{...dmtFields,dsrNumber:'0002',certificateNumber:null}}));
@@ -162,6 +162,31 @@ test('SMS outbox validates the approved recipients, records outcomes once and se
       assert.ok(received.length>=7,`${medium}: ${received.length} received`);
       assert.ok(received.every(message=>script.test(message.includes(': ') ? message.slice(message.indexOf(': ')+2) : message)),`Wrong medium ${medium}`);
       assert.ok(received.includes(studentLogin(medium,config.STUDENT_LOGIN_URL ?? new URL('/login',config.WEB_ORIGIN).href,`070000000${index}`,'password123')));
+      if(medium==='en'){
+        assert.ok(received.every(message=>!/[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(message)));
+      }else{
+        assert.ok(received.every(message=>message.includes('\n\nRuwansiri Driving School')), 'Each localized automatic message contains an English version.');
+        assert.ok(queued.message.endsWith(learnerMessage('en',registrationWelcome('RS-000123'))));
+        const longTemplate=customDmtUpdate('X'.repeat(160),future,100);
+        const longMessage=learnerMessage(medium,longTemplate);
+        assert.ok(longMessage.length>480);
+        const longConnection=await db.getConnection();
+        try{await learnerNotice(longConnection,id,'exam_result',`long:${id}`,longTemplate);}finally{longConnection.release();}
+        const [[longQueued]]=await db.execute('SELECT message FROM sms_outbox WHERE event_key=?',[`long:${id}`]);
+        assert.equal(longQueued.message,longMessage);
+        const manual={studentIds:[id],numbers:[],message:medium==='si'?'පණිවිඩය':'செய்தி',medium};
+        await rejects(()=>center.preview(manual),400);
+        await rejects(()=>center.preview({studentIds:[id],numbers:[],message:manual.message}),400);
+        const englishMessage='English notice';
+        const combined=await center.preview({...manual,englishMessage});
+        assert.equal(combined.message,manual.message+'\n\n'+englishMessage);
+        const manualId=randomUUID();
+        await center.submit(owner,{...manual,englishMessage,id:manualId,confirmed:true,reviewedNumbers:[number]});
+        const [[manualQueued]]=await db.execute('SELECT message FROM sms_outbox WHERE campaign_id=?',[manualId]);
+        assert.equal(manualQueued.message,combined.message);
+        await center.run();
+        assert.ok(sent.some(item=>item.number===number&&item.message===combined.message));
+      }
       const filtered=await center.directory({search:`Fixture ${medium}`,medium});
       assert.equal(filtered[0].medium,medium);
       if(medium!=='en')await rejects(()=>center.preview({studentIds:[id],numbers:[],message:'Example',medium:'en'}),400);

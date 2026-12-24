@@ -3,10 +3,10 @@
 import { paymentMoney } from '../office/payment-amounts';
 import { LocalText, useLocale } from '../localization/locale';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowRight, ClipboardList, Wallet } from 'lucide-react';
 import Link from 'next/link';
-import { apiRequest } from '../../lib/api';
+import { apiDownloadUrl, apiRequest } from '../../lib/api';
 import { Journey } from '../learner/widgets';
 import { StudentCard, type StudentCardData } from '../office/student-card';
 import { DigitalId } from '../identity/digital-id';
@@ -98,6 +98,16 @@ export function StudentAccount({ student }: { student: StudentProfile }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const cardOpen=card!==null;
+  useEffect(()=>{
+    if(!cardOpen)return;
+    const controller=new AbortController();
+    const refresh=()=>{if(!document.hidden)void apiRequest<StudentCardData>('/student/card',undefined,controller.signal).then(value=>{if(!controller.signal.aborted)setCard(value);}).catch(()=>{});};
+    const timer=window.setInterval(refresh,15000);
+    window.addEventListener('focus',refresh);
+    return ()=>{controller.abort();window.clearInterval(timer);window.removeEventListener('focus',refresh);};
+  },[cardOpen]);
+
   async function viewCard() {
     setBusy(true);
     setError('');
@@ -144,6 +154,7 @@ export function StudentAccount({ student }: { student: StudentProfile }) {
           <p><LocalText text={"Online payments are not available yet."} /></p>
         </section>
       </div>
+      <a className="dmt-secondary" href={apiDownloadUrl('/student/report.pdf')}><LocalText text="Download student report (PDF)" /></a>
       {card && <section className="card detail-card student-digital-card" aria-label={translateInterface("Issued student card")}><StudentCard card={card} /></section>}
     </>
   );

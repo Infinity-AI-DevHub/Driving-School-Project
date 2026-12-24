@@ -15,7 +15,7 @@ import { MessagingModule, SmsService } from './messaging.module';
 import { sriLankanMobile } from './textlk';
 
 const recipients = z.object({ studentIds: z.array(registrationIdSchema).max(50), numbers: z.array(z.string().trim().min(1).max(30)).max(50) }).strict();
-const draft = recipients.extend({ message: z.string().trim().min(1).max(480), medium:z.enum(['en','si','ta']).optional() }).strict();
+const draft = recipients.extend({ message: z.string().trim().min(1).max(480), englishMessage:z.string().trim().min(1).max(480).optional(), medium:z.enum(['en','si','ta']).optional() }).strict();
 const submit = draft.extend({ id: z.uuid(), confirmed: z.literal(true), reviewedNumbers: z.array(z.string().regex(/^947\d{8}$/)).min(1).max(50) }).strict();
 const directoryQuery = z.object({ search: z.string().trim().max(160).default(''), branch: z.uuid().optional(), medium:z.enum(['en','si','ta']).optional() }).strict();
 type Recipient = { number: string; studentId: string | null; name: string | null };
@@ -76,6 +76,8 @@ export class SmsCenter implements OnModuleInit, OnModuleDestroy {
   }
 
   async preview(input: z.infer<typeof draft>) {
+    if ((input.medium==='si'||input.medium==='ta') && !input.englishMessage) throw new BadRequestException('Enter the English version of the SMS.');
+    if (input.englishMessage && input.medium!=='si' && input.medium!=='ta') throw new BadRequestException('Choose Sinhala or Tamil to include an English version.');
     const found = new Map<string, Recipient>();
     const ids = [...new Set(input.studentIds)];
     if (ids.length) {
@@ -83,6 +85,7 @@ export class SmsCenter implements OnModuleInit, OnModuleDestroy {
         `SELECT ${studentFields} FROM learner_registrations r JOIN branches b ON b.id=r.branch_id WHERE r.id IN (?) ORDER BY r.id`, [ids]);
       if (rows.length !== ids.length) throw new BadRequestException('A selected registration is no longer available.');
       for (const row of rows) {
+        if (!input.medium && smsMedium(row.medium)!=='en') throw new BadRequestException('Choose the registered student medium and enter both language versions.');
         if (input.medium && smsMedium(row.medium)!==input.medium) throw new BadRequestException('The selected student has a different registered medium.');
         const number = sriLankanMobile(row.number ?? '');
         if (!number) throw new BadRequestException(`${row.name} has no valid Sri Lankan mobile number.`);
@@ -95,13 +98,13 @@ export class SmsCenter implements OnModuleInit, OnModuleDestroy {
       if (!found.has(number)) found.set(number,{ number,studentId:null,name:null });
     }
     if (!found.size || found.size>50) throw new BadRequestException('Select between 1 and 50 unique recipients.');
-    return { recipients:[...found.values()], message:input.message };
+    return { recipients:[...found.values()], message:input.englishMessage ? `${input.message}\n\n${input.englishMessage}` : input.message };
   }
 
   async submit(owner: string, input: z.infer<typeof submit>) {
     this.gateway.getGateway();
     const requestHash = createHash('sha256').update(JSON.stringify([owner,input.message,[...new Set(input.studentIds)].sort(),
-      [...new Set(input.numbers.map((number) => sriLankanMobile(number)))].sort(),...(input.medium?[input.medium]:[])])).digest('hex');
+      [...new Set(input.numbers.map((number) => sriLankanMobile(number)))].sort(),...(input.medium?[input.medium]:[]),...(input.englishMessage?[input.englishMessage]:[])])).digest('hex');
     const db = await this.connections.mysql.getConnection();
     try {
       await db.beginTransaction();

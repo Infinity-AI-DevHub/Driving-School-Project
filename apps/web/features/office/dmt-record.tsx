@@ -13,8 +13,16 @@ type AttemptField = Attempt & { key: number };
 export type DmtDetails = {
   reference: string | null;
   dsrNumber?: string | null;
+  permitNumber?: string | null;
   mtNumber?: string | null;
   certificateNumber?: string | null;
+  busCertificateNumber?:string|null;
+  primeMoverCertificateNumber?:string|null;
+  dsrReceivedOn?:string|null;
+  mtReceivedOn?:string|null;
+  certificateReceivedOn?:string|null;
+  busCertificateReceivedOn?:string|null;
+  primeMoverCertificateReceivedOn?:string|null;
   permitReceivedOn: string | null;
   retestOn: string | null;
   written: Attempt[];
@@ -69,9 +77,10 @@ function AttemptFields({ legend, attempts, onChange }: {
 
 export type ExamNotice = { examType: 'written' | 'practical' | 'retest'; date: string };
 
-export function DmtEditor({ record, learnerName, busy, onSave, onClose, onSendSms }: {
+export function DmtEditor({ record, learnerName, vehicleClasses, busy, onSave, onClose, onSendSms }: {
   record: DmtRecord;
   learnerName: string;
+  vehicleClasses:string;
   busy: boolean;
   onSave: (record: Pick<DmtRecord, 'revision' | 'details'> & DmtSubmissionOptions) => void;
   onSendSms: (notice: ExamNotice) => void;
@@ -85,6 +94,14 @@ export function DmtEditor({ record, learnerName, busy, onSave, onClose, onSendSm
 
   const [selectedNotice, setSelectedNotice] = useState('');
   const today = new Intl.DateTimeFormat('en-CA', { dateStyle: 'short', timeZone: 'Asia/Colombo' }).format(new Date());
+  const passed = written.some(attempt=>attempt.date && attempt.date<=today && attempt.result==='Passed');
+  const classes=vehicleClasses.split(/[+,;/]/).map(code=>code.trim().toUpperCase());
+  const certificateFields = [
+    ...(!classes.some(code=>code==='D'||code==='CE') || record.details.certificateNumber ? [{key:'certificateNumber',dateKey:'certificateReceivedOn',label:'Certificate Number'} as const] : []),
+    ...(classes.includes('D') ? [{key:'busCertificateNumber',dateKey:'busCertificateReceivedOn',label:'Bus certificate number'} as const] : []),
+    ...(classes.includes('CE') ? [{key:'primeMoverCertificateNumber',dateKey:'primeMoverCertificateReceivedOn',label:'Prime mover certificate number'} as const] : []),
+  ];
+  const certificateDue = practical.some(attempt=>attempt.date && attempt.result!=='Cancelled' && Date.parse(attempt.date)-Date.parse(today)<=7*86_400_000);
   const scheduled: ExamNotice[] = [];
   for (const examType of ['written', 'practical'] as const) {
     for (const { date, result } of record.details[examType]) {
@@ -106,11 +123,10 @@ export function DmtEditor({ record, learnerName, busy, onSave, onClose, onSendSm
         revision: record.revision,
         ...options,
         details: {
-          reference: text('reference'),
-          dsrNumber: text('dsrNumber'),
-          mtNumber: text('mtNumber'),
-          certificateNumber: text('certificateNumber'),
-          permitReceivedOn: text('permitReceivedOn'),
+          reference: passed ? text('reference') : record.details.reference,
+          ...(passed && {dsrNumber:text('dsrNumber'),dsrReceivedOn:text('dsrReceivedOn'),mtNumber:text('mtNumber'),mtReceivedOn:text('mtReceivedOn'),permitNumber:text('permitNumber')}),
+          ...(certificateDue && Object.fromEntries(certificateFields.flatMap(({key,dateKey})=>[[key,text(key)],[dateKey,text(dateKey)]]))),
+          permitReceivedOn: passed ? text('permitReceivedOn') : record.details.permitReceivedOn,
           retestOn: text('retestOn'),
           written: exams(written),
           practical: exams(practical),
@@ -119,28 +135,28 @@ export function DmtEditor({ record, learnerName, busy, onSave, onClose, onSendSm
     }}>
       <h2><LocalText text={"DMT record ·"} /> {learnerName}</h2>
       <fieldset className="dmt-edit-fields" disabled={busy}>
-        <fieldset className="staff-branches dmt-attempts">
-          <legend><LocalText text="DMT identification numbers" /></legend>
-          <div className="office-fields">
-            {(['dsrNumber','mtNumber','certificateNumber'] as const).map((field) => <label className="office-field" key={field}>
-              <span><LocalText text={{dsrNumber:'DSR Number',mtNumber:'MT Number',certificateNumber:'Certificate Number'}[field]} /></span>
-              <input name={field} maxLength={64} defaultValue={record.details[field] ?? ''} />
-            </label>)}
-          </div>
-        </fieldset>
         <div className="office-fields">
-          <label className="office-field"><span><LocalText text={"SM/MT reference"} /></span>
-            <input name="reference" maxLength={64} defaultValue={record.details.reference ?? ''} />
-          </label>
-          <label className="office-field"><span><LocalText text={"L permit received on"} /></span>
-            <input type="date" name="permitReceivedOn" defaultValue={record.details.permitReceivedOn ?? ''} />
-          </label>
           <label className="office-field"><span><LocalText text={"Next retest date"} /></span>
             <input type="date" name="retestOn" defaultValue={record.details.retestOn ?? ''} />
           </label>
         </div>
         <AttemptFields legend="Written test" attempts={written} onChange={setWritten} />
+        {passed && <div className="office-fields">
+          <label className="office-field"><span><LocalText text={"SM/MT reference"} /></span>
+            <input name="reference" maxLength={64} defaultValue={record.details.reference ?? ''} />
+          </label>
+          <label className="office-field"><span><LocalText text="L permit number" /></span><input name="permitNumber" maxLength={64} defaultValue={record.details.permitNumber ?? ''}/></label>
+          <label className="office-field"><span><LocalText text="DSR Number" /></span><input name="dsrNumber" maxLength={64} defaultValue={record.details.dsrNumber ?? ''}/></label>
+          <label className="office-field"><span><LocalText text="DSR number received on" /></span><input type="date" name="dsrReceivedOn" max={today} defaultValue={record.details.dsrReceivedOn ?? ''}/></label>
+          <label className="office-field"><span><LocalText text="MT Number" /></span><input name="mtNumber" maxLength={64} defaultValue={record.details.mtNumber ?? ''}/></label>
+          <label className="office-field"><span><LocalText text="MT number received on" /></span><input type="date" name="mtReceivedOn" max={today} defaultValue={record.details.mtReceivedOn ?? ''}/></label>
+          <label className="office-field"><span><LocalText text="L permit received on" /></span><input type="date" name="permitReceivedOn" defaultValue={record.details.permitReceivedOn ?? ''} max={today}/></label>
+        </div>}
         <AttemptFields legend="Practical test" attempts={practical} onChange={setPractical} />
+        {certificateDue && <div className="office-fields">{certificateFields.map(({key,dateKey,label})=><fieldset className="staff-branches" key={key}><legend><LocalText text={label}/></legend>
+          <label className="office-field"><span><LocalText text={label}/></span><input name={key} maxLength={64} defaultValue={record.details[key] ?? ''}/></label>
+          <label className="office-field"><span><LocalText text="Received on"/></span><input type="date" name={dateKey} max={today} defaultValue={record.details[dateKey] ?? ''}/></label>
+        </fieldset>)}</div>}
       </fieldset>
       <fieldset className="staff-branches dmt-attempts" disabled={busy}>
         <legend><LocalText text={"Exam SMS"} /></legend>

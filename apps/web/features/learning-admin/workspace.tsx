@@ -19,7 +19,7 @@ type DashboardSignal = { image:string; group:string; title:string; meaning:strin
 type Dashboard = { groups:string[]; signals:DashboardSignal[] };
 export type Entry = VideoFieldsValue & { id:number; revision:number; kind:Kind; title:string; medium:Medium; published:boolean;
   legacyNumber?:number; cards?:LessonCard[]; layout?:'theory'|'instructions'|'signs'; dashboard?:Dashboard;
-  body?:string; format?:'html'|'text'; mediaId?:string|null; category?:number|null; classes?:string[]; questions?:Question[] };
+  body?:string; format?:'html'|'text'; mediaId?:string|null; category?:number|null; classes?:string[]; lessonTopic?:string|null; questions?:Question[] };
 const endpoint = '/staff/learning-catalog';
 const translationEndpoint = '/staff/learning-translations';
 type TranslationStatus = {
@@ -269,6 +269,7 @@ export function LearningAdmin() {
   const [account,setAccount] = useState<WorkspaceAccount>();
   const [entries,setEntries] = useState<Entry[]>([]);
   const [loaded,setLoaded] = useState(false);
+  const [lessonTopics,setLessonTopics]=useState<{code:string;topics:string[]}[]>([]);
   const [classes,setClasses] = useState<VehicleClass[]>([]);
   const [entry,setEntry] = useState<Entry>();
   const [error,setError] = useState('');
@@ -293,11 +294,17 @@ export function LearningAdmin() {
       if (controller.signal.aborted) return;
       setAccount(actor);
       if (actor.role !== 'owner') return;
-      const [items,catalog] = await Promise.all([
+      const [items,catalog,curriculum] = await Promise.all([
         apiRequest<Entry[]>(endpoint,undefined,controller.signal),
         apiRequest<Catalog>('/pricing',undefined,controller.signal),
+        apiRequest<{assignments:{code:string;groups:{groupId:string;childIds:string[]}[]}[];groups:{id:string;title:string;children:{id:string;title:string}[]}[]}>('/staff/training/curriculum',undefined,controller.signal),
       ]);
-      if (!controller.signal.aborted) { setEntries(items);setClasses(catalog.vehicleClasses);setLoaded(true); }
+      if (!controller.signal.aborted) { setEntries(items);setClasses(catalog.vehicleClasses);setLoaded(true);
+        setLessonTopics(curriculum.assignments.map(assignment=>({code:assignment.code,topics:assignment.groups.flatMap(choice=>{
+          const group=curriculum.groups.find(item=>item.id===choice.groupId);
+          if(!group)return [];
+          return choice.childIds.length?group.children.filter(item=>choice.childIds.includes(item.id)).map(item=>`${group.title} (${item.title})`):[group.title];
+        })}))); }
     })().catch((failure:Error) => { if (!controller.signal.aborted) setError(failure.message); });
     return () => controller.abort();
   }, []);
@@ -354,7 +361,7 @@ export function LearningAdmin() {
     const lesson = { body:entry.body ?? '',format:entry.format ?? 'html',mediaId:entry.mediaId ?? null,videoId:entry.videoId ?? null,youtubeUrl:entry.youtubeUrl?.trim() || null };
     const payload = kind==='exam' ? { ...base,questions:entry.questions ?? [] } :
       kind==='theory' ? { ...base,...lesson,category:entry.category ?? null,cards:entry.cards,layout:entry.layout } :
-      kind==='practical' ? { ...base,...lesson,classes:entry.classes ?? [],dashboard:entry.dashboard } : base;
+      kind==='practical' ? { ...base,...lesson,classes:entry.classes ?? [],lessonTopic:entry.lessonTopic ?? null,dashboard:entry.dashboard } : base;
     setBusy(true);setError('');setNotice('');
     try {
       const generate = !id && autoTranslate && !!translation?.enabled;
@@ -469,6 +476,10 @@ export function LearningAdmin() {
         </label>}
         {entry.kind==='practical' && <fieldset className="author-classes">
           <legend><LocalText text="Vehicle classes" /></legend>
+          <label className="office-field"><span><LocalText text="Practical curriculum topic" /></span><select value={entry.lessonTopic??''} onChange={event=>change({lessonTopic:event.target.value||null})}>
+            <option value=""><LocalText text="Select topic" /></option>
+            {[...new Set([...(entry.lessonTopic?[entry.lessonTopic]:[]),...lessonTopics.filter(item=>!entry.classes?.length||entry.classes.includes(item.code)).flatMap(item=>item.topics)])].map(topic=><option key={topic} value={topic}>{topic}</option>)}
+          </select></label>
           {classes.map(({code,label,active}) => (active || entry.classes?.includes(code)) && <label key={code}>
             <input type="checkbox" checked={entry.classes?.includes(code) ?? false} onChange={(event) => change({
               classes:event.target.checked ? [...(entry.classes ?? []),code] : (entry.classes ?? []).filter((value) => value!==code),

@@ -1,3 +1,5 @@
+import { GpsModule } from '../gps/gps.module';
+import { StudentReport } from './student-report';
 import { CredentialsDelivery } from '../messaging/credentials-delivery';
 import { Module } from '@nestjs/common';
 import { MessagingModule } from '../messaging/messaging.module';
@@ -14,9 +16,9 @@ import { DmtRepository } from './dmt-repository';
 import { RegistrationRepository } from './repository';
 
 @Module({
-  imports: [StaffModule, MessagingModule, PricingModule, LearningModule],
+  imports: [GpsModule, StaffModule, MessagingModule, PricingModule, LearningModule],
   controllers: [RegistrationController, FrontDeskController, LearnerLocationsController],
-  exports: [RegistrationRepository, DmtRepository],
-  providers: [RegistrationRepository, DmtRepository, ExamSms, FrontDeskRecords, DmtCases,DmtUpdates, CredentialsDelivery],
+  exports: [StudentReport, RegistrationRepository, DmtRepository],
+  providers: [StudentReport, RegistrationRepository, DmtRepository, ExamSms, FrontDeskRecords, DmtCases,DmtUpdates, CredentialsDelivery],
 })
 export class RegistrationModule {}

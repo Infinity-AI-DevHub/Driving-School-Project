@@ -59,7 +59,7 @@ const lesson = { body:bodyText.optional(), format:z.enum(['text','html']).option
 export const entryInput = z.discriminatedUnion('kind',[
   z.object({ ...common, kind:z.literal('category') }).strict(),
   z.object({ ...common, ...lesson, kind:z.literal('theory'), category:z.number().int().min(1).nullable(), layout:z.enum(['theory','instructions','signs']).optional(), cards:cards.optional() }).strict(),
-  z.object({ ...common, ...lesson, kind:z.literal('practical'), classes:z.array(classCode).max(30), dashboard:dashboard.optional() }).strict(),
+  z.object({ ...common, ...lesson, kind:z.literal('practical'), classes:z.array(classCode).max(30), lessonTopic:z.string().trim().min(1).max(180).nullable().optional(), dashboard:dashboard.optional() }).strict(),
   z.object({ ...common, kind:z.literal('exam'), questions:z.array(question).max(questionCount) }).strict(),
 ]);
 export type LearningEntry = z.infer<typeof entryInput> & { id:number; revision:number; legacyNumber?:number };

@@ -15,6 +15,7 @@ const metricLabels: Record<Metric, string> = { registrations: 'Registrations', r
 type ActivityRow = { branch: string; day: string; metric: Metric; count: number };
 type Overview = {
   first: string; today: string; days: number; activity: ActivityRow[];
+  storage?: {usedBytes:number|null;limitBytes:number};
   summary: {
     bookingsToday: number; inProgress: number; upcoming: number; handoversWaiting: number; vehiclesOut: number;
     totalLearners: number; overduePayments: number; vehicles: number; cardsPending: number; writtenScheduled: number; practicalScheduled: number;
@@ -185,6 +186,14 @@ export function StaffOverview({ role, name, branches }: { role: StaffRole; name:
         </>}
       </div>
     </section>
+    {role==='owner' && data?.storage && <section className="card office-section">
+      <h3><LocalText text="System storage" /></h3>
+      {data.storage.usedBytes===null ? <p><LocalText text="Storage measurement unavailable." /></p> : <>
+        <p>{(data.storage.usedBytes/1e9).toFixed(2)} / 50 GB</p>
+        <progress aria-label={translateInterface('System storage')} value={Math.min(data.storage.usedBytes,data.storage.limitBytes)} max={data.storage.limitBytes}/>
+        {data.storage.usedBytes>=data.storage.limitBytes*0.9 && <p role="alert"><LocalText text="Storage is near the 50 GB limit. Contact your system administrator to increase capacity." /></p>}
+      </>}
+    </section>}
     <div className="staff-insights-filters">
       {frontDesk ? branches[0] && <AssignedBranch name={branches[0].name} /> : <label className="office-field"><span><LocalText text={"Branch"} /></span><select value={branch} onChange={(event) => { setBranch(event.target.value); setSelected(undefined); }}>
         <option value="">{translateInterface(role === 'owner' || role === 'main_office' ? 'All branches' : 'All assigned branches')}</option>{branches.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}

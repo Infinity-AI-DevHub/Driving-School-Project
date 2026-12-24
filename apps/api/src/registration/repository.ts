@@ -9,6 +9,7 @@ import { PricingRepository } from '../pricing/repository';
 import { registrationIdSchema, type RegistrationInput } from './contracts';
 
 type RegistrationRow = RowDataPacket & {
+  branchId: string;
   id: string;
   branchName: string;
   fullName: string;
@@ -52,7 +53,7 @@ type DirectoryRow = RegistrationRow & { paperwork: string; followUpOn: string | 
 
 type RequestRow = RegistrationRow & { requestHash: string; createdBy: string };
 
-const columns = `CAST(r.id AS CHAR) AS id, b.name AS branchName, r.full_name AS fullName, r.vehicle_classes AS vehicleClasses,
+const columns = `CAST(r.id AS CHAR) AS id, r.branch_id AS branchId, b.name AS branchName, r.full_name AS fullName, r.vehicle_classes AS vehicleClasses,
                  DATE_FORMAT(r.registered_on, '%Y-%m-%d') AS registeredOn,
                  DATE_FORMAT(r.card_issued_at, '%Y-%m-%dT%H:%i:%sZ') AS cardIssuedAt, JSON_EXTRACT(r.application, '$.pricing') AS pricing`;
 const from = 'FROM learner_registrations r JOIN branches b ON b.id = r.branch_id';
@@ -63,6 +64,7 @@ function summary(row: RegistrationRow) {
     reference: `RS-${row.id.padStart(6, '0')}`,
     fullName: row.fullName,
     branchName: row.branchName,
+    branchId: row.branchId,
     vehicleClasses: row.vehicleClasses,
     registeredOn: row.registeredOn,
     cardIssuedAt: row.cardIssuedAt,
@@ -103,7 +105,7 @@ export class RegistrationRepository {
     return { saved: Boolean(draft) };
   }
 
-  async recent(branchId: string, before?: string, includeDmt = false, queue: z.infer<typeof dmtQueueSchema> = 'all', filters:DirectoryFilters = {}) {
+  async recent(branchId: string | null, before?: string, includeDmt = false, queue: z.infer<typeof dmtQueueSchema> = 'all', filters:DirectoryFilters = {}) {
     const {search,vehicleClass,medium,card,from:fromDate,to}=filters;
     const registrationNumber = search?.match(/^(?:RS-)?0*([1-9]\d{0,19})$/i)?.[1] ?? '';
     const [rows] = await this.connections.mysql.execute<DirectoryRow[]>(
@@ -127,7 +129,7 @@ export class RegistrationRepository {
                WHERE ev.registration_id=ck.registration_id AND ev.document_type=ck.document_type))
           - EXISTS (SELECT 1 FROM learner_signed_applications sa WHERE sa.registration_id=r.id) AS missingDocuments` : ''},
         r.id AS registrationKey
-       ${from} ${includeDmt ? 'LEFT JOIN learner_dmt_cases c ON c.registration_id=r.id LEFT JOIN learner_dmt_revisions d ON d.registration_id=r.id AND d.revision=(SELECT MAX(x.revision) FROM learner_dmt_revisions x WHERE x.registration_id=r.id)' : ''} WHERE r.branch_id = ?
+       ${from} ${includeDmt ? 'LEFT JOIN learner_dmt_cases c ON c.registration_id=r.id LEFT JOIN learner_dmt_revisions d ON d.registration_id=r.id AND d.revision=(SELECT MAX(x.revision) FROM learner_dmt_revisions x WHERE x.registration_id=r.id)' : ''} WHERE (? IS NULL OR r.branch_id = ?)
          ${before ? 'AND r.id < CAST(? AS UNSIGNED)' : ''}
          ${search ? `AND (LOCATE(?,r.full_name)>0 OR CAST(r.id AS CHAR)=? OR LOCATE(?,COALESCE(JSON_UNQUOTE(JSON_EXTRACT(r.application,'$.personalPhone')),''))>0
            OR LOCATE(?,COALESCE(JSON_UNQUOTE(JSON_EXTRACT(r.application,'$.nic')),''))>0 OR LOCATE(?,COALESCE(JSON_UNQUOTE(JSON_EXTRACT(r.application,'$.initialsName')),''))>0)` : ''}
@@ -136,7 +138,7 @@ export class RegistrationRepository {
          ${card ? `AND r.card_issued_at IS ${card === 'issued' ? 'NOT ' : ''}NULL` : ''}
          ${fromDate ? 'AND r.registered_on>=?' : ''} ${to ? 'AND r.registered_on<=?' : ''}
        ) directory WHERE TRUE ${queueConditions[queue]} ORDER BY registrationKey DESC LIMIT 51`,
-      [branchId,...(before?[before]:[]),...(search?[search,registrationNumber,search,search,search]:[]),...(vehicleClass?[vehicleClass,vehicleClass]:[]),...(medium?[medium]:[]),...(fromDate?[fromDate]:[]),...(to?[to]:[])],
+      [branchId,branchId,...(before?[before]:[]),...(search?[search,registrationNumber,search,search,search]:[]),...(vehicleClass?[vehicleClass,vehicleClass]:[]),...(medium?[medium]:[]),...(fromDate?[fromDate]:[]),...(to?[to]:[])],
     );
     const items = rows.slice(0, 50).map((row) => ({
       ...summary(row),
@@ -227,6 +229,12 @@ export class RegistrationRepository {
     const card = rows[0];
     if (!card) throw new NotFoundException('Issued student card not found');
     return { ...summary(card), address: card.address, telephone: card.telephone, nic: card.nic };
+  }
+
+  async cardPayments(id:string) {
+    const [rows]=await this.connections.mysql.execute<(RowDataPacket & {amount:number})[]>(
+      'SELECT amount_cents AS amount FROM learner_payments WHERE registration_id=? ORDER BY receipt_number LIMIT 4',[id]);
+    return rows.map(row=>Number(row.amount));
   }
 
   async issueCard(branchId: string, id: string, staffId: string) {

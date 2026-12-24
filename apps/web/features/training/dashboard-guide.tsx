@@ -27,13 +27,17 @@ export function DashboardGuide({previewGuide}:{previewGuide?:Guide} = {}) {
   useEffect(() => {
     if (previewGuide) return;
     const controller = new AbortController();
-    void apiRequest<{ guide:Guide|null }>('/student/training/dashboard-guide',undefined,controller.signal)
-      .then(({ guide }) => {
-        if (controller.signal.aborted) return;
+    const refresh=()=>{if(!document.hidden)void apiRequest<{guide:Guide|null}>('/student/training/dashboard-guide',undefined,controller.signal)
+      .then(({guide})=>{
+        if(controller.signal.aborted)return;
         setGuide(guide);
-        setGroup(guide?.groups[0] ?? '');
-      }).catch((failure:Error) => { if (!controller.signal.aborted) setError(failure.message); });
-    return () => controller.abort();
+        setGroup(current=>guide?.groups.includes(current)?current:guide?.groups[0]??'');
+        setError('');
+      }).catch((failure:Error)=>{if(!controller.signal.aborted){setGuide(undefined);setError(failure.message);}});};
+    refresh();
+    const timer=window.setInterval(refresh,15000);
+    window.addEventListener('focus',refresh);
+    return ()=>{controller.abort();window.clearInterval(timer);window.removeEventListener('focus',refresh);};
   }, [previewGuide]);
   if (guide === null || (!guide && !error)) return null;
 

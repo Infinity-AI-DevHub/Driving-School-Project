@@ -2,12 +2,12 @@ import { normalizedEvidence,recordDmtUpdate } from './dmt-updates';
 import { learnerNotice } from '../messaging/learner-notices';
 import { examResult, examScheduled, examRemoved, dmtReference, permitUpdate, type LocalizedSms } from '../messaging/sms-templates';
 import { isDeepStrictEqual } from 'node:util';
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { Connections } from '../infrastructure/connections';
-import { emptyDmtDetails, type DmtDetails, type DmtUpdate } from './dmt-contracts';
+import { certificateWindow, emptyDmtDetails, type DmtDetails, type DmtUpdate } from './dmt-contracts';
 
-type DmtRow = RowDataPacket & { revision: number; details: DmtDetails | null; recordedBy: string | null; recordedAt: string | null };
+type DmtRow = RowDataPacket & { vehicleClasses:string; revision: number; details: DmtDetails | null; recordedBy: string | null; recordedAt: string | null };
 
 function view(row: DmtRow) {
   return { revision: row.revision, details: { ...emptyDmtDetails,...row.details }, recordedAt: row.recordedAt };
@@ -41,6 +41,23 @@ export class DmtRepository {
         }
         throw new ConflictException('This DMT record was updated. Load the latest version before saving.');
       }
+
+      const day = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Colombo',dateStyle:'short'}).format(new Date());
+      const hasPass = details.written.some(attempt => attempt.result==='Passed' && attempt.date<=day);
+      if (!hasPass && (['permitNumber','mtNumber','dsrNumber','permitReceivedOn','mtReceivedOn','dsrReceivedOn'] as const).some(key=>details[key] && details[key]!==previous[key])) {
+        throw new BadRequestException('Record a written test pass before entering L permit, MT or DSR details.');
+      }
+      const classCodes=current.vehicleClasses.split(/[+,;/]/).map(code=>code.trim().toUpperCase());
+      const certificateFields=['certificateNumber','busCertificateNumber','primeMoverCertificateNumber','certificateReceivedOn','busCertificateReceivedOn','primeMoverCertificateReceivedOn'] as const;
+      for(const [field,code] of [['busCertificateNumber','D'],['busCertificateReceivedOn','D'],['primeMoverCertificateNumber','CE'],['primeMoverCertificateReceivedOn','CE']] as const){
+        if(details[field] && details[field]!==previous[field] && !classCodes.includes(code)) throw new BadRequestException(`The learner is not registered for class ${code}.`);
+      }
+      if (certificateFields.some(key=>details[key] && details[key]!==previous[key]) && !certificateWindow(details.practical,day)) {
+        throw new BadRequestException('Enter the certificate number within seven days before the practical trial or after it.');
+      }
+
+      const receiptDates=['permitReceivedOn','mtReceivedOn','dsrReceivedOn','certificateReceivedOn','busCertificateReceivedOn','primeMoverCertificateReceivedOn'] as const;
+      if(receiptDates.some(key=>details[key] && details[key]!==previous[key] && details[key]>day)) throw new BadRequestException('A document receipt date cannot be in the future.');
 
       const changed=!isSame || images.length>0;
       if (changed) {
@@ -79,7 +96,7 @@ export class DmtRepository {
           else if (previous.retestOn && previous.retestOn >= today) await learnerNotice(db,id,'exam_result',`retest-update:${id}:${revision}`,
             examRemoved('retest',previous.retestOn));
         }
-        if (update.notifyStudent && (['reference','dsrNumber','mtNumber','certificateNumber'] as const).some(key => details[key] !== previous[key])) await learnerNotice(db,id,'dmt_reference',`dmt-reference:${id}:${revision}`,dmtReference);
+        if (update.notifyStudent && (['reference','dsrNumber','mtNumber','permitNumber','certificateNumber','busCertificateNumber','primeMoverCertificateNumber'] as const).some(key => details[key] !== previous[key])) await learnerNotice(db,id,'dmt_reference',`dmt-reference:${id}:${revision}`,dmtReference);
         if (update.notifyStudent && details.permitReceivedOn && details.permitReceivedOn !== previous.permitReceivedOn) {
           await learnerNotice(db,id,'permit_update',`permit-update:${id}:${revision}`,permitUpdate);
         }
@@ -106,7 +123,7 @@ export class DmtRepository {
 
   private async latest(db: Pick<PoolConnection, 'execute'>, branchId: string, id: string) {
     const [rows] = await db.execute<DmtRow[]>(
-      `SELECT COALESCE(d.revision, 0) AS revision, d.details,
+      `SELECT COALESCE(d.revision, 0) AS revision, d.details,r.vehicle_classes AS vehicleClasses,
               d.recorded_by AS recordedBy, DATE_FORMAT(d.recorded_at, '%Y-%m-%dT%H:%i:%sZ') AS recordedAt
        FROM learner_registrations r
        LEFT JOIN learner_dmt_revisions d ON d.registration_id = r.id

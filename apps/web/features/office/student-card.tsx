@@ -1,6 +1,8 @@
 
+import { paymentMoney } from './payment-amounts';
 import { LocalText } from '../localization/locale';
 export type StudentCardData = {
+  id?:string; branchId?:string; payments?:number[];
   reference: string;
   fullName: string;
   branchName: string;
@@ -10,7 +12,7 @@ export type StudentCardData = {
   address: string;
   telephone: string;
   nic: string;
-  dmt: { reference: string | null; writtenDates: string[]; practicalDates: string[]; retestOn: string | null };
+  dmt: { permitNumber?:string|null; reference: string | null; writtenDates: string[]; practicalDates: string[]; retestOn: string | null };
 };
 
 function Entries({ label, count, values = [] }: { label: string; count: number; values?: string[] }) {
@@ -42,9 +44,10 @@ export function StudentCard({ card }: { card: StudentCardData }) {
       <div className="student-card-classes" aria-label="Vehicle class notes">
         {['A', 'B1', 'B', 'D', 'CE'].map((code) => <div key={code}>{code}<span aria-hidden="true" /></div>)}
       </div>
-      <Entries label="Advance payments" count={4} />
+      <Entries label="Advance payments" count={4} values={card.payments?.map(paymentMoney)} />
       <Entries label="Written test dates" count={3} values={card.dmt.writtenDates} />
       <div className="student-card-line"><strong>SM/MT/</strong><span>{card.dmt.reference}</span></div>
+      {card.dmt.permitNumber && <div className="student-card-line"><strong><LocalText text="L permit number" /></strong><span>{card.dmt.permitNumber}</span></div>}
       <p><LocalText text={"After receiving the learner’s permit (L permit), attend the practical driving test on the date marked on the back of the permit."} /></p>
       <Entries label="Practical test dates" count={3} values={card.dmt.practicalDates} />
       <div className="student-card-line"><strong><LocalText text={"Retest date if unsuccessful"} /></strong><span>{card.dmt.retestOn}</span></div>

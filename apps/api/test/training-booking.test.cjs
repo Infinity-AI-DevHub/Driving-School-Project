@@ -362,6 +362,16 @@ test('practical bookings enforce package allowance, availability and contextual 
     const liveB=await service.book(staying.learner,{slot:freshSlot.id,classCode:'A'});
     await db.execute('UPDATE training_slots SET starts_at=UTC_TIMESTAMP()-INTERVAL 10 MINUTE WHERE id=?',[freshSlot.id]);
     const topic='Updated motorcycle curriculum';
+    await rejectsStatus(()=>service.planTopic(otherInstructor,liveA.id,topic),403);
+    await rejectsStatus(()=>service.planTopic(instructor,liveA.id,'Invalid topic'),400);
+    await service.planTopic(instructor,liveA.id,topic);
+    const lessonMaterials=new LearningService({mysql:db},{list:async()=>[
+      {id:1,kind:'practical',classes:['A'],lessonTopic:topic},
+      {id:2,kind:'practical',classes:['A'],lessonTopic:'Different lesson'},
+      {id:3,kind:'practical',classes:['B'],lessonTopic:topic},
+    ]});
+    assert.deepEqual((await lessonMaterials.practical(third)).map(item=>item.id),[1]);
+
     const turnA={action:'start',id:randomUUID(),topic},turnB={action:'start',id:randomUUID(),topic};
     await service.driving(instructor,liveA.id,turnA);
     await rejectsStatus(()=>service.driving(instructor,liveB.id,turnB),409);

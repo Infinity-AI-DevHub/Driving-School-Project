@@ -65,10 +65,13 @@ export function PracticalMaterials() {
   const [error,setError] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
-    void apiRequest<PracticalMaterial[]>('/student/learning/practical',undefined,controller.signal).then((items) => {
-      if (!controller.signal.aborted) setEntries(items);
-    }).catch(() => { if (!controller.signal.aborted) setError(true); });
-    return () => controller.abort();
+    const refresh=()=>{if(!document.hidden)void apiRequest<PracticalMaterial[]>('/student/learning/practical',undefined,controller.signal).then(items=>{
+      if(!controller.signal.aborted){setEntries(items);setError(false);}
+    }).catch(()=>{if(!controller.signal.aborted){setEntries([]);setError(true);}});};
+    refresh();
+    const timer=window.setInterval(refresh,15000);
+    window.addEventListener('focus',refresh);
+    return ()=>{controller.abort();window.clearInterval(timer);window.removeEventListener('focus',refresh);};
   }, []);
   if (error) return <p role="status"><LocalText text="Practical learning materials could not be loaded." /></p>;
   if (!entries.length) return null;

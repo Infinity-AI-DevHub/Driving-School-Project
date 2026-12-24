@@ -40,6 +40,14 @@ test('credential delivery uses both independent channels and OTP requires both p
   assert.deepEqual(await service.student('student@example.test','94711234567','ta','Temporary123'),{smsStatus:'accepted',emailStatus:'accepted'});
   assert.ok(mailBody.html.includes('lang="ta"'));
   assert.match(smsBody, /[\u0b80-\u0bff]/);
+  assert.ok(smsBody.includes('\n\nRuwansiri Driving School student login'));
+  assert.ok(smsBody.includes('Temporary password: Temporary123'));
+  await service.student('student@example.test','94711234567','si','Temporary123');
+  assert.match(smsBody, /[\u0d80-\u0dff]/);
+  assert.ok(smsBody.includes('\n\nRuwansiri Driving School student login'));
+  await service.student('student@example.test','94711234567','en','Temporary123');
+  assert.doesNotMatch(smsBody, /[\u0d80-\u0dff\u0b80-\u0bff]/);
+  assert.ok(smsBody.includes('Temporary password: Temporary123'));
   const temporary = 'Example  A<&>!123';
   assert.deepEqual(await service.staff('staff@example.test','94711234567',temporary),{smsStatus:'accepted',emailStatus:'accepted'});
   assert.ok(smsBody.includes(`Temporary password: ${temporary}`));
@@ -279,6 +287,9 @@ test('migration and real staff repository enforce new staff contact and password
             [otherBranch.id,randomUUID(),'a'.repeat(64),JSON.stringify({pricing:{label:'Fixture',total:10000},personalPhone:'0700000000',theoryMedium:'en'}),account.id]);
           const registrationId = String(learner.insertId);
           const registration = `/branches/${otherBranch.id}/registrations/${registrationId}`;
+          const directory=await call('/branches/all/registrations');
+          assert.equal(directory.status,200);
+          assert.ok((await directory.json()).items.some(item=>item.id===registrationId&&item.branchId===otherBranch.id));
           assert.equal((await call(`${registration}/card`,{})).status,201);
           assert.equal((await call(`${registration}/dmt`)).status,200);
           const examDate=new Date(Date.now()+86400000+19800000).toISOString().slice(0,10);
@@ -332,16 +343,42 @@ test('migration and real staff repository enforce new staff contact and password
           assert.equal(studentProfileResponse.status,200);
           const studentProfile=await studentProfileResponse.json();
           assert.deepEqual(studentProfile.payments,{total:1000000,paid:50000,balance:950000});
+          for(const reportResponse of [await call('/student/report.pdf',undefined,studentCookie),await call(registration+'/report.pdf')]){
+            assert.equal(reportResponse.status,200);
+            assert.match(reportResponse.headers.get('content-type'),/application\/pdf/);
+            assert.equal(Buffer.from(await reportResponse.arrayBuffer()).subarray(0,5).toString(),'%PDF-');
+          }
+          const cardResponse=await call(registration+'/card');
+          assert.deepEqual((await cardResponse.json()).payments,[50000]);
           assert.equal(studentProfile.licenceIssuedOn,null);
           assert.equal(studentProfile.learning.mode,'study');
           assert.equal(studentProfile.exams.written[0].result,'Scheduled');
           assert.equal((await call('/student/training',undefined,studentCookie)).status,403);
           const today=new Date(Date.now()+19800000).toISOString().slice(0,10);
           const baseExam={reference:'DMT-FIXTURE',permitReceivedOn:null,retestOn:null,practical:[]};
-          assert.equal((await call(registration+'/dmt',{revision:1,details:{...baseExam,retestOn:examDate,written:[{date:today,result:'Passed',marks:38}],practical:[{date:today,result:'Failed',reason:'Reversing assessment'},{date:examDate,result:'Scheduled'}]}})).status,201);
+          assert.equal((await call(registration+'/dmt',{revision:1,details:{...baseExam,written:[],permitNumber:'PREMATURE'}})).status,400);
+          assert.equal((await call(registration+'/dmt',{revision:1,details:{...baseExam,written:[],certificateNumber:'PREMATURE'}})).status,400);
+          await db.execute("UPDATE learner_registrations SET vehicle_classes='D + CE' WHERE id=?",[registrationId]);
+          const received=await call(registration+'/dmt',{revision:1,details:{...baseExam,permitNumber:'LP-123',permitReceivedOn:today,
+            mtNumber:'MT-123',mtReceivedOn:today,dsrNumber:'DSR-123',dsrReceivedOn:today,busCertificateNumber:'BUS-1',busCertificateReceivedOn:today,
+            primeMoverCertificateNumber:'CE-1',primeMoverCertificateReceivedOn:today,retestOn:examDate,
+            written:[{date:today,result:'Passed',marks:38}],practical:[{date:today,result:'Failed',reason:'Reversing assessment'},{date:examDate,result:'Scheduled'}]}});
+          assert.equal(received.status,201);
+          const savedDocuments=(await received.json()).details;
+          assert.equal(savedDocuments.busCertificateNumber,'BUS-1');
+          assert.equal(savedDocuments.dsrNumber,'DSR-123');
+          await db.execute('UPDATE learner_registrations SET full_name=? WHERE id=?',['සිසු නම / மாணவர்',registrationId]);
+          const unicodeReport=await call('/student/report.pdf',undefined,studentCookie);
+          assert.equal(unicodeReport.status,200);
+          assert.equal(Buffer.from(await unicodeReport.arrayBuffer()).subarray(0,5).toString(),'%PDF-');
+          await db.execute('UPDATE learner_registrations SET full_name=? WHERE id=?',['Updated learner',registrationId]);
+          assert.equal(savedDocuments.primeMoverCertificateNumber,'CE-1');
+          for(const key of ['permitReceivedOn','mtReceivedOn','dsrReceivedOn','busCertificateReceivedOn','primeMoverCertificateReceivedOn'])assert.equal(savedDocuments[key],today);
+          await db.execute("UPDATE learner_registrations SET vehicle_classes='B' WHERE id=?",[registrationId]);
           const passedProfile=await (await call('/student/me',undefined,studentCookie)).json();
           assert.equal(passedProfile.learning.mode,'passed');
           assert.equal(passedProfile.exams.written[0].marks,38);
+          assert.equal((await (await call(registration+'/card')).json()).dmt.permitNumber,'LP-123');
           assert.equal(passedProfile.exams.practical[0].reason,'Reversing assessment');
           assert.equal(passedProfile.exams.retestOn,examDate);
           assert.equal((await call(registration+'/dmt',{revision:2,details:{...baseExam,written:[{date:today,result:'Failed',reason:'Retest required'},{date:examDate,result:'Scheduled'}]}})).status,201);
@@ -382,6 +419,7 @@ test('migration and real staff repository enforce new staff contact and password
           assert.equal((await call(fleet,vehicle,cookie)).status,201);
           const ownerOverview=await (await call('/staff/overview',undefined,cookie)).json();
           assert.equal(Number(ownerOverview.summary.totalLearners),2);
+          assert.equal(ownerOverview.storage.limitBytes,50_000_000_000);
           assert.equal(Number(ownerOverview.summary.vehicles),1);
           assert.equal(Number(ownerOverview.summary.writtenScheduled),1);
 

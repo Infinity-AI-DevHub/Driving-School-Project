@@ -106,6 +106,14 @@ class TrainingController {
     await this.training.recordManual(await this.identity(request),parse(manualSessionSchema,body));
   }
 
+  @Post('bookings/:id/topic')
+  @HttpCode(204)
+  async planTopic(@Req() request:IncomingMessage,@Param('id') id:string,@Body() body:unknown) {
+    verifyOrigin(request);
+    const {topic}=parse(z.object({topic:z.string().trim().min(1).max(180).nullable()}).strict(),body);
+    await this.training.planTopic(await this.identity(request),parse(z.uuid(),id),topic);
+  }
+
   @Post('bookings/:id/driving')
   @HttpCode(204)
   async driving(@Req() request: IncomingMessage, @Param('id') id: string, @Body() body: unknown) {

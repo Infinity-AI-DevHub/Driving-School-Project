@@ -1,3 +1,4 @@
+import { StudentReport } from './student-report';
 import { RegistrationChanges, registrationChanges } from './record-changes';
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Header, Param, Post, Query, Req } from '@nestjs/common';
 import { z } from 'zod';
@@ -25,15 +26,17 @@ export class RegistrationController {
     private readonly updates:DmtUpdates,
     private readonly learning: LearningService,
     private readonly changes: RegistrationChanges,
+    private readonly reports:StudentReport,
   ) {}
 
   @Get()
   @Header('Cache-Control', 'no-store')
   async recent(@Req() request: IncomingMessage, @Param('branchId') branchId: string, @Query() query: unknown) {
-    const actor = await this.authorize(request, branchId);
+    const actor = branchId === 'all' ? await this.auth.getIdentity(sessionToken(request)) : await this.authorize(request, branchId);
+    if (branchId === 'all' && !['owner','main_office'].includes(actor.role)) throw new ForbiddenException('School-wide registration access is required.');
     const filters = parse(directoryFiltersSchema,query);
     if (filters.dmtQueue !== undefined && actor.role === 'front_desk') throw new ForbiddenException('The DMT queue is for main office staff.');
-    return this.registrations.recent(branchId, filters.before, actor.role !== 'front_desk', filters.dmtQueue ?? 'all', filters);
+    return this.registrations.recent(branchId === 'all' ? null : branchId, filters.before, actor.role !== 'front_desk', filters.dmtQueue ?? 'all', filters);
   }
 
   @Get('draft')
@@ -89,6 +92,17 @@ export class RegistrationController {
   async deleteRegistration(@Req() request:IncomingMessage,@Param('branchId') branch:string,@Param('id') id:string) {
     verifyOrigin(request);
     return this.changes.remove(await this.authorize(request,branch),branch,parse(registrationIdSchema,id));
+  }
+
+  @Get(':id/report.pdf')
+  @Header('Cache-Control','private, no-store')
+  async report(@Req() request:IncomingMessage,@Param('branchId') branch:string,@Param('id') id:string) {
+    const actor=await this.auth.getIdentity(sessionToken(request));
+    const registrationId=parse(registrationIdSchema,id);
+    const branchId=parse(branchIdSchema,branch);
+    if(!['owner','main_office'].includes(actor.role) && !actor.branchIds.includes(branchId)) throw new ForbiddenException('This learner is outside your branch.');
+    await this.registrations.assertRegistrationExists(branchId,registrationId);
+    return this.reports.download(registrationId,actor);
   }
 
   @Get(':id/card')

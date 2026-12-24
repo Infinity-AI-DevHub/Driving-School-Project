@@ -13,7 +13,8 @@ const school: LocalizedSms = {
 
 export function learnerMessage(medium: unknown, text: LocalizedSms) {
   const language = smsMedium(medium);
-  return `${school[language]}: ${text[language]}`;
+  const english = `${school.en}: ${text.en}`;
+  return language === 'en' ? english : `${school[language]}: ${text[language]}\n\n${english}`;
 }
 
 const money = new Intl.NumberFormat('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -197,9 +198,11 @@ export function customDmtUpdate(title: string, date: string, marks: number | nul
 
 export function studentLogin(medium: unknown, loginUrl: string, username: string, password: string) {
   const language = smsMedium(medium);
-  return {
+  const messages = {
     en: [`${school.en} student login`, loginUrl, `Username: ${username}`, `Temporary password: ${password}`, 'Sign in, change your password, then sign in again with your new password.'],
     si: [`${school.si} ශිෂ්‍ය ගිණුම`, loginUrl, `පරිශීලක නාමය: ${username}`, `තාවකාලික මුරපදය: ${password}`, 'පිවිස මුරපදය වෙනස් කරන්න. ඉන්පසු නව මුරපදයෙන් නැවත පිවිසෙන්න.'],
     ta: [`${school.ta} மாணவர் கணக்கு`, loginUrl, `பயனர்பெயர்: ${username}`, `தற்காலிக கடவுச்சொல்: ${password}`, 'உள்நுழைந்து கடவுச்சொல்லை மாற்றுங்கள். பின்னர் புதிய கடவுச்சொல்லுடன் மீண்டும் உள்நுழையுங்கள்.'],
-  }[language].join('\n');
+  };
+  const english = messages.en.join('\n');
+  return language === 'en' ? english : `${messages[language].join('\n')}\n\n${english}`;
 }

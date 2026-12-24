@@ -22,7 +22,7 @@ const bookingFields = `b.id,CAST(b.registration_id AS CHAR) AS registrationId,b.
   DATE_FORMAT(s.starts_at,'%Y-%m-%dT%H:%i:%sZ') AS startsAt,
   b.started_at IS NOT NULL AS started, b.completed_at IS NOT NULL AS completed,
   (b.started_at IS NOT NULL OR UTC_TIMESTAMP() BETWEEN s.starts_at-INTERVAL 15 MINUTE AND s.starts_at+INTERVAL 1 HOUR) AS canScan,
-  b.topics, b.score, b.comments, DATE_FORMAT(b.started_at,'%Y-%m-%dT%H:%i:%sZ') AS actualStart,
+  b.planned_topic AS plannedTopic, b.topics, b.score, b.comments, DATE_FORMAT(b.started_at,'%Y-%m-%dT%H:%i:%sZ') AS actualStart,
   DATE_FORMAT(b.completed_at,'%Y-%m-%dT%H:%i:%sZ') AS actualEnd,
   EXISTS(SELECT 1 FROM training_manual_entries me WHERE me.booking_id=b.id) AS manual`;
 const bookingTables = `FROM training_bookings b JOIN training_slots s ON s.id=b.slot_id
@@ -53,6 +53,20 @@ export class TrainingService {
     if ((actor.role !== 'owner' && !actor.branchIds.includes(branch)) || (office && actor.role === 'instructor')) {
       throw new ForbiddenException('You do not have access to this branch operation.');
     }
+  }
+
+  async planTopic(actor: StaffIdentity,id:string,topic:string|null) {
+    return this.transaction(async db=>{
+      const [[row]]=await db.execute<RowDataPacket[]>(`SELECT s.branch_id AS branch,s.instructor_id AS instructor,b.class_code AS classCode,
+        b.completed_at AS completed,s.cancelled_at AS cancelled FROM training_bookings b JOIN training_slots s ON s.id=b.slot_id WHERE b.id=? FOR UPDATE`,[id]);
+      if(!row)throw new NotFoundException('Booking not found.');
+      this.checkBranch(actor,row.branch);
+      if(actor.role==='instructor' && row.instructor!==actor.id)throw new ForbiddenException('Only the booked instructor may plan this lesson.');
+      if(row.completed || row.cancelled)throw new ConflictException('Choose an active booking.');
+      if(topic && !(await this.curriculum.topicsForCompletion(db,row.classCode)).includes(topic))throw new BadRequestException('Choose a topic assigned to this vehicle class.');
+      await db.execute('UPDATE training_bookings SET planned_topic=? WHERE id=?',[topic,id]);
+      await db.execute("INSERT INTO staff_audit(actor_id,action,target_id,occurred_at) VALUES (?,'training.topic_planned',?,UTC_TIMESTAMP())",[actor.id,id]);
+    });
   }
 
   private async registration(db: Database, id: string, lock = false) {

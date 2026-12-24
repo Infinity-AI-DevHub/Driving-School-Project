@@ -5,8 +5,8 @@ import { LocalText, useLocale } from '../localization/locale';
 import { CalendarDays, CarFront, Check, ClipboardCheck, Clock3, CornerUpRight, Fuel, Gauge, GitFork, Package, Power, Route, ScanLine, Signpost, Truck, Undo2, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { DrivingHistory, LiveDriving } from './driving-periods';
-import { apiRequest } from '../../lib/api';
+import { DrivingHistory, LiveDriving, TopicOptions } from './driving-periods';
+import { apiDownloadUrl, apiRequest } from '../../lib/api';
 import { BranchPicker, OperationsShell, type WorkspaceAccount } from '../office/operations-shell';
 import { NotebookSession } from './notebook-session';
 import { AttendanceScanner } from './attendance-scanner';
@@ -204,10 +204,15 @@ function BranchWorkspace({ branch, branchName, account }: { branch: string; bran
         {!visibleBookings.length && <p className="staff-session-empty"><LocalText text={"No"} /> {sessionFilter} <LocalText text={"sessions."} /></p>}
         {visibleBookings.map((booking) => <article className="training-session staff-session-card training-stack" key={booking.id}>
           <div className="staff-session-heading"><h3>{booking.student}</h3><span data-completed={Boolean(booking.completed)}>{translateInterface(booking.cancelled ? 'Cancelled' : booking.completed ? 'Completed' : booking.started ? 'In progress' : booking.moved ? 'Rescheduled' : 'Booked')}</span></div>
+          {booking.registrationId && <a className="dmt-secondary" href={apiDownloadUrl(`/branches/${branch}/registrations/${booking.registrationId}/report.pdf`)}><LocalText text="Download student report (PDF)" /></a>}
           <strong>{slotTime(booking.startsAt)}</strong>
           {Boolean(booking.manual) && <p><LocalText text="Recorded from notebook"/> · {booking.actualStart&&slotTime(booking.actualStart)} – {booking.actualEnd&&slotTime(booking.actualEnd)}</p>}
           {canNotebook && !booking.completed && !booking.cancelled && <button type="button" className="dmt-secondary" onClick={()=>setNotebook({booking})}><LocalText text="Record from notebook"/></button>}
           <p>{booking.instructor} · {booking.vehicle} <LocalText text={"· Class"} /> {booking.classCode}</p>
+          {!booking.completed && !booking.cancelled && <label className="office-field"><span><LocalText text="Planned lesson topic" /></span>
+            <select disabled={busy} value={booking.plannedTopic??''} onChange={event=>{const topic=event.target.value||null;void run(async()=>{await apiRequest(`/staff/training/bookings/${booking.id}/topic`,{body:{topic}});await refresh();},'Lesson topic saved.');}}>
+              <option value=""><LocalText text="Select topic" /></option><TopicOptions topics={data.topicsByClass[booking.classCode]??[]} groups={data.topicGroupsByClass?.[booking.classCode]}/>
+            </select></label>}
           {booking.completed ? <><p><LocalText text={"Score"} /> {booking.score===null?translateInterface('Not recorded'):`${booking.score}/100`} · {booking.topics?.join(', ')}</p>{booking.comments && <p>{booking.comments}</p>}{(account.role==='owner' || account.role==='instructor') && <DrivingHistory booking={booking} />}</> :
             !booking.cancelled && Boolean(booking.canScan) && (account.role === 'owner' || account.id === booking.instructorId) && <>
               {(!booking.started || !!booking.periods?.length) && <LiveDriving booking={booking} topics={data.topicsByClass[booking.classCode]??[]} groups={data.topicGroupsByClass?.[booking.classCode]} busy={busy}

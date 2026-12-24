@@ -45,3 +45,5 @@ export async function apiRequest<T>(path: string, options?: { body: unknown } | 
   return response.status === 204 ? undefined as T : response.json();
 }
 
+
+export const apiDownloadUrl = (path:string) => `${api}${path}`;

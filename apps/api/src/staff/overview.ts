@@ -1,3 +1,4 @@
+import { StorageUsage } from './storage';
 import { vehicleBranchScope } from '../fleet/branch-availability';
 import { hasOverdueInstalment } from '../registration/payment-due';
 import { ForbiddenException, Injectable } from '@nestjs/common';
@@ -27,6 +28,7 @@ function branchFilter(ids: string[] | null) {
 
 @Injectable()
 export class StaffOverview {
+  private readonly storage = new StorageUsage();
   constructor(private readonly connections: Connections) {}
 
   async read(actor: StaffIdentity, { branch, days }: z.infer<typeof overviewQuery>) {
@@ -110,6 +112,6 @@ export class StaffOverview {
     ]);
     const periodStart = first ?? activity[0]?.day ?? today;
     const periodDays = Math.round((Date.parse(today) - Date.parse(periodStart)) / 86400000) + 1;
-    return { first: periodStart, today, days: periodDays, activity, summary: rows[0] };
+    return { first: periodStart, today, days: periodDays, activity, summary: rows[0], ...(actor.role==='owner' && {storage:await this.storage.read(db)}) };
   }
 }

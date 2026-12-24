@@ -21,8 +21,16 @@ export const dmtUpdateSchema = z.object({
   details: z.object({
     reference: z.string().trim().min(1).max(64).nullable(),
     dsrNumber: z.string().trim().min(1).max(64).nullable().optional(),
+    permitNumber: z.string().trim().min(1).max(64).nullable().optional(),
     mtNumber: z.string().trim().min(1).max(64).nullable().optional(),
+    busCertificateNumber: z.string().trim().min(1).max(64).nullable().optional(),
+    primeMoverCertificateNumber: z.string().trim().min(1).max(64).nullable().optional(),
     certificateNumber: z.string().trim().min(1).max(64).nullable().optional(),
+    dsrReceivedOn: examDate.nullable().optional(),
+    mtReceivedOn: examDate.nullable().optional(),
+    certificateReceivedOn: examDate.nullable().optional(),
+    busCertificateReceivedOn: examDate.nullable().optional(),
+    primeMoverCertificateReceivedOn: examDate.nullable().optional(),
     permitReceivedOn: examDate.nullable(),
     retestOn: examDate.nullable(),
     written: attempts,
@@ -36,3 +44,8 @@ export type DmtDetails = DmtUpdate['details'];
 export const emptyDmtDetails: DmtDetails = {
   reference: null, permitReceivedOn: null, retestOn: null, written: [], practical: [],
 };
+
+export function certificateWindow(attempts: DmtDetails['practical'], today: string) {
+  return attempts.some(attempt => ['Scheduled','Passed','Failed','Absent'].includes(attempt.result) &&
+    Date.parse(attempt.date) - Date.parse(today) <= 7 * 86_400_000);
+}

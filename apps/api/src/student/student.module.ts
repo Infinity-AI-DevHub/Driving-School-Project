@@ -1,3 +1,4 @@
+import { StudentReport } from '../registration/student-report';
 import { streamLearningMedia } from '../learning/catalog';
 import { randomBytes } from 'node:crypto';
 import {
@@ -182,6 +183,7 @@ class StudentController {
     @Inject(LearningService) private readonly learning: LearningService,
     @Inject(TrainingService) private readonly training: TrainingService,
     @Inject(FleetGps) private readonly gps: FleetGps,
+    @Inject(StudentReport) private readonly reports:StudentReport,
   ) {}
 
   @Post('login')
@@ -240,6 +242,12 @@ class StudentController {
   @Header('Cache-Control', 'no-store')
   card(@Req() request: IncomingMessage) {
     return this.auth.card(sessionToken(request, studentCookieName));
+  }
+
+  @Get('report.pdf')
+  @Header('Cache-Control','private, no-store')
+  async report(@Req() request:IncomingMessage) {
+    return this.reports.download(await this.registrationId(request));
   }
 
   @Get('learning')

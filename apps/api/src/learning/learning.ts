@@ -75,12 +75,18 @@ export class LearningService {
     const [[registration]] = await this.connections.mysql.execute<(RowDataPacket & { classes:string })[]>(
       'SELECT vehicle_classes AS classes FROM learner_registrations WHERE id=?',[id]);
     const classes = new Set(registration?.classes.split(/[+,;]/).map((code) => code.trim().toUpperCase()));
+    const [[next]]=await this.connections.mysql.execute<(RowDataPacket & {topic:string|null;classCode:string})[]>(`
+      SELECT b.planned_topic AS topic,b.class_code AS classCode FROM training_bookings b JOIN training_slots s ON s.id=b.slot_id
+      WHERE b.registration_id=? AND b.completed_at IS NULL AND s.cancelled_at IS NULL
+      AND (b.started_at IS NOT NULL OR s.starts_at>=UTC_TIMESTAMP()-INTERVAL 1 HOUR)
+      ORDER BY b.started_at IS NULL,s.starts_at,b.id LIMIT 1`,[id]);
     const entries = await this.catalog.list(medium);
     if (medium !== 'en') {
       const defaults = await this.catalog.list('en');
       entries.push(...defaults.filter((entry) => entry.kind==='practical' && entry.dashboard));
     }
     return entries.filter((entry) => entry.kind==='practical' &&
+      (!next?.topic || (entry.lessonTopic===next.topic && (entry.classes.length===0 || entry.classes.includes(next.classCode)))) &&
       ((entry.dashboard && !entry.classes.length) || entry.classes.some((code) => classes.has(code.toUpperCase()))));
 
   }
@@ -118,7 +124,7 @@ export class LearningService {
     return this.catalog.attachment(mediaId);
   }
 
-  async progress(id: string, includeTitles = true) {
+  async progress(id: string, includeTitles = true, fullHistory = false) {
     const [expired] = await this.connections.mysql.execute<Attempt[]>(
       `SELECT ${attemptColumns} FROM student_mock_attempts WHERE registration_id = CAST(? AS UNSIGNED)
        AND submitted_at IS NULL AND expires_at <= UTC_TIMESTAMP()`, [id],
@@ -137,7 +143,7 @@ export class LearningService {
       this.connections.mysql.execute<RowDataPacket[]>(
         `SELECT id, paper_number AS paperNumber, medium, score, ${timestamp('started_at')} AS startedAt,
           ${timestamp('submitted_at')} AS submittedAt, ${timestamp('expires_at')} AS expiresAt
-         FROM student_mock_attempts WHERE registration_id = CAST(? AS UNSIGNED) ORDER BY started_at DESC, id DESC LIMIT 50`, [id],
+         FROM student_mock_attempts WHERE registration_id = CAST(? AS UNSIGNED) ORDER BY started_at DESC, id DESC ${fullHistory ? '' : 'LIMIT 50'}`, [id],
       ),
     ]);
     if (!includeTitles) return { reading,attempts };

@@ -5,7 +5,7 @@ import { LocalText, useLocale } from '../localization/locale';
 import { FilePlus2, Search, SlidersHorizontal } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, apiRequest } from '../../lib/api';
+import { ApiError, apiDownloadUrl, apiRequest } from '../../lib/api';
 import { BranchPicker, OperationsShell, type WorkspaceAccount } from './operations-shell';
 import { LearningProgress, type ProgressReport } from './learning-progress';
 import { DmtUpdateHistory,type DmtSubmissionOptions } from './dmt-updates';
@@ -19,7 +19,7 @@ import { TraineeApplication } from './trainee-application';
 
 type Branch = { id: string; name: string };
 type Session = WorkspaceAccount & { branches: Branch[] };
-type Registration = { id: string; reference: string; fullName: string; branchName: string; vehicleClasses: string; registeredOn: string; cardIssuedAt: string | null; pricing: { label: string; total: number } | null; dmt?: DmtSummary };
+type Registration = { id: string; branchId:string; reference: string; fullName: string; branchName: string; vehicleClasses: string; registeredOn: string; cardIssuedAt: string | null; pricing: { label: string; total: number } | null; dmt?: DmtSummary };
 type DmtSummary = { paperwork: string; followUpOn: string | null; licenceIssuedOn: string | null; missingDocuments: number; updatedAt?: string | null };
 type Page = { items: Registration[]; nextBefore?: string };
 
@@ -48,7 +48,7 @@ export function RegistrationWorkspace() {
         const branches = await apiRequest<Branch[]>('/staff/student-branches', undefined, controller.signal);
         setSession({ ...account, branches });
         const requested = new URLSearchParams(window.location.search).get('branch');
-        setBranchId(branches.find(({ id }) => id === requested)?.id ?? branches[0]?.id ?? '');
+        setBranchId(branches.find(({ id }) => id === requested)?.id ?? (account.role==='front_desk' ? branches[0]?.id ?? '' : 'all'));
       } catch (error) {
         if (controller.signal.aborted) return;
         setSignIn(error instanceof ApiError && error.status === 401);
@@ -64,20 +64,20 @@ export function RegistrationWorkspace() {
   return (
     <OperationsShell account={session ?? undefined} loading={loading} title="Learner registrations"
       description="Manage branch applications, student cards and DMT records."
-      tools={session?.branches.length ? <BranchPicker fixed={session.role === 'front_desk'} branches={session.branches} value={branchId} onChange={setBranchId} /> : undefined}>
+      tools={session?.branches.length ? <BranchPicker fixed={session.role === 'front_desk'} branches={session.role==='front_desk'?session.branches:[{id:'all',name:translateInterface('All branches')},...session.branches]} value={branchId} onChange={setBranchId} /> : undefined}>
       {loading && <p role="status"><LocalText text={"Checking staff access…"} /></p>}
       {error && <div className="staff-error" role="alert">{translateInterface(error)}{signIn && <> <Link href="/login" className="text-link"><LocalText text={"Sign in"} /></Link></>}</div>}
       {session && session.role !== 'instructor' && (session.branches.length ? (
-        <BranchRegistrations key={branchId} branchId={branchId} owner={session.role === 'owner'} canWrite canManageDmt={session.role !== 'front_desk'} />
+        <BranchRegistrations key={branchId} branchId={branchId} branches={session.branches} owner={session.role === 'owner'} canWrite canManageDmt={session.role !== 'front_desk'} />
       ) : <p><LocalText text={"No branches are available to this account."} /></p>)}
     </OperationsShell>
   );
 }
 
-function BranchRegistrations({ branchId, canWrite, canManageDmt, owner }: { owner:boolean; branchId: string; canWrite: boolean; canManageDmt: boolean }) {
+function BranchRegistrations({ branchId, branches, canWrite, canManageDmt, owner }: { branches:Branch[]; owner:boolean; branchId: string; canWrite: boolean; canManageDmt: boolean }) {
   const { t: translateInterface } = useLocale();
   const queues = [['missing','Missing documents'],['arrange','Exams to arrange'],['results','Results to enter'],
-    ['ready','Licences ready'],['follow-up','Follow-up scheduled'],['issued','Licence issued'],['all','All registrations']] as const;
+    ['follow-up','Follow-up scheduled'],['all','All registrations']] as const;
   const [queue, setQueue] = useState<string>(() => {
     const requested = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('queue');
     return canManageDmt && queues.some(([key]) => key === requested) ? requested! : canWrite ? 'all' : 'missing';
@@ -105,14 +105,25 @@ function BranchRegistrations({ branchId, canWrite, canManageDmt, owner }: { owne
   const requestId = useRef('');
   const cardElement = useRef<HTMLElement>(null);
 
-  useEffect(() => {
-    if (card) cardElement.current?.focus();
-  }, [card]);
-  const endpoint = directory(branchId);
+
+  const [formBranch,setFormBranch]=useState(branchId==='all' ? branches[0]?.id ?? '' : branchId);
+  const cardId=card?.id,cardBranch=card?.branchId;
+  useEffect(()=>{if(cardId)cardElement.current?.focus();},[cardId]);
+  useEffect(()=>{
+    if(!cardId || !cardBranch)return;
+    const controller=new AbortController();
+    const refresh=()=>{if(!document.hidden) void apiRequest<StudentCardData>(`${directory(cardBranch)}/${cardId}/card`,undefined,controller.signal).then(value=>{if(!controller.signal.aborted)setCard(value);}).catch(()=>{});};
+    const timer=window.setInterval(refresh,15000);
+    window.addEventListener('focus',refresh);
+    return ()=>{controller.abort();window.clearInterval(timer);window.removeEventListener('focus',refresh);};
+  },[cardId,cardBranch]);
+  const endpoint = directory(formBranch);
+  const listDirectory=directory(branchId);
+  const itemEndpoint=(item:Registration)=>`${directory(item.branchId)}/${item.id}`;
   const params = new URLSearchParams(Object.entries(applied).filter(([,value])=>value));
   if (queue !== 'all') params.set('dmtQueue',queue);
   const query = params.toString();
-  const listEndpoint = query ? `${endpoint}?${query}` : endpoint;
+  const listEndpoint = query ? `${listDirectory}?${query}` : listDirectory;
   useEffect(() => {
     const controller = new AbortController();
     void apiRequest<{ draft: typeof draft | null }>(`${endpoint}/draft`, undefined, controller.signal)
@@ -161,18 +172,18 @@ function BranchRegistrations({ branchId, canWrite, canManageDmt, owner }: { owne
 
   function issue(item: Registration) {
     void run(async () => {
-      const issued = await apiRequest<Registration>(`${endpoint}/${item.id}/card`, { method: 'POST' });
+      const issued = await apiRequest<Registration>(`${itemEndpoint(item)}/card`, { method: 'POST' });
       setResults(await apiRequest<Page>(listEndpoint));
       setMessage(`Student card issued for ${issued.reference}.`);
-      setCard(await apiRequest<StudentCardData>(`${endpoint}/${issued.id}/card`));
+      setCard(await apiRequest<StudentCardData>(`${itemEndpoint(issued)}/card`));
     });
   }
 
   function openDmt(item: Registration) {
     void run(async () => {
       const [record, caseRecord] = await Promise.all([
-        apiRequest<DmtRecord>(`${endpoint}/${item.id}/dmt`),
-        apiRequest<DmtCase>(`${endpoint}/${item.id}/dmt/case`),
+        apiRequest<DmtRecord>(`${itemEndpoint(item)}/dmt`),
+        apiRequest<DmtCase>(`${itemEndpoint(item)}/dmt/case`),
       ]);
       setCard(null);
       setDmt({ item, record, caseRecord });
@@ -182,9 +193,9 @@ function BranchRegistrations({ branchId, canWrite, canManageDmt, owner }: { owne
   function saveDmt(update: Pick<DmtRecord, 'revision' | 'details'> & DmtSubmissionOptions) {
     if (!dmt) return;
     void run(async () => {
-      await apiRequest<DmtRecord>(`${endpoint}/${dmt.item.id}/dmt`, { body: update });
+      await apiRequest<DmtRecord>(`${itemEndpoint(dmt.item)}/dmt`, { body: update });
       setMessage(`DMT record saved for ${dmt.item.reference}.`);
-      setDmt({ ...dmt, record: await apiRequest<DmtRecord>(`${endpoint}/${dmt.item.id}/dmt`) });
+      setDmt({ ...dmt, record: await apiRequest<DmtRecord>(`${itemEndpoint(dmt.item)}/dmt`) });
       setResults(await apiRequest<Page>(listEndpoint));
     });
   }
@@ -192,7 +203,7 @@ function BranchRegistrations({ branchId, canWrite, canManageDmt, owner }: { owne
   function saveCase(workflow: DmtCase['workflow'] & DmtSubmissionOptions) {
     if (!dmt) return;
     void run(async () => {
-      const saved = await apiRequest<DmtCase['workflow']>(`${endpoint}/${dmt.item.id}/dmt/case`, { body: workflow });
+      const saved = await apiRequest<DmtCase['workflow']>(`${itemEndpoint(dmt.item)}/dmt/case`, { body: workflow });
       setDmt({ ...dmt, caseRecord: { ...dmt.caseRecord, workflow: saved } });
       setResults(await apiRequest<Page>(listEndpoint));
       setMessage(`Paperwork and licence details saved for ${dmt.item.reference}.`);
@@ -203,7 +214,7 @@ function BranchRegistrations({ branchId, canWrite, canManageDmt, owner }: { owne
     if (!dmt) return;
     void run(async () => {
       const { status } = await apiRequest<{ status: 'sending' | 'accepted' | 'rejected' | 'unknown' }>(
-        `${endpoint}/${dmt.item.id}/dmt/sms`, { body: notice },
+        `${itemEndpoint(dmt.item)}/dmt/sms`, { body: notice },
       );
       const messages = {
         sending: 'The SMS request is being processed.',
@@ -211,7 +222,7 @@ function BranchRegistrations({ branchId, canWrite, canManageDmt, owner }: { owne
         rejected: 'Text.lk rejected the SMS request. Check the provider account before contacting the learner.',
         unknown: 'SMS status is uncertain. Check the Text.lk dashboard before sending another message.',
       };
-      setDmt({ ...dmt, caseRecord: await apiRequest<DmtCase>(`${endpoint}/${dmt.item.id}/dmt/case`) });
+      setDmt({ ...dmt, caseRecord: await apiRequest<DmtCase>(`${itemEndpoint(dmt.item)}/dmt/case`) });
       setMessage(owner ? messages[status] : status === 'accepted' ? 'SMS request accepted.' : status === 'sending' ? 'The SMS request is being processed.' : 'SMS could not be confirmed. Contact the administrator.');
     });
   }
@@ -228,20 +239,20 @@ function BranchRegistrations({ branchId, canWrite, canManageDmt, owner }: { owne
     <div className="office-form">
       {error && <p className="staff-error" role="alert">{translateInterface(error)}</p>}
       {message && <p className="office-notice" role="status">{message}</p>}
-      {canWrite && !creating && !draft && !deskRecord && !report && !dmt && !details && !reviews && <EnquiryDesk endpoint={`/branches/${branchId}/front-desk/enquiries`} onConvert={(item) => {
+      {branchId !== 'all' && canWrite && !creating && !draft && !deskRecord && !report && !dmt && !details && !reviews && <EnquiryDesk endpoint={`/branches/${branchId}/front-desk/enquiries`} onConvert={(item) => {
         requestId.current = crypto.randomUUID();
         setEnquiry(item);
         setCard(null);
         setCreating(true);
       }} />}
-      {reviews ? <RegistrationReviews endpoint={endpoint+'/change-requests'} onClose={()=>setReviews(false)} onSaved={()=>void apiRequest<Page>(listEndpoint).then(setResults)} /> : details ? <RegistrationDetails endpoint={endpoint+'/'+details.id} owner={owner} onClose={()=>setDetails(undefined)} onSaved={()=>void apiRequest<Page>(listEndpoint).then(setResults)} /> : deskRecord ? <LearnerDeskRecord endpoint={`/branches/${branchId}/front-desk/learners/${deskRecord.id}`}
+      {reviews ? <RegistrationReviews endpoint={endpoint+'/change-requests'} onClose={()=>setReviews(false)} onSaved={()=>void apiRequest<Page>(listEndpoint).then(setResults)} /> : details ? <RegistrationDetails endpoint={itemEndpoint(details)} owner={owner} onClose={()=>setDetails(undefined)} onSaved={()=>void apiRequest<Page>(listEndpoint).then(setResults)} /> : deskRecord ? <LearnerDeskRecord endpoint={`/branches/${deskRecord.branchId}/front-desk/learners/${deskRecord.id}`}
         reference={deskRecord.reference} branchName={deskRecord.branchName} canWrite={canWrite} onClose={() => setDeskRecord(undefined)} /> : report ? <LearningProgress name={report.name} report={report.data} onClose={() => setReport(null)} /> : dmt ? (
         <>
         <DmtCasePanel key={dmt.caseRecord.workflow.revision} record={dmt.caseRecord} busy={busy} onSave={saveCase}
           onDocuments={() => setDeskRecord(dmt.item)} />
-        <DmtEditor key={dmt.record.revision} record={dmt.record} learnerName={dmt.item.fullName} busy={busy} onSave={saveDmt} onSendSms={sendExamSms}
+        <DmtEditor key={dmt.record.revision} record={dmt.record} learnerName={dmt.item.fullName} vehicleClasses={dmt.item.vehicleClasses} busy={busy} onSave={saveDmt} onSendSms={sendExamSms}
           onClose={() => { setDmt(null); setError(''); }} />
-        <DmtUpdateHistory endpoint={`${endpoint}/${dmt.item.id}/dmt/updates`} refreshKey={`${dmt.record.revision}:${dmt.caseRecord.workflow.revision}`}/>
+        <DmtUpdateHistory endpoint={`${itemEndpoint(dmt.item)}/dmt/updates`} refreshKey={`${dmt.record.revision}:${dmt.caseRecord.workflow.revision}`}/>
         </>
       ) : creating ? (
         <>
@@ -249,7 +260,8 @@ function BranchRegistrations({ branchId, canWrite, canManageDmt, owner }: { owne
             <h2><LocalText text={"Application for a trainee"} /></h2>
             <button type="button" className="button-primary" disabled={busy} onClick={() => { setCreating(false); setError(''); }}><LocalText text={"Back to registrations"} /></button>
           </div>
-          {draftLoaded && <TraineeApplication branchId={branchId} save={save} busy={busy} enquiry={enquiry} draft={draft?.values} onDraft={(values) => void run(async () => {
+          {canManageDmt && <label className="office-field"><span><LocalText text="Registration branch" /></span><select value={formBranch} disabled={busy || !!enquiry} onChange={event=>{setDraftLoaded(false);setDraft(undefined);requestId.current='';setFormBranch(event.target.value);}}>{branches.map(branch=><option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>}
+          {draftLoaded && <TraineeApplication key={formBranch} branchId={formBranch} save={save} busy={busy} enquiry={enquiry} draft={draft?.values} onDraft={(values) => void run(async () => {
             requestId.current ||= crypto.randomUUID();
             const next = { requestId: requestId.current, enquiryId: enquiry?.id ?? draft?.enquiryId, values };
             await apiRequest(`${endpoint}/draft`, { body: next });
@@ -305,7 +317,7 @@ function BranchRegistrations({ branchId, canWrite, canManageDmt, owner }: { owne
             results.items.length ? (
               <ul className="staff-list registration-list">
                 {results.items.map((item) => <li key={item.id}>
-                  <div><strong>{item.fullName}</strong><span>{item.reference} · {item.vehicleClasses} · {item.registeredOn}</span>{item.pricing && canWrite && <span>{item.pricing.label} · {lkr(item.pricing.total)}</span>}
+                  <div><strong>{item.fullName}</strong><span>{item.branchName} · {item.reference} · {item.vehicleClasses} · {item.registeredOn}</span>{item.pricing && canWrite && <span>{item.pricing.label} · {lkr(item.pricing.total)}</span>}
                     {item.dmt && <span>{item.dmt.licenceIssuedOn ? `Licence issued ${item.dmt.licenceIssuedOn}` : `Paperwork · ${item.dmt.paperwork}`}
                       {item.dmt.missingDocuments > 0 ? ` · ${item.dmt.missingDocuments} missing` : ' · Documents complete'}
                       {item.dmt.updatedAt && <> · <LocalText text="Last updated" /> {new Date(item.dmt.updatedAt).toLocaleString('en-LK', { timeZone:'Asia/Colombo' })}</>}
@@ -314,14 +326,15 @@ function BranchRegistrations({ branchId, canWrite, canManageDmt, owner }: { owne
                     <button type="button" className="dmt-secondary" onClick={()=>{setCard(null);setDetails(item);}}><LocalText text="View student details" /></button>
                     <button type="button" className="dmt-secondary" onClick={() => { setCard(null); setDeskRecord(item); }}><LocalText text={"Documents & payments"} /></button>
                     <button type="button" className="dmt-secondary" disabled={busy} onClick={() => void run(async () => {
-                      const data = await apiRequest<ProgressReport>(`${endpoint}/${item.id}/learning`);
+                      const data = await apiRequest<ProgressReport>(`${itemEndpoint(item)}/learning`);
                       setCard(null);
                       setReport({ name: item.fullName, data });
                     })}><LocalText text={"Learning progress"} /></button>
-                    <Link className="dmt-secondary" href={`/staff/training?branch=${branchId}&learner=${item.id}`}><LocalText text={"Training"} /></Link>
-                    {canManageDmt && <button type="button" className="dmt-secondary" disabled={busy} onClick={() => openDmt(item)}><LocalText text={queue === "arrange" ? "Schedule exam" : queue === "results" ? "Enter exam result" : queue === "ready" ? "Record licence issuance" : "Open DMT case"} /></button>}
+                    <a className="dmt-secondary" href={apiDownloadUrl(`${itemEndpoint(item)}/report.pdf`)}><LocalText text="Download student report (PDF)" /></a>
+                    <Link className="dmt-secondary" href={`/staff/training?branch=${item.branchId}&learner=${item.id}`}><LocalText text={"Training"} /></Link>
+                    {canManageDmt && <button type="button" className="dmt-secondary" disabled={busy} onClick={() => openDmt(item)}><LocalText text={queue === "arrange" ? "Schedule exam" : queue === "results" ? "Enter exam result" : "Open DMT case"} /></button>}
                     {item.cardIssuedAt ? <button type="button" className="button-primary" disabled={busy} onClick={() => void run(async () => {
-                      setCard(await apiRequest<StudentCardData>(`${endpoint}/${item.id}/card`));
+                      setCard(await apiRequest<StudentCardData>(`${itemEndpoint(item)}/card`));
                     })}><LocalText text={"View card"} /></button> :
                       canWrite ? <button type="button" className="button-primary" disabled={busy} onClick={() => issue(item)}><LocalText text={"Issue student card"} /></button> :
                       <span className="operations-status" data-tone="pending"><LocalText text={"Card pending"} /></span>}
