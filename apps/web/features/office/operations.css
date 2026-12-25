@@ -87,7 +87,7 @@
   .operations-topbar { padding-top: env(safe-area-inset-top); }
   .operations-topbar-inner { min-height: 58px; padding-inline: 14px; }
   .operations-mobile-brand { display: flex; gap: 7px; align-items: center; font-size: 1rem; font-weight: 820; }
-  .operations-mobile-brand svg { color: var(--primary); }
+  .operations-mobile-logo { width: 30px; height: 30px; border-radius: 8px; }
   .operations-shell .operations-main { padding: 22px 14px calc(82px + env(safe-area-inset-bottom)); }
   .operations-page-header { margin-bottom: 17px; }
   .operations-page-header p { font-size: .91rem; }

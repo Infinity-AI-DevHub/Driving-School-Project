@@ -40,6 +40,8 @@ To stop local services while retaining MySQL data, run `docker compose --env-fil
 
 Run `npm run dev -w @ruwansiri/web` and open http://localhost:3000. The root route redirects to `/login`. Sign in using a staff email, student mobile number or attendance kiosk username. The shared login opens the appropriate authenticated workspace.
 
+The supplied Ruwansiri logo is used on the shared login, portal navigation, attendance kiosk, loading screen and browser tab. PNG and WebP versions are bundled in `apps/web/public/brand`.
+
 Expired or revoked sessions automatically return staff, students and attendance kiosks to login, including when an idle workspace detects expiration. Temporary network failures display a connection message and the existing session-status checks continue when connectivity returns. Staff workspace access is independent of recorded attendance.
 
 ## Staff accounts

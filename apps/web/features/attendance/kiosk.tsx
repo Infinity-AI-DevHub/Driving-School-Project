@@ -1,8 +1,9 @@
 'use client';
 
+import { SchoolLogo } from '../branding/school-logo';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, ArrowUpRight, CarFront, Check, Globe2, IdCard, LogIn, LogOut, MapPin, ScanLine, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Check, Globe2, IdCard, LogIn, LogOut, MapPin, ScanLine, TriangleAlert } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, apiRequest } from '../../lib/api';
 import { languages, LocalText, useLocale, type Language } from '../localization/locale';
@@ -109,7 +110,7 @@ export function AttendanceKiosk() {
     <div className="kiosk-container">
       <header className="kiosk-header">
         <div className="kiosk-brand">
-          <span className="kiosk-logo"><CarFront size={24} aria-hidden="true" /></span>
+          <SchoolLogo className="kiosk-logo" />
           <div><strong>Ruwansiri</strong><span><LocalText text="Driving School" /></span></div>
         </div>
         <label className="kiosk-language">

@@ -1,8 +1,9 @@
 'use client';
 
+import { SchoolLogo } from '../branding/school-logo';
 import { LocalText, useLocale } from '../localization/locale';
 
-import { Bell, BookOpen, CalendarDays, CarFront, ChartNoAxesColumnIncreasing, House, LogOut, MessageSquareText, PanelLeftClose, PanelLeftOpen, Settings, UserRound, X } from 'lucide-react';
+import { Bell, BookOpen, CalendarDays, ChartNoAxesColumnIncreasing, House, LogOut, MessageSquareText, PanelLeftClose, PanelLeftOpen, Settings, UserRound, X } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useRef, useState, type ReactNode } from 'react';
@@ -43,7 +44,7 @@ export function LearnerShell({ children, student }: {
       <a className="skip-link" href="#content"><LocalText text={"Skip to content"} /></a>
       <aside className="sidebar">
         <Link className="brand" href={home}>
-          <span className="brand-icon"><CarFront size={22} /></span>
+          <SchoolLogo className="brand-icon" />
           <span><strong>Ruwansiri</strong><small><LocalText text={"DRIVING SCHOOL"} /></small></span>
         </Link>
         <button type="button" className="desktop-sidebar-toggle" aria-label={t(collapsed?'Expand sidebar':'Collapse sidebar')} title={t(collapsed?'Expand sidebar':'Collapse sidebar')} aria-expanded={!collapsed} onClick={toggle}>{collapsed?<PanelLeftOpen size={20}/>:<PanelLeftClose size={20}/>}<span>{t(collapsed?'Expand sidebar':'Collapse sidebar')}</span></button>
@@ -67,7 +68,7 @@ export function LearnerShell({ children, student }: {
           <div className="topbar-inner">
             <div className="location"><span><LocalText text={"Learner portal"} /></span><span className="breadcrumb-divider">/</span><strong>{currentPage}</strong></div>
             <Link className="brand mobile-brand" href={home}>
-              <span className="brand-icon"><CarFront size={19} /></span>
+              <SchoolLogo className="brand-icon" />
               <span><strong>Ruwansiri</strong><small><LocalText text={"DRIVING SCHOOL"} /></small></span>
             </Link>
             <div className="header-actions">

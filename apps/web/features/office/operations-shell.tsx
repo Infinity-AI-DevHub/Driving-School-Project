@@ -1,5 +1,6 @@
 'use client';
 
+import { SchoolLogo } from '../branding/school-logo';
 import { PortalPreloader } from '../loading/portal-preloader';
 import { LocalText, useLocale } from '../localization/locale';
 
@@ -95,7 +96,7 @@ export function OperationsShell({ account, title, description, tools, children, 
       <a className="skip-link" href="#workspace-content"><LocalText text={"Skip to content"} /></a>
       <aside className="operations-sidebar">
         <Link href="/staff" className="operations-brand">
-          <span className="operations-brand-icon"><CarFront size={23} aria-hidden="true" /></span>
+          <SchoolLogo className="operations-brand-icon" />
           <span><strong>Ruwansiri</strong><small><LocalText text={"DRIVING SCHOOL"} /></small></span>
         </Link>
         <button type="button" className="desktop-sidebar-toggle" aria-label={t(collapsed?'Expand sidebar':'Collapse sidebar')} title={t(collapsed?'Expand sidebar':'Collapse sidebar')} aria-expanded={!collapsed} onClick={toggle}>{collapsed?<PanelLeftOpen size={20}/>:<PanelLeftClose size={20}/>}<span>{t(collapsed?'Expand sidebar':'Collapse sidebar')}</span></button>
@@ -117,7 +118,7 @@ export function OperationsShell({ account, title, description, tools, children, 
       <div className="operations-body">
         <header className="operations-topbar">
           <div className="operations-topbar-inner">
-            <Link href="/staff" className="operations-mobile-brand"><CarFront size={21} aria-hidden="true" /> Ruwansiri</Link>
+            <Link href="/staff" className="operations-mobile-brand"><SchoolLogo className="operations-mobile-logo" /> Ruwansiri</Link>
             <span className="operations-context"><Building2 size={17} aria-hidden="true" /><LocalText text={"Staff workspace"} /></span>
             {account && <div className="operations-session">
               <span className="operations-role">{jobTitle && t(jobTitle)}</span>

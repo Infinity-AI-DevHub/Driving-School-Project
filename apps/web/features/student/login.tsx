@@ -1,8 +1,9 @@
 'use client';
 
+import { SchoolLogo } from '../branding/school-logo';
 import { LocalText, useLocale, languages, type Language } from '../localization/locale';
 
-import { ArrowRight, CarFront, CircleAlert, Eye, EyeOff, KeyRound, UserRound } from 'lucide-react';
+import { ArrowRight, CircleAlert, Eye, EyeOff, KeyRound, UserRound } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -122,7 +123,7 @@ export function Login({ sessionEnded = false }: { sessionEnded?: boolean }) {
       <div className="login-panel">
         <div className="login-art">
           <Link href="/" className="login-brand" aria-label={translateInterface("Ruwansiri Driving School home")}>
-            <span className="login-brand-icon"><CarFront size={23} aria-hidden="true" /></span>
+            <SchoolLogo className="login-brand-icon" />
             <span><strong>Ruwansiri</strong><small><LocalText text={"Driving School"} /></small></span>
           </Link>
           <Image className="login-car" src="/learner-car.webp" alt="" width={900} height={467}

@@ -1,12 +1,12 @@
+import { SchoolLogo } from '../branding/school-logo';
 import Image from 'next/image';
-import { CarFront } from 'lucide-react';
 import { LocalText } from '../localization/locale';
 import './portal-preloader.css';
 
 export function PortalPreloader() {
   return <div className="portal-preloader" role="status" aria-live="polite" aria-label="Loading Ruwansiri Driving School">
     <div className="portal-preloader-brand">
-      <span className="portal-preloader-icon"><CarFront size={25} strokeWidth={1.9} aria-hidden="true" /></span>
+      <SchoolLogo className="portal-preloader-icon" />
       <span><strong>Ruwansiri</strong><small><LocalText text="Driving School" /></small></span>
     </div>
     <div className="portal-preloader-content">
