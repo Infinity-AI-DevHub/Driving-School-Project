@@ -338,6 +338,6 @@ After migration 052, staff can set a planned topic on an active practical bookin
 
 The owner dashboard shows the application's project directory disk usage plus allocated table and index sizes for its database against a 50 GB monitoring budget. The reading refreshes at most every five minutes, and warns at 90%. Shared server services, backups, external logs and caches outside the project directory require separate server monitoring.
 
-### Supplied road-sign scans
+### Supplied road-sign reference
 
-Migration 053 replaces the seeded Road signs reference cards in each language with categorized excerpts of the supplied Sinhala scans. Category and excerpt titles are localized. Original Sinhala captions remain visible in the images, which open at full size when selected. Existing mock-exam content and attempts keep their original records.
+Apply migrations 053 and 054. **Theory → Road signs** shows individual redrawn signs, road markings and signals grouped by type. Each card uses a standalone illustration and selectable text in the learner's selected medium. The update preserves lesson IDs, published state and existing mock exam records.

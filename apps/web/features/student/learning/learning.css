@@ -246,7 +246,3 @@
 .learning-videos { display:grid; gap:.75rem; min-width:0; margin-block: .8rem; }
 .learning-videos video { width:100%; max-height:34rem; background:#171717; }
 .learning-youtube-player { display:block; width:100%; min-height:200px; aspect-ratio:16/9; border:0; border-radius:12px; background:#171717; }
-
-.learning-sign-scans { display: grid; gap: 14px; }
-.learning-sign-scans img { display: block; width: 100%; height: auto; }
-.learning-sign-scans .learning-lecture { min-width: 0; }

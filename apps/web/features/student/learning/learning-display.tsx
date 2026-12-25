@@ -20,12 +20,9 @@ export function LearningTopicHeader({title,category,readingLabel}:{title:string;
 }
 
 export function LearningTopicCards({cards,category,preview=false}:{cards:TopicCard[];category:string;preview?:boolean}) {
-  const scans=category==='signs' && cards.some(card=>card.sign?.startsWith('pdf-reference-'));
-  return <div className={scans ? 'learning-sign-scans' : category==='signs' ? 'learning-sign-grid' : 'learning-grid'}>
+  return <div className={category==='signs' ? 'learning-sign-grid' : 'learning-grid'}>
     {cards.map((card,index)=><article className="card detail-card learning-lecture" key={`${card.sign ?? card.title}-${index}`}>
-      {card.sign?.startsWith('pdf-reference-') ? <a href={`/road-signs/library/${encodeURIComponent(card.sign)}`} target="_blank" rel="noreferrer">
-        <Image src={`/road-signs/library/${encodeURIComponent(card.sign)}`} width={1344} height={1900} alt={card.title} unoptimized />
-      </a> : card.sign && <Sign kind={card.sign} />}
+      {card.sign && <Sign kind={card.sign} />}
       <div>{card.html===undefined && <h3>{card.title}</h3>}{card.html!==undefined ? <LessonBody text={card.explanation} html={card.html} /> : card.explanation && <p>{card.explanation}</p>}{card.mediaId && <LearningAttachment id={card.mediaId} preview={preview} />}</div>
     </article>)}
   </div>;
