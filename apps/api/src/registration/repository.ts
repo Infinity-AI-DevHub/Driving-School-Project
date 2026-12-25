@@ -49,7 +49,7 @@ export const directoryFiltersSchema = z.object({
 type DirectoryFilters = z.infer<typeof directoryFiltersSchema>;
 
 
-type DirectoryRow = RegistrationRow & { paperwork: string; followUpOn: string | null; licenceIssuedOn: string | null; missingDocuments: number; updatedAt: string | null };
+type DirectoryRow = RegistrationRow & { progressStage: number; paperwork: string; followUpOn: string | null; licenceIssuedOn: string | null; missingDocuments: number; updatedAt: string | null };
 
 type RequestRow = RegistrationRow & { requestHash: string; createdBy: string };
 
@@ -128,8 +128,20 @@ export class RegistrationRepository {
              AND EXISTS (SELECT 1 FROM learner_document_evidence ev
                WHERE ev.registration_id=ck.registration_id AND ev.document_type=ck.document_type))
           - EXISTS (SELECT 1 FROM learner_signed_applications sa WHERE sa.registration_id=r.id) AS missingDocuments` : ''},
+        CASE
+          WHEN c.licence_issued_on IS NOT NULL THEN 4
+          WHEN JSON_UNQUOTE(JSON_EXTRACT(d.details,'$.practical[last].result'))='Passed'
+            AND JSON_UNQUOTE(JSON_EXTRACT(d.details,'$.practical[last].date'))<=DATE(UTC_TIMESTAMP()+INTERVAL 330 MINUTE) THEN 3
+          WHEN EXISTS (SELECT 1 FROM JSON_TABLE(COALESCE(JSON_EXTRACT(d.details,'$.written'),JSON_ARRAY()),
+            '$[*]' COLUMNS(examDate DATE PATH '$.date', result VARCHAR(20) PATH '$.result')) written
+            WHERE written.result='Passed' AND written.examDate<=DATE(UTC_TIMESTAMP()+INTERVAL 330 MINUTE)) THEN 2
+          ELSE 1
+        END AS progressStage,
         r.id AS registrationKey
-       ${from} ${includeDmt ? 'LEFT JOIN learner_dmt_cases c ON c.registration_id=r.id LEFT JOIN learner_dmt_revisions d ON d.registration_id=r.id AND d.revision=(SELECT MAX(x.revision) FROM learner_dmt_revisions x WHERE x.registration_id=r.id)' : ''} WHERE (? IS NULL OR r.branch_id = ?)
+       ${from}
+       LEFT JOIN learner_dmt_cases c ON c.registration_id=r.id
+       LEFT JOIN learner_dmt_revisions d ON d.registration_id=r.id AND d.revision=(SELECT MAX(x.revision) FROM learner_dmt_revisions x WHERE x.registration_id=r.id)
+       WHERE (? IS NULL OR r.branch_id = ?)
          ${before ? 'AND r.id < CAST(? AS UNSIGNED)' : ''}
          ${search ? `AND (LOCATE(?,r.full_name)>0 OR CAST(r.id AS CHAR)=? OR LOCATE(?,COALESCE(JSON_UNQUOTE(JSON_EXTRACT(r.application,'$.personalPhone')),''))>0
            OR LOCATE(?,COALESCE(JSON_UNQUOTE(JSON_EXTRACT(r.application,'$.nic')),''))>0 OR LOCATE(?,COALESCE(JSON_UNQUOTE(JSON_EXTRACT(r.application,'$.initialsName')),''))>0)` : ''}
@@ -142,6 +154,7 @@ export class RegistrationRepository {
     );
     const items = rows.slice(0, 50).map((row) => ({
       ...summary(row),
+      progressStage: Number(row.progressStage),
       ...(includeDmt && { dmt: { paperwork: row.paperwork, followUpOn: row.followUpOn,
         licenceIssuedOn: row.licenceIssuedOn, updatedAt: row.updatedAt, missingDocuments: Number(row.missingDocuments) } }),
     }));

@@ -19,9 +19,21 @@ import { TraineeApplication } from './trainee-application';
 
 type Branch = { id: string; name: string };
 type Session = WorkspaceAccount & { branches: Branch[] };
-type Registration = { id: string; branchId:string; reference: string; fullName: string; branchName: string; vehicleClasses: string; registeredOn: string; cardIssuedAt: string | null; pricing: { label: string; total: number } | null; dmt?: DmtSummary };
+type Registration = { progressStage?:number; id: string; branchId:string; reference: string; fullName: string; branchName: string; vehicleClasses: string; registeredOn: string; cardIssuedAt: string | null; pricing: { label: string; total: number } | null; dmt?: DmtSummary };
 type DmtSummary = { paperwork: string; followUpOn: string | null; licenceIssuedOn: string | null; missingDocuments: number; updatedAt?: string | null };
 type Page = { items: Registration[]; nextBefore?: string };
+
+const progressLabels = ['Registered', 'Written test passed', 'Practical test passed', 'Licence issued'];
+
+function LearnerProgress({stage}:{stage:number}) {
+  const {t}=useLocale();
+  const label=t(progressLabels[stage-1]);
+  return <div className="registration-progress">
+    <div><strong><LocalText text="Student progress" /></strong><strong>{stage*25}%</strong></div>
+    <progress value={stage} max={4} aria-label={t('Student progress')} aria-valuetext={label} data-stage={stage}/>
+    <small>{label}</small>
+  </div>;
+}
 
 function directory(branchId: string) {
   return `/branches/${branchId}/registrations`;
@@ -317,11 +329,13 @@ function BranchRegistrations({ branchId, branches, canWrite, canManageDmt, owner
             results.items.length ? (
               <ul className="staff-list registration-list">
                 {results.items.map((item) => <li key={item.id}>
-                  <div><strong>{item.fullName}</strong><span>{item.branchName} · {item.reference} · {item.vehicleClasses} · {item.registeredOn}</span>{item.pricing && canWrite && <span>{item.pricing.label} · {lkr(item.pricing.total)}</span>}
+                  <div className="registration-row-overview"><div><strong>{item.fullName}</strong><span>{item.branchName} · {item.reference} · {item.vehicleClasses} · {item.registeredOn}</span>{item.pricing && canWrite && <span>{item.pricing.label} · {lkr(item.pricing.total)}</span>}
                     {item.dmt && <span>{item.dmt.licenceIssuedOn ? `Licence issued ${item.dmt.licenceIssuedOn}` : `Paperwork · ${item.dmt.paperwork}`}
                       {item.dmt.missingDocuments > 0 ? ` · ${item.dmt.missingDocuments} missing` : ' · Documents complete'}
                       {item.dmt.updatedAt && <> · <LocalText text="Last updated" /> {new Date(item.dmt.updatedAt).toLocaleString('en-LK', { timeZone:'Asia/Colombo' })}</>}
                       {item.dmt.followUpOn && ` · Follow up ${item.dmt.followUpOn}`}</span>}</div>
+                    {item.progressStage && <LearnerProgress stage={item.progressStage} />}
+                  </div>
                   <div className="registration-row-actions">
                     <button type="button" className="dmt-secondary" onClick={()=>{setCard(null);setDetails(item);}}><LocalText text="View student details" /></button>
                     <button type="button" className="dmt-secondary" onClick={() => { setCard(null); setDeskRecord(item); }}><LocalText text={"Documents & payments"} /></button>

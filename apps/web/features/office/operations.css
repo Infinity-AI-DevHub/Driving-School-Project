@@ -196,3 +196,16 @@
   .operations-shell .operations-sidebar{gap:13px}.operations-brand,.operations-sidebar-account{flex-shrink:0}.operations-sidebar .operations-desktop-nav{min-height:0;flex:1;align-content:start;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#78669a transparent}.operations-desktop-nav a svg{flex-shrink:0}
   .operations-shell[data-sidebar-collapsed=true]{--ops-rail:75px}.operations-shell[data-sidebar-collapsed=true] .operations-sidebar{padding-inline:9px}.operations-shell[data-sidebar-collapsed=true] :is(.operations-brand,.operations-sidebar-account,.operations-desktop-nav a){justify-content:center;padding-inline:0}.operations-shell[data-sidebar-collapsed=true] .operations-brand>span:not(.operations-brand-icon),.operations-shell[data-sidebar-collapsed=true] .operations-sidebar-account>span:not(.operations-avatar),.operations-shell[data-sidebar-collapsed=true] .operations-desktop-nav a>span,.operations-shell[data-sidebar-collapsed=true] .desktop-sidebar-toggle>span{display:none}
 }
+
+.registration-list li .registration-row-overview { flex: 1 0 100%; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 26%); align-items: center; gap: 12px 24px; }
+.registration-progress { display: grid; gap: 5px; min-width: 0; }
+.registration-list li .registration-progress > div { display: flex; justify-content: space-between; gap: 10px; font-size: .8rem; }
+.registration-progress small { color: var(--ops-muted); }
+.registration-progress progress { appearance: none; width: 100%; height: 8px; border: 0; border-radius: 999px; background: #eee8f6; overflow: hidden; --progress-colour: #8658c9; }
+.registration-progress progress[data-stage="1"] { --progress-colour: #bc536a; }
+.registration-progress progress[data-stage="2"] { --progress-colour: #b87917; }
+.registration-progress progress[data-stage="3"], .registration-progress progress[data-stage="4"] { --progress-colour: #27836b; }
+.registration-progress progress::-webkit-progress-bar { background: #eee8f6; }
+.registration-progress progress::-webkit-progress-value { background: var(--progress-colour); border-radius: 999px; }
+.registration-progress progress::-moz-progress-bar { background: var(--progress-colour); border-radius: 999px; }
+@media (max-width: 620px) { .registration-list li .registration-row-overview { grid-template-columns: minmax(0, 1fr); } }

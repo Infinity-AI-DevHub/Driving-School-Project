@@ -289,7 +289,7 @@ test('migration and real staff repository enforce new staff contact and password
           const registration = `/branches/${otherBranch.id}/registrations/${registrationId}`;
           const directory=await call('/branches/all/registrations');
           assert.equal(directory.status,200);
-          assert.ok((await directory.json()).items.some(item=>item.id===registrationId&&item.branchId===otherBranch.id));
+          assert.ok((await directory.json()).items.some(item=>item.id===registrationId&&item.branchId===otherBranch.id&&item.progressStage===1));
           assert.equal((await call(`${registration}/card`,{})).status,201);
           assert.equal((await call(`${registration}/dmt`)).status,200);
           const examDate=new Date(Date.now()+86400000+19800000).toISOString().slice(0,10);
@@ -377,6 +377,7 @@ test('migration and real staff repository enforce new staff contact and password
           await db.execute("UPDATE learner_registrations SET vehicle_classes='B' WHERE id=?",[registrationId]);
           const passedProfile=await (await call('/student/me',undefined,studentCookie)).json();
           assert.equal(passedProfile.learning.mode,'passed');
+          assert.equal((await (await call('/branches/all/registrations')).json()).items.find(item=>item.id===registrationId).progressStage,2);
           assert.equal(passedProfile.exams.written[0].marks,38);
           assert.equal((await (await call(registration+'/card')).json()).dmt.permitNumber,'LP-123');
           assert.equal(passedProfile.exams.practical[0].reason,'Reversing assessment');
