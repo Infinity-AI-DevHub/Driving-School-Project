@@ -337,3 +337,7 @@ Owners and main office can use **All branches** in Learners and choose the regis
 After migration 052, staff can set a planned topic on an active practical booking. In **Learning materials**, link each practical material to the exact curriculum topic and vehicle class. A student with a planned topic on their current or next booking sees the matching materials. Issued cards read current data and show the first four payments, recorded exam dates and permit information. Learners download a PDF from Profile, office staff from Learners, and assigned instructors from a booking in Training. The PDF shows reading, mock attempts, official results, completed lessons and comments, and routes and speed metrics when GPS history exists for individual driving periods.
 
 The owner dashboard shows the application's project directory disk usage plus allocated table and index sizes for its database against a 50 GB monitoring budget. The reading refreshes at most every five minutes, and warns at 90%. Shared server services, backups, external logs and caches outside the project directory require separate server monitoring.
+
+### Supplied road-sign scans
+
+Migration 053 replaces the seeded Road signs reference cards in each language with categorized excerpts of the supplied Sinhala scans. Category and excerpt titles are localized. Original Sinhala captions remain visible in the images, which open at full size when selected. Existing mock-exam content and attempts keep their original records.
