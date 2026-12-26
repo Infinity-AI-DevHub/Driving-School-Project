@@ -48,14 +48,15 @@ test('fleet permissions, maintenance state and fuel records', async () => {
     const fuel = { id: randomUUID(), filledOn: '2026-12-05', odometer: 2100, litres: '15.250', totalCost: '5000.00', receiptReference: 'F-001' };
     assert.equal((await request(`${path}/maintenance`, { method: 'POST', cookie: mainOffice, body: job })).status, 201);
     assert.equal((await request(`${path}/fuel`, { method: 'POST', cookie: frontDesk, body: { ...fuel, odometer: 1999 } })).status, 400);
-    const competing = await Promise.all([frontDesk, mainOffice].map(cookie => request(`${path}/fuel`, { method: 'POST', cookie, body: fuel })));
+    const receipt = (await require('sharp')({create:{width:64,height:64,channels:3,background:'#bbb'}}).jpeg().toBuffer()).toString('base64');
+    const competing = await Promise.all([frontDesk, mainOffice].map(cookie => request(`${path}/fuel`, { method: 'POST', cookie, body: {...fuel,receipt} })));
     assert.deepEqual(competing.map(({ status }) => status).sort(), [201, 409]);
     const update = `${path}/maintenance/${job.id}`;
     assert.equal((await request(update, { method: 'POST', cookie: frontDesk, body: { status: 'In service' } })).status, 201);
     const before = await (await request(base, { cookie: mainOffice })).json();
     assert.equal(before.find(({ id }) => id === vehicle.id).inService, 1);
     const completion = { status: 'Completed', completedOn: '2026-12-13', odometer: 2150, cost: '1200.50', receiptReference: 'M-001' };
-    assert.equal((await request(update, { method: 'POST', cookie: frontDesk, body: completion })).status, 201);
+    assert.equal((await request(update, { method: 'POST', cookie: frontDesk, body: {...completion,receipt} })).status, 201);
     assert.equal((await request(update, { method: 'POST', cookie: frontDesk, body: { status: 'Cancelled' } })).status, 409);
     const after = await (await request(base, { cookie: mainOffice })).json();
     assert.equal(Number(after.find(({ id }) => id === vehicle.id).currentOdometer), 2150);

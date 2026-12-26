@@ -1,5 +1,6 @@
 'use client';
 
+import { PasswordRecovery } from './password-recovery';
 import { SchoolLogo } from '../branding/school-logo';
 import { LocalText, useLocale, languages, type Language } from '../localization/locale';
 
@@ -17,6 +18,7 @@ export function Login({ sessionEnded = false }: { sessionEnded?: boolean }) {
   const { t: translateInterface } = useLocale();
   const { t, language, setLanguage } = useLocale();
   const router = useRouter();
+  const [recovering,setRecovering] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [firstPassword,setFirstPassword] = useState<"student"|"staff"|false>(false);
@@ -140,12 +142,15 @@ export function Login({ sessionEnded = false }: { sessionEnded?: boolean }) {
                   <option key={choice} value={choice} lang={choice}>{languages[choice]}</option>)}
               </select>
             </label>
-            <h1><LocalText text={firstPassword ? "Change temporary password" : otp ? "Verify staff sign-in" : "Sign in"} /></h1>
+            <h1><LocalText text={recovering ? "Reset password" : firstPassword ? "Change temporary password" : otp ? "Verify staff sign-in" : "Sign in"} /></h1>
             <p>{t(demoLogin ? 'Use your staff email, registered mobile number or demo username.' : 'Use your staff email or registered student mobile number.')}</p>
           </div>
-          {!firstPassword && !otp && <p className="login-help"><LocalText text="Staff sign in with their registered email and temporary password on first sign-in. Students use their registered mobile number. Enter the password exactly as received. Change your temporary password when prompted, then sign in again." /></p>}
+          {!recovering && !firstPassword && !otp && <p className="login-help"><LocalText text="Staff sign in with their registered email and temporary password on first sign-in. Students use their registered mobile number. Enter the password exactly as received. Change your temporary password when prompted, then sign in again." /></p>}
           {notice && <p className="login-help" role="status">{t(notice)}</p>}
-          {firstPassword ? <form className="login-form" onSubmit={changePassword} aria-busy={busy}>
+          {recovering ? <PasswordRecovery onBack={() => setRecovering(false)} onComplete={() => {
+            setRecovering(false);
+            setNotice('Password changed. Sign in again with your new password.');
+          }} /> : firstPassword ? <form className="login-form" onSubmit={changePassword} aria-busy={busy}>
             {error && <p className="login-error" role="alert">{t(error)}</p>}
             <p><LocalText text="Choose a new password with 6–128 characters, different from your temporary password." /></p>
             {(['newPassword','confirmPassword'] as const).map((name) => <label key={name} className="login-field">
@@ -189,6 +194,11 @@ export function Login({ sessionEnded = false }: { sessionEnded?: boolean }) {
             <button type="submit" className="button-primary login-submit" disabled={busy}>
               {t(busy ? 'Signing in…' : 'Sign in')} <ArrowRight size={19} aria-hidden="true" />
             </button>
+            <button type="button" className="dmt-secondary" disabled={busy} onClick={() => {
+              setRecovering(true);
+              setError('');
+              setNotice('');
+            }}>{t('Forgot password?')}</button>
           </form>}
           <p className="login-help"><LocalText text={"Need help signing in? Contact your branch."} /></p>
         </div>

@@ -56,10 +56,12 @@ const question = z.object({
 }).strict();
 const common = { title, medium:z.enum(media), published:z.boolean() };
 const lesson = { body:bodyText.optional(), format:z.enum(['text','html']).optional(), mediaId:attachment.optional(), ...videoFields };
+const vehicleClasses = z.array(classCode).max(30).refine(codes=>new Set(codes.map(code=>code.toUpperCase())).size===codes.length);
+
 export const entryInput = z.discriminatedUnion('kind',[
   z.object({ ...common, kind:z.literal('category') }).strict(),
-  z.object({ ...common, ...lesson, kind:z.literal('theory'), category:z.number().int().min(1).nullable(), layout:z.enum(['theory','instructions','signs']).optional(), cards:cards.optional() }).strict(),
-  z.object({ ...common, ...lesson, kind:z.literal('practical'), classes:z.array(classCode).max(30), lessonTopic:z.string().trim().min(1).max(180).nullable().optional(), dashboard:dashboard.optional() }).strict(),
+  z.object({ ...common, ...lesson, kind:z.literal('theory'), category:z.number().int().min(1).nullable(), layout:z.enum(['theory','instructions','signs']).optional(), cards:cards.optional(), classes:vehicleClasses.optional() }).strict(),
+  z.object({ ...common, ...lesson, kind:z.literal('practical'), classes:vehicleClasses, lessonTopic:z.string().trim().min(1).max(180).nullable().optional(), dashboard:dashboard.optional() }).strict(),
   z.object({ ...common, kind:z.literal('exam'), questions:z.array(question).max(questionCount) }).strict(),
 ]);
 export type LearningEntry = z.infer<typeof entryInput> & { id:number; revision:number; legacyNumber?:number };
@@ -151,10 +153,11 @@ export class LearningCatalog {
           [entry.category,medium,published]);
         if (!category) throw new BadRequestException('Select a category in this language and publish it before publishing the lesson.');
       }
-      if (entry.kind === 'practical' && entry.classes.length) {
-        const [classes] = await db.execute<RowDataPacket[]>(
-          `SELECT code FROM pricing_vehicle_classes WHERE code IN (${entry.classes.map(() => '?').join(',')})`,entry.classes);
-        if (classes.length !== new Set(entry.classes).size) throw new BadRequestException('Select valid vehicle classes.');
+      if ((entry.kind === 'theory' || entry.kind === 'practical') && entry.classes?.length) {
+        const codes = entry.classes;
+        const [classes] = await db.execute<(RowDataPacket & {code:string})[]>(
+          `SELECT code FROM pricing_vehicle_classes WHERE code IN (${codes.map(() => '?').join(',')})`,codes);
+        if (codes.some(code=>!classes.some(item=>item.code===code))) throw new BadRequestException('Select valid vehicle classes.');
       }
       const attachments = [...new Set(entryAttachments({ ...entry,id:0,revision:0 }))];
       if (attachments.length) {
@@ -165,6 +168,7 @@ export class LearningCatalog {
         if (matches.some(asset => videoIds.includes(asset.id) && !String(asset.mime).startsWith('video/'))) throw new BadRequestException('Upload an MP4 or WebM video.');
       }
       let legacyNumber: number | undefined;
+      let previousTheoryClasses: string[] | undefined;
       if (existing) {
         const [[current]] = await db.execute<CatalogRow[]>(`SELECT ${columns} FROM learning_catalog WHERE id=? FOR UPDATE`,[existing.id]);
         if (!current || Number(current.revision)!==existing.revision || current.kind!==kind) {
@@ -174,12 +178,14 @@ export class LearningCatalog {
           const [[linked]] = await db.execute<RowDataPacket[]>('SELECT source_id FROM learning_translation_links WHERE source_id=? OR target_id=? LIMIT 1',[existing.id,existing.id]);
           if (linked) throw new BadRequestException('Keep the original language for linked translations.');
         }
-        legacyNumber = unpack(current).legacyNumber;
-        if ((legacyNumber !== undefined || (kind==='practical' && 'dashboard' in unpack(current))) && current.medium !== medium) {
+        const currentEntry = unpack(current);
+        legacyNumber = currentEntry.legacyNumber;
+        if (entry.kind==='theory' && entry.classes===undefined && currentEntry.kind==='theory') previousTheoryClasses = currentEntry.classes;
+        if ((legacyNumber !== undefined || (kind==='practical' && 'dashboard' in currentEntry)) && current.medium !== medium) {
           throw new BadRequestException('Keep the original language for imported materials.');
         }
       }
-      const payload = JSON.stringify({ ...content,...(legacyNumber !== undefined && { legacyNumber }) });
+      const payload = JSON.stringify({ ...content,...(previousTheoryClasses !== undefined && { classes:previousTheoryClasses }),...(legacyNumber !== undefined && { legacyNumber }) });
       let result: ResultSetHeader;
       if (existing) {
         const [update] = await db.execute<ResultSetHeader>(
@@ -192,7 +198,7 @@ export class LearningCatalog {
           'INSERT INTO learning_catalog (kind,medium,title,published,content) VALUES (?,?,?,?,?)',[kind,medium,title,published,payload]);
       }
       if (!transaction) await db.commit();
-      return { ...entry,legacyNumber,id:existing?.id ?? result.insertId,revision:existing ? existing.revision+1 : 1 };
+      return { ...entry,...(previousTheoryClasses !== undefined && { classes:previousTheoryClasses }),legacyNumber,id:existing?.id ?? result.insertId,revision:existing ? existing.revision+1 : 1 };
     } catch (error) { if (!transaction) await db.rollback(); throw error; }
     finally { if (!transaction) db.release(); }
   }

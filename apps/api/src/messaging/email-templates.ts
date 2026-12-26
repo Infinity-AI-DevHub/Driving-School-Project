@@ -102,7 +102,13 @@ export function credentialEmail(kind:'staff'|'student',medium:unknown,link:strin
   return {subject:kind==='staff' ? 'Your Ruwansiri staff portal account · කාර්ය මණ්ඩල ගිණුම · பணியாளர் கணக்கு' : w.student,html:frame(w[kind],detail,lang),text};
 }
 
-export function staffOtpEmail(code:string) {
+export function staffOtpEmail(code:string,purpose:'signin'|'reset'='signin') {
+  if (purpose === 'reset') {
+    const subject = 'Ruwansiri password reset code';
+    const instructions = 'Enter this code on the password reset screen. It expires in 5 minutes. Never share it. If you did not request a reset, ignore this message.';
+    return {subject,text:[code,instructions,footerText].join('\n\n'),
+      html:frame(subject,`<p style="font-size:32px;font-weight:bold;text-align:center;letter-spacing:8px">${escape(code)}</p><p>${escape(instructions)}</p>`,'en')};
+  }
   const langs:Language[]=['en','si','ta'];
   const body=`<div style="background:#f0e9fd;border:1px solid #dfd2f5;text-align:center;padding:22px;border-radius:12px;font-size:34px;font-weight:bold;letter-spacing:8px;color:#452681">${escape(code)}</div>${langs.map(lang=>`<section lang="${lang}" style="margin:22px 0"><h2 style="font-size:18px;margin-bottom:6px">${escape(words[lang].otpTitle)}</h2><p>${escape(words[lang].otpIntro)}</p></section>`).join('')}`;
   return {subject:'Ruwansiri staff sign-in verification',text:[code,...langs.map(lang=>words[lang].otpIntro),footerText].join('\n\n'),html:frame(words.en.otpTitle,body,'en')};

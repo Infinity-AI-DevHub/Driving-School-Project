@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { Connections } from '../infrastructure/connections';
+import { expenseEvidence } from '../finance/expense-evidence';
 import { vehicleAtBranch } from './branch-availability';
 import type { FuelInput, MaintenanceInput, MaintenanceUpdate, VehicleInput } from './contracts';
 
@@ -197,11 +198,12 @@ export class FleetRepository {
       if (completion?.odometer !== undefined && completion.odometer < vehicle.startingOdometer) {
         throw new BadRequestException('Odometer cannot be below the vehicle’s opening reading');
       }
+      const receipt=completion?.receipt ? await expenseEvidence(completion.receipt) : null;
       await db.execute(
-        `UPDATE fleet_maintenance SET status = ?, completed_on = ?, odometer = ?, cost = ?, receipt_reference = ?, finance_branch_id = ?
+        `UPDATE fleet_maintenance SET status = ?, completed_on = ?, odometer = ?, cost = ?, receipt_reference = ?, finance_branch_id = ?, receipt_jpeg = ?
          WHERE id = ? AND vehicle_id = ?`,
         [update.status, completion?.completedOn ?? null, completion?.odometer ?? null, completion?.cost ?? null,
-          completion?.receiptReference ?? null, completion ? branchId : null, entryId, vehicleId],
+          completion?.receiptReference ?? null, completion ? branchId : null, receipt, entryId, vehicleId],
       );
       await db.execute(
         `INSERT INTO staff_audit (actor_id, action, target_id, occurred_at) VALUES (?, ?, ?, UTC_TIMESTAMP())`,
@@ -215,12 +217,13 @@ export class FleetRepository {
     return this.withVehicle(branchId, vehicleId, async (db, vehicle) => {
       if (vehicle.fuelType === 'Electric') throw new BadRequestException('Fuel in litres is unavailable for electric vehicles');
       if (input.odometer < vehicle.startingOdometer) throw new BadRequestException('Odometer cannot be below the vehicle’s opening reading');
+      const receipt=await expenseEvidence(input.receipt);
       try {
         await db.execute(
-          `INSERT INTO fleet_fuel (id, vehicle_id, filled_on, odometer, litres, total_cost, notes, receipt_reference, created_by, created_at, finance_branch_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?)`,
+          `INSERT INTO fleet_fuel (id, vehicle_id, filled_on, odometer, litres, total_cost, notes, receipt_reference, created_by, created_at, finance_branch_id, receipt_jpeg)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?, ?)`,
           [input.id, vehicleId, input.filledOn, input.odometer, input.litres, input.totalCost,
-            input.notes ?? null, input.receiptReference ?? null, actor, branchId],
+            input.notes ?? null, input.receiptReference ?? null, actor, branchId, receipt],
         );
       } catch (error) {
         this.rethrowDuplicate(error, 'This fuel entry was already saved.');

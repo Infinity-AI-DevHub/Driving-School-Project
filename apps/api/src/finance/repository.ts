@@ -1,7 +1,9 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
-import sharp from 'sharp';
+import { expenseEvidence } from './expense-evidence';
+import { vehicleAtBranch } from '../fleet/branch-availability';
+import { restrictedExpenseCategories, vehicleExpenseCategories, type branchExpense } from './contracts';
 import type { z } from 'zod';
 import { Connections } from '../infrastructure/connections';
 import type { account, bill, entry, match, newCategory, report, reverse } from './contracts';
@@ -24,11 +26,14 @@ const movementFields = `m.source,m.source_id AS id,DATE_FORMAT(m.entry_date,'%Y-
   c.name AS categoryName,m.amount_cents AS amount,m.description,m.reference,m.method,s.display_name AS actor,
   m.account_id AS account,a.name AS accountName,m.polarity,m.settled,m.statement_reference AS statementReference,
   DATE_FORMAT(m.reconciled_on,'%Y-%m-%d') AS reconciledOn,m.revision,m.matched,m.bill_id AS bill,m.reverses_id AS reverses,m.reversed,
-  CAST(m.refund_receipt AS CHAR) AS refundReceipt,m.related_id AS relatedId,m.vehicle_id AS vehicle,
-  m.manual_receipt IS NOT NULL OR m.receipt_expense IS NOT NULL AS hasReceipt`;
+  CAST(m.refund_receipt AS CHAR) AS refundReceipt,m.related_id AS relatedId,COALESCE(m.vehicle_id,manual_entry.expense_vehicle_id) AS vehicle,
+  m.manual_receipt IS NOT NULL OR m.receipt_expense IS NOT NULL OR fuel.receipt_jpeg IS NOT NULL OR maintenance.receipt_jpeg IS NOT NULL AS hasReceipt`;
 const movementJoins = `FROM finance_movements m LEFT JOIN branches b ON b.id=m.branch_id
   LEFT JOIN finance_categories c ON c.code=m.category LEFT JOIN finance_accounts a ON a.id=m.account_id
-  JOIN staff_accounts s ON s.id=m.actor`;
+  JOIN staff_accounts s ON s.id=m.actor
+  LEFT JOIN finance_entries manual_entry ON BINARY m.source='manual' AND manual_entry.id=BINARY m.source_id
+  LEFT JOIN fleet_fuel fuel ON BINARY m.source='fuel' AND fuel.id=BINARY m.source_id
+  LEFT JOIN fleet_maintenance maintenance ON BINARY m.source='maintenance' AND maintenance.id=BINARY m.source_id`;
 const outstanding = `SELECT CAST(r.id AS CHAR) AS id,r.full_name AS name,r.branch_id AS branch,b.name AS branchName,
     CAST(JSON_UNQUOTE(JSON_EXTRACT(r.application,'$.pricing.total')) AS DECIMAL(16,2))*100 AS total,
     COALESCE(pay.paid,0) AS paid
@@ -172,26 +177,42 @@ export class FinanceRepository {
     });
   }
 
-  async record(input: Entry, actor: string) {
+  async branchExpenseOptions(branch:string) {
+    const [[accounts],[categories],[vehicles]] = await Promise.all([
+      this.connections.mysql.execute<RowDataPacket[]>(
+        "SELECT id,name FROM finance_accounts WHERE branch_id=? AND kind IN ('cash','bank') AND opened_on<=? ORDER BY name",[branch,localToday()]),
+      this.connections.mysql.query<(RowDataPacket & {code:string})[]>("SELECT code,name FROM finance_categories WHERE direction='out' ORDER BY name"),
+      this.connections.mysql.execute<RowDataPacket[]>(`SELECT v.id,v.registration_plate AS plate FROM fleet_vehicles v
+        WHERE v.archived_at IS NULL AND ${vehicleAtBranch('v','?')} ORDER BY v.registration_plate`,[branch]),
+    ]);
+    return {accounts,categories:categories.filter(item=>!restrictedExpenseCategories.includes(item.code)).map(item=>({
+      ...item,requiresVehicle:vehicleExpenseCategories.includes(item.code),
+    })),vehicles};
+  }
+
+  async recordBranchExpense(branch:string,input:z.infer<typeof branchExpense>,actor:string) {
+    const {vehicle,...expense} = input;
+    return this.record({...expense,branch,direction:'out',destination:null,bill:null,refundReceipt:null},actor,{vehicle});
+  }
+
+  async record(input: Entry, actor: string, branchExpense?:{vehicle:string|null}) {
     this.past(input.date);
-    const digest = hash({ ...input, actor });
-    let jpeg: Buffer | null = null;
-    if (input.receipt) {
-      try {
-        const bytes = Buffer.from(input.receipt, 'base64');
-        if (bytes.toString('base64') !== input.receipt) throw new Error('Invalid receipt');
-        const image = sharp(bytes, { limitInputPixels: 2_500_000, failOn: 'warning' });
-        if ((await image.metadata()).format !== 'jpeg') throw new Error('Invalid receipt format');
-        jpeg = await image.jpeg({ quality: 82 }).toBuffer();
-        if (jpeg.length > 100_000) throw new Error('Receipt is too large');
-      } catch {
-        throw new BadRequestException('Attach a clear receipt image and try again.');
-      }
-    }
+    const digest = hash({ ...input, actor, ...(branchExpense && {vehicle:branchExpense.vehicle}) });
+    const jpeg = input.receipt ? await expenseEvidence(input.receipt) : null;
     await this.transaction(async (db) => {
       if (await this.requestReuse(db,input.id,digest)) return;
       await this.branch(db,input.branch);
       await this.cashAccount(db,input.account,input.date,input.branch,input.direction==='transfer');
+      if (branchExpense) {
+        const [[account]] = await db.execute<RowDataPacket[]>(
+          "SELECT id FROM finance_accounts WHERE id=? AND branch_id=? AND kind IN ('cash','bank') LOCK IN SHARE MODE",[input.account,input.branch]);
+        if (!account || !jpeg) throw new BadRequestException('Choose a branch account and attach receipt evidence.');
+        if (branchExpense.vehicle) {
+          const [[vehicle]]=await db.execute<RowDataPacket[]>(`SELECT v.id FROM fleet_vehicles v
+            WHERE v.id=? AND v.archived_at IS NULL AND ${vehicleAtBranch('v','?')} LOCK IN SHARE MODE`,[branchExpense.vehicle,input.branch]);
+          if (!vehicle) throw new BadRequestException('Select a vehicle available at this branch.');
+        }
+      }
       if (input.destination) await this.cashAccount(db,input.destination,input.date,null,true);
       if (input.category) await this.category(db,input.category,input.direction);
       if (input.bill) {
@@ -210,9 +231,9 @@ export class FinanceRepository {
         }
       }
       await db.execute(`INSERT INTO finance_entries (id,entry_date,branch_id,direction,category,account_id,destination_id,amount_cents,
-        description,reference,counterparty,receipt_jpeg,request_hash,bill_id,refund_receipt,created_by,created_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP())`,[input.id,input.date,input.branch,input.direction,input.category,input.account,input.destination,
-        input.amount,input.description,input.reference,input.counterparty,jpeg,digest,input.bill,input.refundReceipt,actor]);
+        description,reference,counterparty,receipt_jpeg,request_hash,bill_id,refund_receipt,created_by,expense_vehicle_id,created_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP())`,[input.id,input.date,input.branch,input.direction,input.category,input.account,input.destination,
+        input.amount,input.description,input.reference,input.counterparty,jpeg,digest,input.bill,input.refundReceipt,actor,branchExpense?.vehicle ?? null]);
       await this.audit(db,actor,'entry.recorded','manual',input.id);
     });
   }
@@ -274,9 +295,11 @@ export class FinanceRepository {
   }
 
   async receipt(source: string,id: string) {
-    const [[row]] = await this.connections.mysql.execute<(RowDataPacket & { jpeg: Buffer })[]>(`SELECT COALESCE(e.receipt_jpeg,h.receipt_jpeg) AS jpeg
+    const [[row]] = await this.connections.mysql.execute<(RowDataPacket & { jpeg: Buffer })[]>(`SELECT COALESCE(e.receipt_jpeg,h.receipt_jpeg,fuel.receipt_jpeg,maintenance.receipt_jpeg) AS jpeg
       FROM finance_movements m LEFT JOIN finance_entries e ON e.id=m.manual_receipt
-      LEFT JOIN vehicle_handover_expenses h ON h.id=m.receipt_expense WHERE m.source=? AND m.source_id=?`,[source,id]);
+      LEFT JOIN vehicle_handover_expenses h ON h.id=m.receipt_expense
+      LEFT JOIN fleet_fuel fuel ON BINARY m.source='fuel' AND fuel.id=BINARY m.source_id
+      LEFT JOIN fleet_maintenance maintenance ON BINARY m.source='maintenance' AND maintenance.id=BINARY m.source_id WHERE BINARY m.source=? AND BINARY m.source_id=?`,[source,id]);
     if (!row?.jpeg) throw new NotFoundException('Receipt is unavailable.');
     return { jpeg: row.jpeg.toString('base64') };
   }

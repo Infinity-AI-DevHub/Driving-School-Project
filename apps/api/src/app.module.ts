@@ -1,3 +1,4 @@
+import { PasswordRecoveryModule } from './auth/password-recovery';
 import { Module } from '@nestjs/common';
 import { OwnerIdentityController } from './auth/owner-identity.controller';
 import { SettingsModule } from './auth/account-settings';
@@ -17,7 +18,7 @@ import { StaffModule } from './staff/staff.module';
 import { InfrastructureGateway } from './realtime/infrastructure.gateway';
 
 @Module({
-  imports: [InfrastructureModule, StaffModule, RegistrationModule, PaymentsModule, StudentModule, FleetModule, PricingModule, SettingsModule, GpsModule, SmsCenterModule, HrModule, FinanceModule, FeedbackModule],
+  imports: [InfrastructureModule, PasswordRecoveryModule, StaffModule, RegistrationModule, PaymentsModule, StudentModule, FleetModule, PricingModule, SettingsModule, GpsModule, SmsCenterModule, HrModule, FinanceModule, FeedbackModule],
   controllers: [HealthController, OwnerIdentityController],
   providers: [InfrastructureGateway],
 })

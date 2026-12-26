@@ -1,5 +1,9 @@
 'use client';
 
+import { useListReturn } from '../navigation/list-return';
+import { RegistrationDetails, type RegistrationDetailData } from '../office/registration-details';
+import { InstructorClasses, type InstructorVehicleClass } from './instructor-classes';
+
 import { LocalText, useLocale } from '../localization/locale';
 
 import { Camera, Pencil, Printer, Search, UserRound, UsersRound } from 'lucide-react';
@@ -13,11 +17,11 @@ import { DigitalId } from '../identity/digital-id';
 import { OperationsShell, staffRoleLabels, type WorkspaceAccount, type StaffRole } from '../office/operations-shell';
 import './user-management.css';
 
-type Staff = WorkspaceAccount & { id: string; email: string; mobile?:string|null; mustChangePassword?:boolean|number; capturedPortrait?:boolean|number; branchIds: string[] };
+type Staff = WorkspaceAccount & { id: string; email: string; mobile?:string|null; mustChangePassword?:boolean|number; capturedPortrait?:boolean|number; branchIds: string[]; classCodes?:string[] };
 type Branch = { id: string; name: string };
-type Student = { id: string; reference: string; fullName: string; initialsName: string; mobile: string; email: string; branchName: string; capturedPortrait?:boolean|number };
+type Student = { id: string; reference: string; fullName: string; initialsName: string; mobile: string; email: string; branchId:string; branchName: string; capturedPortrait?:boolean|number };
 type StudentPage = { items: Student[]; nextBefore?: string };
-type Directory = { owner: Staff; staff: Staff[]; branches: Branch[]; students: StudentPage };
+type Directory = { owner: Staff; staff: Staff[]; branches: Branch[]; students: StudentPage; classes:InstructorVehicleClass[] };
 type Editor = { kind: 'staff'; record: Staff } | { kind: 'students'; record: Student };
 
 const staffTitle = (staff: Staff) => staff.role === 'instructor' ? instructorTitles[staff.instructorTitle ?? 'instructor'] : staffRoleLabels[staff.role];
@@ -38,6 +42,9 @@ export function UserManagement() {
   const [selected, setSelected] = useState<PrintTarget[]>([]);
   const [batch, setBatch] = useState<PrintTarget[]>();
 
+  function closeEditor() {setEditor(undefined);setError('');}
+  const markListReturn=useListReturn(Boolean(editor),closeEditor);
+
   useEffect(() => {
     const controller = new AbortController();
     void (async () => {
@@ -46,12 +53,13 @@ export function UserManagement() {
       setAccount(identity);
       if (identity.role !== 'owner' && identity.role !== 'main_office') return;
       if (identity.role === 'main_office') setSection('students');
-      const [staff, branches, students] = await Promise.all([
+      const [staff, branches, students, classes] = await Promise.all([
         identity.role === 'owner' ? apiRequest<Staff[]>('/staff/accounts', undefined, controller.signal) : Promise.resolve([]),
         apiRequest<Branch[]>('/staff/student-branches', undefined, controller.signal),
         apiRequest<StudentPage>('/staff/students', undefined, controller.signal),
+        identity.role === 'owner' ? apiRequest<InstructorVehicleClass[]>('/staff/instructor-vehicle-classes', undefined, controller.signal) : Promise.resolve([]),
       ]);
-      if (!controller.signal.aborted) setDirectory({ owner: identity, staff, branches, students });
+      if (!controller.signal.aborted) setDirectory({ owner: identity, staff, branches, students, classes });
     })().catch((failure: Error) => { if (!controller.signal.aborted) setError(failure.message); });
     return () => controller.abort();
   }, []);
@@ -86,10 +94,12 @@ export function UserManagement() {
 
   function saveStaff(record: Staff, values: FormData, role: StaffRole) {
     void run(async () => {
+      const classCodes = values.getAll('classCodes');
+      if (role === 'instructor' && !classCodes.length) throw new Error('Select at least one vehicle class.');
       const updated = await apiRequest<Staff>(`/staff/accounts/${record.id}`, { body: {
         displayName: values.get('displayName'), email: values.get('email'), mobile:values.get('mobile'), role,
         branchIds: role === 'owner' ? [] : values.getAll('branchIds'),
-        ...(role === 'instructor' && { instructorTitle: values.get('instructorTitle') }),
+        ...(role === 'instructor' && { instructorTitle: values.get('instructorTitle'), classCodes }),
       } });
       if (record.id === account?.id && (account.email !== updated.email || record.mobile !== updated.mobile)) {
         router.replace('/login');
@@ -115,18 +125,18 @@ export function UserManagement() {
     });
   }
 
-  function saveStudent(record: Student, values: FormData) {
-    void run(async () => {
-      const updated = await apiRequest<(Pick<Student, 'id' | 'fullName' | 'initialsName' | 'mobile' | 'email'> & {status:string})>(`/staff/students/${record.id}`, { body: {
-        fullName: values.get('fullName'), initialsName: values.get('initialsName'), email: values.get('email'), mobile: values.get('mobile'),
-      } });
-      if(updated.status==='pending'){setEditor(undefined);setNotice('Change request submitted for admin approval.');return;}
-      setDirectory((current) => current && { ...current, students: {
-        ...current.students, items: current.students.items.map((item) => item.id === updated.id ? { ...item, ...updated } : item),
-      } });
-      setEditor(undefined);
-      setNotice('Student account updated.');
-    });
+  function updateStudentRow(id:string,updated?:RegistrationDetailData) {
+    if (!updated) return;
+    setDirectory(current=>current && {...current,students:{...current.students,items:current.students.items.flatMap(item=>{
+      if(item.id!==id) return [item];
+      if(studentFilter.branch && studentFilter.branch!==updated.branchId) return [];
+      const {initialsName,email}=updated.application;
+      return [{...item,fullName:updated.fullName,branchId:updated.branchId,
+        branchName:current.branches.find(branch=>branch.id===updated.branchId)?.name ?? item.branchName,
+        initialsName:typeof initialsName==='string' ? initialsName : item.initialsName,
+        email:typeof email==='string' ? email : item.email,
+        mobile:updated.mobile ?? item.mobile}];
+    })}});
   }
 
   function requestRecapture(kind: 'staff' | 'student', record: Staff | Student) {
@@ -178,10 +188,11 @@ export function UserManagement() {
           <button type="button" aria-pressed={section === 'students'} disabled={busy} onClick={() => switchSection('students')}><UserRound size={18} aria-hidden="true" /><LocalText text={"Student accounts"} /></button>
         </div>}
         {editor ? <>{editor.kind === 'staff' ?
-          <StaffEditor key={editor.record.id} staff={editor.record} branches={directory.branches} own={editor.record.id === directory.owner.id}
+          <StaffEditor key={editor.record.id} staff={editor.record} branches={directory.branches} classes={directory.classes} own={editor.record.id === directory.owner.id}
             busy={busy} onCancel={() => { setEditor(undefined); setError(''); }} onSave={saveStaff} onReset={resetStaffPassword} /> :
-          <StudentEditor key={editor.record.id} student={editor.record} busy={busy} owner={account?.role==='owner'}
-            onCancel={() => { setEditor(undefined); setError(''); }} onSave={saveStudent} />}
+          <RegistrationDetails key={editor.record.id} endpoint={`/branches/${editor.record.branchId}/registrations/${editor.record.id}`}
+            branches={directory.branches} owner={account?.role==='owner'} canDelete={false} startEditing
+            onClose={() => { setEditor(undefined); setError(''); }} onSaved={updated=>updateStudentRow(editor.record.id,updated)} />}
           <section className="card office-section users-editor">
             <h2><LocalText text="Digital ID photo" /></h2>
             <p><LocalText text={editor.record.capturedPortrait ? 'Current ID photo saved.' : 'ID photo capture required.'} /></p>
@@ -198,7 +209,7 @@ export function UserManagement() {
               onSelect={(enabled) => select({ kind: 'staff', id: record.id }, enabled)}
               context={`${staffTitle(record)} · ${record.role === 'owner' ? 'All branches' :
                 directory.branches.filter(({ id }) => record.branchIds.includes(id)).map(({ name }) => name).join(', ')}`}
-              onEdit={() => { setEditor({ kind: 'staff', record }); setNotice(''); }} />)}
+              onEdit={button => {markListReturn(`user-staff-${record.id}`,button);setEditor({ kind: 'staff', record }); setNotice(''); }} />)}
           </> : <>
             <form className="users-filters" onSubmit={(event) => {
               event.preventDefault();
@@ -217,7 +228,7 @@ export function UserManagement() {
               selected={selectedKeys.has(`student:${record.id}`)} limitReached={selected.length >= maxPrintTargets}
               onSelect={(enabled) => select({ kind: 'student', id: record.id }, enabled)}
               detail={`${record.reference} · ${mobile(record.mobile)}`} context={record.branchName}
-              onEdit={() => { setEditor({ kind: 'students', record }); setNotice(''); }} />)}
+              onEdit={(button) => {markListReturn(`user-student-${record.id}`,button);setEditor({ kind: 'students', record }); setNotice(''); }} />)}
             {directory.students.nextBefore && <button className="dmt-secondary" type="button" disabled={busy}
               onClick={() => browseStudents(studentFilter, directory.students.nextBefore)}><LocalText text={"Load more students"} /></button>}
           </>}
@@ -228,22 +239,22 @@ export function UserManagement() {
 
 function AccountRow({ id, kind, captured, title, detail, context, selected, limitReached, onSelect, onEdit }: {
   id: string; kind: 'staff' | 'student'; captured?:boolean|number; title: string; detail: string; context: string; selected: boolean; limitReached: boolean;
-  onSelect: (enabled: boolean) => void; onEdit: () => void;
+  onSelect: (enabled: boolean) => void; onEdit: (button:HTMLButtonElement) => void;
 }) {
-  return <article className="users-account-row">
+  return <article id={`user-${kind}-${id}`} className="users-account-row">
     <span className="users-avatar"><UserRound size={19} aria-hidden="true" /></span>
     <div><h2>{title}</h2><p>{detail}</p><small>{context}</small>{!captured && <small><LocalText text="ID photo capture required." /></small>}</div>
     <div className="users-account-actions">
       <label className="users-print-check"><input type="checkbox" checked={selected} disabled={limitReached && !selected}
         aria-label={`Select ${title} for bulk printing`} onChange={(event) => onSelect(event.target.checked)} /> <LocalText text={"Select"} /></label>
       <DigitalId kind={kind} accountId={id} className="dmt-secondary" label="Print ID" />
-      <button type="button" className="dmt-secondary" aria-label={`Edit ${title}`} onClick={onEdit}><Pencil size={16} aria-hidden="true" /><LocalText text={"Edit"} /></button>
+      <button type="button" className="dmt-secondary" aria-label={`Edit ${title}`} data-list-return-focus onClick={event=>onEdit(event.currentTarget)}><Pencil size={16} aria-hidden="true" /><LocalText text={"Edit"} /></button>
     </div>
   </article>;
 }
 
-function StaffEditor({ staff, branches, own, busy, onCancel, onSave,onReset }: {
-  staff: Staff; branches: Branch[]; own: boolean; busy: boolean; onCancel: () => void;
+function StaffEditor({ staff, branches, classes, own, busy, onCancel, onSave,onReset }: {
+  staff: Staff; branches: Branch[]; classes:InstructorVehicleClass[]; own: boolean; busy: boolean; onCancel: () => void;
   onSave: (staff: Staff, values: FormData, role: StaffRole) => void;
   onReset:(staff:Staff,values:FormData)=>void;
 }) {
@@ -267,6 +278,7 @@ function StaffEditor({ staff, branches, own, busy, onCancel, onSave,onReset }: {
         {Object.entries(instructorTitles).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
       </select>
     </label>}
+    {role === 'instructor' && <InstructorClasses classes={classes} selected={staff.classCodes} />}
     {role !== 'owner' && <fieldset key={role} className="staff-branches"><legend>{translateInterface(role !== 'instructor' ? 'Assigned branch' : 'Assigned branches')}</legend>
       {branches.map(({ id, name }) => <label key={id} className="office-check"><input type={role !== 'instructor' ? 'radio' : 'checkbox'} name="branchIds" value={id}
         required={role !== 'instructor'}
@@ -281,22 +293,4 @@ function StaffEditor({ staff, branches, own, busy, onCancel, onSave,onReset }: {
     <label className="office-field"><span><LocalText text="Confirm temporary password" /></span><input name="confirmPassword" type="password" minLength={6} maxLength={128} autoComplete="new-password" required /></label>
     <button className="button-primary" disabled={busy}><LocalText text="Reset password and send SMS and email" /></button>
   </form></>;
-}
-
-function StudentEditor({ student, busy, owner, onCancel, onSave }: {
-  student: Student; busy: boolean; owner:boolean; onCancel: () => void; onSave: (student: Student, values: FormData) => void;
-}) {
-  return <form className="card office-section users-editor" onSubmit={(event) => {
-    event.preventDefault();
-    onSave(student, new FormData(event.currentTarget));
-  }}>
-    <h2><LocalText text={"Edit student account"} /></h2>
-    <p>{student.reference} · {student.branchName}</p>
-    <label className="office-field"><span><LocalText text={"Full name"} /></span><input name="fullName" defaultValue={student.fullName} maxLength={160} required /></label>
-    <label className="office-field"><span><LocalText text={"Name with initials"} /></span><input name="initialsName" defaultValue={student.initialsName} maxLength={160} required /></label>
-    <label className="office-field"><span><LocalText text={"Email address"} /></span><input type="email" name="email" defaultValue={student.email} maxLength={254} required /></label>
-    <label className="office-field"><span><LocalText text={"Sign-in mobile number"} /></span><input type="tel" name="mobile" defaultValue={mobile(student.mobile)} maxLength={28} required /></label>
-    <div className="users-editor-actions"><button type="submit" className="button-primary" disabled={busy}><LocalText text={owner?"Save changes":"Submit for admin approval"} /></button>
-      <button type="button" className="dmt-secondary" disabled={busy} onClick={onCancel}><LocalText text={"Cancel"} /></button></div>
-  </form>;
 }

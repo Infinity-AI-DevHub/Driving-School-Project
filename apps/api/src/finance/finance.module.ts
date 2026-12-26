@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { StaffAuth } from '../staff/auth';
 import { parse, sessionToken, verifyOrigin } from '../staff/http';
 import { StaffModule } from '../staff/staff.module';
-import { account, bill, entry, match, newCategory, report, reverse, source, sourceId } from './contracts';
+import { account, bill, branchExpense, entry, match, newCategory, report, reverse, source, sourceId } from './contracts';
 import { FinanceRepository } from './repository';
 
 const identifier = z.uuid();
@@ -117,6 +117,32 @@ class FinanceController {
   async receipt(@Req() req:IncomingMessage,@Param('source') type:string,@Param('id') id:string) {
     await this.owner(req);
     return this.finance.receipt(parse(source,type),parse(sourceId,id));
+  }
+
+  @Get('branch-expenses/:branch')
+  @Header('Cache-Control','no-store')
+  async branchExpenseOptions(@Req() req:IncomingMessage,@Param('branch') value:string) {
+    const branch=parse(identifier,value);
+    await this.expenseActor(req,branch);
+    return this.finance.branchExpenseOptions(branch);
+  }
+
+  @Post('branch-expenses/:branch')
+  @HttpCode(204)
+  @Header('Cache-Control','no-store')
+  async recordBranchExpense(@Req() req:IncomingMessage,@Param('branch') value:string,@Body() body:unknown) {
+    verifyOrigin(req);
+    const branch=parse(identifier,value);
+    const actor=await this.expenseActor(req,branch);
+    await this.finance.recordBranchExpense(branch,parse(branchExpense,body),actor.id);
+  }
+
+  private async expenseActor(req:IncomingMessage,branch:string) {
+    const actor=await this.auth.sessionIdentity(sessionToken(req));
+    if (actor.role!=='owner' && (!(actor.role==='main_office' || actor.role==='front_desk') || !actor.branchIds.includes(branch))) {
+      throw new ForbiddenException('Expense recording is limited to your assigned branch.');
+    }
+    return actor;
   }
 
   private async owner(req:IncomingMessage,write=false) {

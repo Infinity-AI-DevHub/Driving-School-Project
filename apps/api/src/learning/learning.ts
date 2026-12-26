@@ -1,6 +1,6 @@
 import { LearningTranslation, LearningTranslationController } from './translation';
 import { StaffModule } from '../staff/staff.module';
-import { entryAttachments, LearningCatalog, LearningCatalogController, LearningUploadGuard, type AuthoredPaper } from './catalog';
+import { entryAttachments, LearningCatalog, LearningCatalogController, LearningUploadGuard, type LearningEntry, type AuthoredPaper } from './catalog';
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ForbiddenException, Injectable, Module, NotFoundException } from '@nestjs/common';
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
@@ -53,28 +53,43 @@ export class LearningService {
     return { medium, mode: failure && !retryScheduled ? 'awaiting_retest' : 'study' };
   }
 
+  private async registrationClasses(id:string, db:Sql = this.connections.mysql) {
+    const [[registration]] = await db.execute<(RowDataPacket & {classes:string})[]>(
+      'SELECT vehicle_classes AS classes FROM learner_registrations WHERE id=?',[id]);
+    return new Set(registration?.classes.split(/[+,;/]/).map(code=>code.trim().toUpperCase()).filter(Boolean));
+  }
+
+  private async studyCatalog(id:string, medium:Medium, db:Sql = this.connections.mysql) {
+    const [classes,entries] = await Promise.all([this.registrationClasses(id,db),this.catalog.list(medium,db)]);
+    const categories = new Set(entries.filter(entry=>entry.kind==='category').map(entry=>entry.id));
+    const theory = entries.filter((entry):entry is Extract<LearningEntry,{kind:'theory'}> =>
+      entry.kind==='theory' && (!entry.category || categories.has(entry.category)) &&
+      (!entry.classes?.length || entry.classes.some(code=>classes.has(code.toUpperCase()))));
+    return {entries,theory};
+  }
+
   async overview(id: string) {
     const { medium } = await this.requireStudy(id);
-    const entries = await this.catalog.list(medium);
-    const categories = entries.flatMap((entry) => entry.kind === 'category' ? [{ id:entry.id,title:entry.title }] : []);
-    const lectures = entries.flatMap((entry) => {
-      if (entry.kind !== 'theory' || (entry.category && !categories.some(({ id }) => id === entry.category))) return [];
-      return [{ id:entry.legacyNumber ?? entry.id,title:entry.title,
+    const {entries,theory} = await this.studyCatalog(id,medium);
+    const usedCategories = new Set(theory.map(entry=>entry.category));
+    const categories = entries.flatMap(entry=>entry.kind === 'category' && usedCategories.has(entry.id) ? [{ id:entry.id,title:entry.title }] : []);
+    const lectures = theory.map(entry => ({
+      id:entry.legacyNumber ?? entry.id,title:entry.title,
         category:entry.category ? `custom-${entry.category}` : entry.layout ?? 'theory',
         videoId:entry.videoId,youtubeUrl:entry.youtubeUrl,
         cards:entry.cards?.map((card,index) => index===0 && entry.mediaId ? { ...card,mediaId:entry.mediaId } : card) ?? [{ title:entry.title,explanation:entry.format==='text' ? entry.body : '',
-          html:entry.format==='html' ? entry.body : null,mediaId:entry.mediaId,sign:null }] }];
-    });
+          html:entry.format==='html' ? entry.body : null,mediaId:entry.mediaId,sign:null }]
+    }));
     const papers = entries.flatMap((entry) => entry.kind==='exam'
       ? [{ id:entry.legacyNumber ?? entry.id,title:entry.title }] : []);
+    const {reading,attempts} = await this.progress(id,false);
+    const lectureIds = new Set(lectures.map(lecture=>lecture.id));
     return { medium, lectures,categories,papers,paperCount:papers.length,
-      questionCount,durationMinutes:examMinutes,passMark,...await this.progress(id,false) };
+      questionCount,durationMinutes:examMinutes,passMark,reading:reading.filter(item=>lectureIds.has(item.id)),attempts };
   }
 
   private async eligiblePractical(id:string, medium:Medium) {
-    const [[registration]] = await this.connections.mysql.execute<(RowDataPacket & { classes:string })[]>(
-      'SELECT vehicle_classes AS classes FROM learner_registrations WHERE id=?',[id]);
-    const classes = new Set(registration?.classes.split(/[+,;]/).map((code) => code.trim().toUpperCase()));
+    const classes = await this.registrationClasses(id);
     const [[next]]=await this.connections.mysql.execute<(RowDataPacket & {topic:string|null;classCode:string})[]>(`
       SELECT b.planned_topic AS topic,b.class_code AS classCode FROM training_bookings b JOIN training_slots s ON s.id=b.slot_id
       WHERE b.registration_id=? AND b.completed_at IS NULL AND s.cancelled_at IS NULL
@@ -110,9 +125,8 @@ export class LearningService {
     if (mode==='passed') {
       allowed = (await this.eligiblePractical(id,medium)).some((entry) => entryAttachments(entry).includes(mediaId));
     } else if (mode==='study') {
-      const entries = await this.catalog.list(medium);
-      allowed = entries.some((entry) => entry.kind==='theory' && entryAttachments(entry).includes(mediaId) &&
-        (!entry.category || entries.some(({ id,kind }) => id===entry.category && kind==='category')));
+      const {theory} = await this.studyCatalog(id,medium);
+      allowed = theory.some(entry=>entryAttachments(entry).includes(mediaId));
       if (!allowed) {
         const [[attempt]] = await this.connections.mysql.execute<RowDataPacket[]>(
           "SELECT id FROM student_mock_attempts WHERE registration_id=? AND JSON_SEARCH(authored_paper,'one',?,NULL,'$.questions[*].mediaId','$.questions[*].videoId') IS NOT NULL LIMIT 1",
@@ -148,17 +162,18 @@ export class LearningService {
     ]);
     if (!includeTitles) return { reading,attempts };
     const { medium } = await this.access(id);
+    const recorded = new Set(reading.map(item=>item.id));
     const entries = (await this.catalog.list()).filter((entry) =>
-      entry.kind === 'theory' && (entry.medium === medium || entry.legacyNumber === undefined));
+      entry.kind === 'theory' && recorded.has(entry.legacyNumber ?? entry.id) &&
+      (entry.medium === medium || entry.legacyNumber === undefined));
     return { reading, attempts, lectureTitles:entries.map(({ id,title,legacyNumber }) => ({ id:legacyNumber ?? id,title })) };
   }
 
   async recordReading(id: string, lectureId: number, read: boolean) {
     return this.transaction(id, async (db) => {
       const { medium } = await this.requireStudy(id, db);
-      const entries = await this.catalog.list(medium,db);
-      const entry = entries.find((item) => item.kind==='theory' && (item.legacyNumber ?? item.id)===lectureId);
-      if (entry?.kind !== 'theory' || (entry.category && !entries.some(({ id,kind }) => id===entry.category && kind==='category'))) {
+      const {theory} = await this.studyCatalog(id,medium,db);
+      if (!theory.some(item=>(item.legacyNumber ?? item.id)===lectureId)) {
         throw new NotFoundException('Lesson not found.');
       }
       await db.execute(

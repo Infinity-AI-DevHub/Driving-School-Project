@@ -44,6 +44,8 @@ The supplied Ruwansiri logo is used on the shared login, portal navigation, atte
 
 Expired or revoked sessions automatically return staff, students and attendance kiosks to login, including when an idle workspace detects expiration. Temporary network failures display a connection message and the existing session-status checks continue when connectivity returns. Staff workspace access is independent of recorded attendance.
 
+Apply migration 055 to enable **Forgot password?** on the shared login. Staff enter their registered email. Students enter their registered phone, email, NIC and registration number. A matching account gets the same six-digit password reset code by email and SMS. The code expires after five minutes. After choosing a new password, sign in again. Staff still verify their normal sign-in code. The existing SMTP mailbox and SMS gateway must both be enabled.
+
 ## Staff accounts
 
 With the local services and example environment files configured, build the API and run the migrations:
@@ -122,6 +124,8 @@ The driving instructions use original short summaries based on the [Perera Drivi
 Research references: [OpenExamPrep light-vehicle written practice](https://open-exam-prep.com/practice/lk-dmt-light-vehicle-written), [Kiruba Learners exam-paper index](https://kirubalearners.com/driving-licence-exam-papers-tamil-sinhala-english/) and [DMT new licence process](https://dmt.gov.lk/index.php?Itemid=164&id=48&lang=en&option=com_content&view=article). The in-app lessons and questions were authored for this project. Run `npm run build -w @ruwansiri/api` and `npm run test:learning -w @ruwansiri/api` to verify catalogue coverage.
 
 ## Practical training
+
+Apply migration 055. Select the vehicle classes an instructor teaches when creating their staff account, or update them under **Staff → Users → Edit staff account**. The migration imports classes from existing instructor assignments. Add classes manually for instructors with no assignments on record. Reassign current learners in a class before removing it. Office training assignment offers instructors with the matching branch and class. In **My Lessons**, students see branch instructors grouped by their purchased classes, with each code and label.
 
 Apply migration 009. Open **Staff → Training** or use the **Training** link on a learner’s registration. Office staff select a branch instructor and a matching vehicle for each purchased class. Record extra lessons only after receiving payment, with the amount and receipt reference. Instructors or the branch office publish one-hour slots in Sri Lanka time and can withdraw open slots.
 
@@ -240,6 +244,8 @@ Use the visual editor for headings, emphasis, lists, quotes, code and tables. Us
 
 The mock exam editor supports adding, reordering, removing and copying questions from another exam. Complete 40 questions before publishing. Students use the existing 60-minute timer and 30-mark pass threshold. Edits apply to future attempts. Previous attempts retain their original questions and grading.
 
+When adding or editing a theory or practical material in **Staff → Learning materials**, select its **Vehicle classes**. A student registered for any selected class can see the material when the other access conditions are met. Existing theory and dashboard guides without a class selection apply to all classes. Published practical lessons still require at least one class. Practical topic restrictions also apply when an instructor has planned the next lesson.
+
 Apply migration 032 to load the original student learning content into the same admin catalog. Imported lessons keep their card layout and original illustrations. Use the card editor for imported theory content, the question editor for imported mock exams, and the dashboard editor for the dashboard-light guide.
 
 ### HR and payroll
@@ -343,3 +349,11 @@ The owner dashboard shows the application's project directory disk usage plus al
 ### Supplied road-sign reference
 
 Apply migrations 053 and 054. **Theory → Road signs** shows individual redrawn signs, road markings and signals grouped by type. Each card uses a standalone illustration and selectable text in the learner's selected medium. The update preserves lesson IDs, published state and existing mock exam records.
+
+### Student branch and package changes
+
+Open **Learners → View student details → Edit details** or **Users → Student accounts → Edit**. Owners can transfer a registration and change its vehicle classes. Main office can submit those changes for owner approval. Front desk can request changes on its assigned branch. A legacy registration can select the vehicle classes directly. A priced registration uses a replacement training package so the fee and lesson allowance stay in sync. Resolve affected active bookings before moving or changing classes. Transfers preserve the student's registration ID, payment records, DMT history and completed lessons, and clear the old-branch training assignment.
+
+### Branch expenses
+
+Apply migration 056. In **Staff → Expenses**, owners, main office and front desk can record an expense against a branch cash or bank account. Owners set up these accounts in **Finance**. Use the vehicle selector for fuel, maintenance, repairs, parking, tolls and other vehicle expenses. Capture a receipt photo or upload an image before saving. New fuel logs and paid maintenance completions in Fleet also require evidence. Reports, reconciliation and receipt review are available to owners in Finance.

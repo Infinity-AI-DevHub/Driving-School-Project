@@ -37,6 +37,16 @@ export const entry = z.object({
   : !!row.category && !row.destination && (!row.bill || (row.direction === 'out' && !row.refundReceipt))
     && (row.refundReceipt === null || (row.category === 'refund' && row.direction === 'out')),
 'Choose the account and category for this transaction.');
+export const vehicleExpenseCategories = ['fuel','maintenance','repair','parking','toll','vehicle_other'];
+export const restrictedExpenseCategories = ['drawings','refund','loan_repayment','wages','epf','etf','apit'];
+export const branchExpense = z.object({
+  id,date,category,account:id,amount:money,description:text(250),
+  reference:optional(150),counterparty:optional(150),vehicle:id.nullable(),
+  receipt:z.string().min(1).max(125000),
+}).strict().refine(input=>!restrictedExpenseCategories.includes(input.category) &&
+  (!vehicleExpenseCategories.includes(input.category) || Boolean(input.vehicle)),
+  'Select an expense category and a vehicle for vehicle expenses.');
+
 export const reverse = z.object({ id, date, reason: text(180) }).strict();
 export const match = z.object({
   revision: z.number().int().min(0).max(4294967294), amount: money, account: id, settledOn: date,

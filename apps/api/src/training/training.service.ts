@@ -24,7 +24,7 @@ const bookingFields = `b.id,CAST(b.registration_id AS CHAR) AS registrationId,b.
   (b.started_at IS NOT NULL OR UTC_TIMESTAMP() BETWEEN s.starts_at-INTERVAL 15 MINUTE AND s.starts_at+INTERVAL 1 HOUR) AS canScan,
   b.planned_topic AS plannedTopic, b.topics, b.score, b.comments, DATE_FORMAT(b.started_at,'%Y-%m-%dT%H:%i:%sZ') AS actualStart,
   DATE_FORMAT(b.completed_at,'%Y-%m-%dT%H:%i:%sZ') AS actualEnd,
-  EXISTS(SELECT 1 FROM training_manual_entries me WHERE me.booking_id=b.id) AS manual`;
+  EXISTS(SELECT 1 FROM training_manual_entries me WHERE me.booking_id=b.id) AS \`manual\``;
 const bookingTables = `FROM training_bookings b JOIN training_slots s ON s.id=b.slot_id
   JOIN learner_registrations r ON r.id=b.registration_id JOIN staff_accounts a ON a.id=s.instructor_id
   JOIN fleet_vehicles v ON v.id=b.vehicle_id`;
@@ -134,9 +134,17 @@ export class TrainingService {
         WHERE bs.cancelled_at IS NULL AND bs.starts_at=s.starts_at
           AND (b.registration_id=ta.registration_id OR (b.vehicle_id=ta.vehicle_id AND bs.id<>s.id)))
       HAVING seats>0 ORDER BY s.starts_at LIMIT 250`, [registration.branch, id]);
+    const [instructors] = await db.execute<(RowDataPacket & {id:string;name:string;classCode:string;label:string})[]>(`
+      SELECT a.id,a.display_name AS name,c.code AS classCode,c.label
+      FROM staff_branches sb JOIN staff_accounts a ON a.id=sb.staff_id AND a.role='instructor'
+      JOIN instructor_vehicle_classes ic ON ic.staff_id=a.id
+      JOIN pricing_vehicle_classes c ON c.code=ic.class_code
+      WHERE sb.branch_id=? AND EXISTS (
+        SELECT 1 FROM JSON_TABLE(?, '$[*]' COLUMNS(code VARCHAR(32) PATH '$.code')) p WHERE BINARY p.code=BINARY c.code
+      ) ORDER BY c.code,a.display_name,a.id`,[registration.branch,JSON.stringify(registration.package ?? [])]);
     const curriculum = await this.curriculum.list();
     const topicsByClass = Object.fromEntries(curriculum.filter(({ code }) => plan.some((item) => item.code === code)).map(({ code, topics }) => [code, topics]));
-    return { plan, bookings: await this.withDrivingPeriods(bookings), slots, topicsByClass, topicGroupsByClass:Object.fromEntries(curriculum.filter(({code})=>plan.some(item=>item.code===code)).map(({code,groups})=>[code,groups])) };
+    return { plan, bookings: await this.withDrivingPeriods(bookings), slots, instructors, topicsByClass, topicGroupsByClass:Object.fromEntries(curriculum.filter(({code})=>plan.some(item=>item.code===code)).map(({code,groups})=>[code,groups])) };
   }
 
   private async availableSlot(db: PoolConnection, input: { slot: string; branch: string; instructor: string; vehicle: string; learner: string }) {
@@ -234,12 +242,12 @@ export class TrainingService {
       db.execute<RowDataPacket[]>(`SELECT ${bookingFields} ${bookingTables} WHERE s.branch_id=? ${instructorFilter}
         AND (b.completed_at IS NULL OR b.completed_at>=UTC_TIMESTAMP()-INTERVAL 30 DAY)
         ORDER BY s.starts_at DESC LIMIT 250`, scope),
-      office ? db.execute<RowDataPacket[]>(`SELECT a.id,a.display_name AS name FROM staff_branches sb
+      office ? db.execute<RowDataPacket[]>(`SELECT a.id,a.display_name AS name,COALESCE((SELECT JSON_ARRAYAGG(ic.class_code) FROM instructor_vehicle_classes ic WHERE ic.staff_id=a.id),JSON_ARRAY()) AS classCodes FROM staff_branches sb
         JOIN staff_accounts a ON a.id=sb.staff_id WHERE sb.branch_id=? AND a.role='instructor' ORDER BY a.display_name`, [branch]) : [[]],
       office ? db.execute<RowDataPacket[]>(`SELECT id,registration_plate AS plate,vehicle_class AS classCode
         FROM fleet_vehicles v WHERE v.archived_at IS NULL AND ${vehicleAtBranch('v','?')} AND vehicle_class IS NOT NULL ORDER BY registration_plate`, [branch]) : [[]],
     ]);
-    return { slots, bookings: await this.withDrivingPeriods(bookings), instructors, vehicles };
+    return { slots, bookings: await this.withDrivingPeriods(bookings), instructors:instructors.map(row=>({...row,classCodes:typeof row.classCodes === 'string' ? JSON.parse(row.classCodes) : row.classCodes})), vehicles };
   }
 
   assign(actor: StaffIdentity, input: z.infer<typeof assignmentSchema>) {
@@ -248,9 +256,11 @@ export class TrainingService {
       this.checkBranch(actor, registration.branch, true);
       this.checkClass(registration, input.classCode);
       const [resources] = await db.execute<RowDataPacket[]>(`SELECT a.id FROM staff_accounts a JOIN staff_branches sb ON sb.staff_id=a.id
-        JOIN fleet_vehicles v ON ${vehicleAtBranch('v','sb.branch_id')} WHERE sb.branch_id=? AND a.id=? AND a.role='instructor'
+        JOIN fleet_vehicles v ON ${vehicleAtBranch('v','sb.branch_id')}
+        JOIN instructor_vehicle_classes ic ON ic.staff_id=a.id AND BINARY ic.class_code=BINARY v.vehicle_class
+        WHERE sb.branch_id=? AND a.id=? AND a.role='instructor'
         AND v.id=? AND v.archived_at IS NULL AND v.vehicle_class=? LOCK IN SHARE MODE`, [registration.branch, input.instructor, input.vehicle, input.classCode]);
-      if (!resources.length) throw new BadRequestException('Select a branch instructor and a vehicle of this class.');
+      if (!resources.length) throw new BadRequestException('Select an instructor and vehicle for this class at the learner’s branch.');
       await db.execute(`INSERT INTO training_assignments (registration_id,class_code,instructor_id,vehicle_id,assigned_by,assigned_at)
         VALUES (?,?,?,?,?,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE instructor_id=?, vehicle_id=?, assigned_by=?, assigned_at=UTC_TIMESTAMP()`,
       [input.registrationId, input.classCode, input.instructor, input.vehicle, actor.id, input.instructor, input.vehicle, actor.id]);

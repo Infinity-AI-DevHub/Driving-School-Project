@@ -48,11 +48,12 @@ test('practical bookings enforce package allowance, availability and contextual 
     const branch = randomUUID();
     const otherBranch = randomUUID();
     await db.execute('INSERT INTO branches (id,name) VALUES (?, ?), (?, ?)', [branch, 'Test', otherBranch, 'Other']);
-    async function staff(role, branchId = branch) {
+    async function staff(role, branchId = branch, classCode = 'A') {
       const id = randomUUID();
       await db.execute('INSERT INTO staff_accounts (id,email,display_name,role,password_hash) VALUES (?,?,?,?,?)',
         [id, id + '@training.example', role, role, 'fixture']);
       await db.execute('INSERT INTO staff_branches (staff_id, branch_id) VALUES (?,?)', [id, branchId]);
+      if (role === 'instructor') await db.execute('INSERT INTO instructor_vehicle_classes (staff_id,class_code) VALUES (?,?)',[id,classCode]);
       return { id, role, branchIds: [branchId] };
     }
     const owner = await staff('owner');
@@ -62,6 +63,8 @@ test('practical bookings enforce package allowance, availability and contextual 
     const outsider = await staff('front_desk', otherBranch);
     const instructor = await staff('instructor');
     const otherInstructor = await staff('instructor');
+    const wrongClass = await staff('instructor',branch,'B1');
+    await staff('instructor',otherBranch);
     const vehicle = randomUUID();
     await db.execute(`INSERT INTO fleet_vehicles (id,branch_id,registration_plate,plate_key,make,model,vehicle_class,fuel_type,
       starting_odometer,created_by,created_at) VALUES (?,?, 'TRAINING TEST', 'TRAINING TEST','Test','Test','A','Petrol',0,?,UTC_TIMESTAMP())`,
@@ -96,10 +99,30 @@ test('practical bookings enforce package allowance, availability and contextual 
     await rejectsStatus(() => service.student(learner), 403);
     await rejectsStatus(() => service.assign(outsider, assignment), 403);
     await rejectsStatus(() => service.assign(instructor, assignment), 403);
+    await rejectsStatus(() => service.assign(office, { ...assignment,instructor:wrongClass.id }), 400);
     await service.assign(office, assignment);
     await service.assign(office, { ...assignment, registrationId: otherLearner, instructor: otherInstructor.id });
+    const { LearningCatalog } = require('../dist/learning/catalog');
+    const catalog = new LearningCatalog({mysql:db});
+    const scopedLearning = new LearningService({mysql:db},catalog);
+    const scopedAsset = randomUUID();
+    await db.execute('INSERT INTO learning_media (id,mime,bytes) VALUES (?,?,?)',[scopedAsset,'image/png',Buffer.from('fixture')]);
+    const theoryLesson = {kind:'theory',medium:'en',title:'Class-specific theory',published:true,category:null,body:'Example',mediaId:scopedAsset,classes:['B1']};
+    const scopedTheory = await catalog.save(theoryLesson);
+    assert.equal((await scopedLearning.overview(learner)).lectures.some(item=>item.id===scopedTheory.id),false);
+    await rejectsStatus(()=>scopedLearning.recordReading(learner,scopedTheory.id,true),404);
+    await rejectsStatus(()=>scopedLearning.attachment(learner,scopedAsset),404);
+    await rejectsStatus(()=>catalog.save({...theoryLesson,classes:['wrong-code']}),400);
+    const editedTheory = await catalog.save({...theoryLesson,classes:['A','B1']},scopedTheory);
+    assert.deepEqual(editedTheory.classes,['A','B1']);
+    assert.equal((await scopedLearning.overview(learner)).lectures.some(item=>item.id===scopedTheory.id),true);
+    await scopedLearning.recordReading(learner,scopedTheory.id,true);
+    assert.ok(await scopedLearning.attachment(learner,scopedAsset));
     await pass(learner);
-    assert.deepEqual((await service.student(learner)).topicsByClass.A, ['Reverse (Straight)', 'Motorcycle balance']);
+    const learnerTraining = await service.student(learner);
+    assert.deepEqual(learnerTraining.topicsByClass.A, ['Reverse (Straight)', 'Motorcycle balance']);
+    assert.deepEqual(learnerTraining.instructors.map(item=>item.id).sort(),[instructor.id,otherInstructor.id].sort());
+    assert.ok(learnerTraining.instructors.every(item=>item.classCode==='A' && item.label==='Motorcycle'));
     await pass(otherLearner);
 
     const slots = [randomUUID(), randomUUID(), randomUUID()];

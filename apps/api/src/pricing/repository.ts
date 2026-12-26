@@ -18,14 +18,16 @@ const packageQuery = `SELECT p.id,p.label,p.lesson_plan AS lessons,p.active,p.re
 
 function packageView(row: PackageRow, vehicleClasses: ClassRow[]) {
   const classes = new Map(vehicleClasses.map((item) => [item.code, item]));
+  const lessons = typeof row.lessons === 'string' ? JSON.parse(row.lessons) as PackageInput['lessons'] : row.lessons;
   const discountPercent = row.discountPercent == null ? null : Number(row.discountPercent);
   return {
     ...row,
+    lessons,
     discountPercent,
     discount: discountPercent === null ? row.discount : Math.round(row.trainingCharge * Math.round(discountPercent*100)/10_000),
     branchOverride:Boolean(row.branchOverride),
     active: Boolean(row.active),
-    available: Boolean(row.active) && row.lessons.every(({ code }) => Boolean(classes.get(code)?.active)),
+    available: Boolean(row.active) && lessons.every(({ code }) => Boolean(classes.get(code)?.active)),
   };
 }
 
@@ -55,10 +57,12 @@ export class PricingRepository {
     if (rows[0]?.code !== code) throw new BadRequestException('Select an active vehicle class');
   }
 
-  async quote(id: string, revision: number, discountRequested: boolean, branch?:string): Promise<PricingSnapshot> {
-    const [[rows], [classes]] = await Promise.all([
-      this.connections.mysql.execute<PackageRow[]>(`${packageQuery} WHERE p.id=?`, [branch ?? null,id]),
-      this.connections.mysql.query<ClassRow[]>('SELECT code, label, active FROM pricing_vehicle_classes'),
+  async quote(id:string,revision:number,discountRequested:boolean,branch?:string,db?:PoolConnection):Promise<PricingSnapshot> {
+    const source = db ?? this.connections.mysql;
+    const lock = db ? ' LOCK IN SHARE MODE' : '';
+    const [[rows],[classes]] = await Promise.all([
+      source.execute<PackageRow[]>(`${packageQuery} WHERE p.id=?${lock}`,[branch ?? null,id]),
+      source.query<ClassRow[]>(`SELECT code, label, active FROM pricing_vehicle_classes${lock}`),
     ]);
     const row = rows[0] && packageView(rows[0],classes);
     if (!row || !row.available || row.revision !== revision) {

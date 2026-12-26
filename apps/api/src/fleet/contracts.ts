@@ -26,6 +26,8 @@ export const maintenanceSchema = z.object({
   dueDate: date,
 }).strict();
 
+const receiptEvidence = z.string().min(1).max(125000);
+
 export const maintenanceUpdateSchema = z.discriminatedUnion('status', [
   z.object({ status: z.enum(['In service', 'Cancelled']) }).strict(),
   z.object({
@@ -34,7 +36,8 @@ export const maintenanceUpdateSchema = z.discriminatedUnion('status', [
     odometer: odometer.optional(),
     cost: money.optional(),
     receiptReference: text(100).optional(),
-  }).strict(),
+    receipt:receiptEvidence.optional(),
+  }).strict().refine(value=>!(Number(value.cost)>0) || Boolean(value.receipt),'Attach receipt evidence for a paid expense.'),
 ]);
 
 export const fuelSchema = z.object({
@@ -43,6 +46,7 @@ export const fuelSchema = z.object({
   odometer,
   litres: z.string().regex(/^\d{1,5}(\.\d{1,3})?$/).refine((value) => Number(value) > 0),
   totalCost: money.refine((value) => Number(value) > 0),
+  receipt:receiptEvidence,
   receiptReference: text(100).optional(),
   notes: text(500).optional(),
 }).strict();

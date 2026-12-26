@@ -110,12 +110,7 @@ export class StaffAuth {
 
   private async assignedVehicleCategories(id: string) {
     const [rows] = await this.connections.mysql.execute<(RowDataPacket & { code: string })[]>(`
-      SELECT DISTINCT ta.class_code AS code
-      FROM training_assignments ta
-      JOIN learner_registrations r ON r.id=ta.registration_id
-      JOIN staff_branches sb ON sb.staff_id=ta.instructor_id AND sb.branch_id=r.branch_id
-      WHERE ta.instructor_id=?
-      ORDER BY code`, [id]);
+      SELECT class_code AS code FROM instructor_vehicle_classes WHERE staff_id=? ORDER BY class_code`, [id]);
     return rows.map(({ code }) => code);
   }
 

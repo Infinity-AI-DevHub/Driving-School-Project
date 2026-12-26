@@ -3,6 +3,7 @@
 import { LocalText, useLocale } from '../localization/locale';
 
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { ReceiptEvidence } from '../finance/receipt-evidence';
 import { apiRequest } from '../../lib/api';
 import type { Catalog, VehicleClass } from '../pricing/catalog';
 
@@ -24,6 +25,10 @@ export function FleetForm({ kind, busy, onSave, onClose, initialPlate, submitLab
   onClose: () => void;
 }) {
   const { t: translateInterface } = useLocale();
+  const [receipt,setReceipt]=useState('');
+  const [preparing,setPreparing]=useState(false);
+  const [cost,setCost]=useState('');
+  const evidenceRequired=kind==='fuel' || (kind==='completion' && Number(cost)>0);
   const [classes, setClasses] = useState<VehicleClass[]>([]);
   const [classError, setClassError] = useState('');
   useEffect(() => {
@@ -43,6 +48,8 @@ export function FleetForm({ kind, busy, onSave, onClose, initialPlate, submitLab
       if (typeof value !== 'string' || !value.trim()) return;
       result[field] = ['startingOdometer', 'odometer'].includes(field) ? Number(value) : value.trim();
     });
+    if (preparing || (evidenceRequired && !receipt)) return;
+    if (receipt) result.receipt=receipt;
     onSave(result);
   }
 
@@ -80,13 +87,15 @@ export function FleetForm({ kind, busy, onSave, onClose, initialPlate, submitLab
         {kind === 'completion' && <>
           <Field label="Completion date"><input type="date" name="completedOn" defaultValue={dateToday()} required /></Field>
           <Field label="Odometer (km)"><input type="number" name="odometer" min={0} max={9999999} /></Field>
-          <Field label="Total cost (LKR)"><input type="number" name="cost" min={0} step={0.01} max={9999999999.99} /></Field>
+          <Field label="Total cost (LKR)"><input type="number" name="cost" value={cost} onChange={event=>setCost(event.target.value)} min={0} step={0.01} max={9999999999.99} /></Field>
         </>}
         {(kind === 'completion' || kind === 'fuel') && <Field label="Receipt reference"><input name="receiptReference" maxLength={100} /></Field>}
       </fieldset>
+      {(kind==='fuel' || kind==='completion') && <ReceiptEvidence jpeg={receipt} onChange={setReceipt}
+        onPreparing={setPreparing} disabled={busy || preparing} />}
       <div className="office-actions">
         <button type="button" className="dmt-secondary" disabled={busy} onClick={onClose}><LocalText text={"Back"} /></button>
-        <button className="button-primary" type="submit" disabled={busy}>{translateInterface(busy ? 'Saving…' : submitLabel ?? titles[kind])}</button>
+        <button className="button-primary" type="submit" disabled={busy || preparing || (evidenceRequired && !receipt)}>{translateInterface(busy ? 'Saving…' : submitLabel ?? titles[kind])}</button>
       </div>
     </form>
   );

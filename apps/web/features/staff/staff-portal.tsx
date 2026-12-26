@@ -1,5 +1,7 @@
 'use client';
 
+import { InstructorClasses, type InstructorVehicleClass } from './instructor-classes';
+
 import { LocalText, useLocale } from '../localization/locale';
 
 import { ArrowUpRight, CalendarDays, CarFront, ClipboardList, KeyRound, ReceiptText, UsersRound } from 'lucide-react';
@@ -20,16 +22,17 @@ const workspaceTitle = {
 
 type Staff = { id: string; email: string; mobile?:string|null; displayName: string; role: Role; branchIds: string[]; instructorTitle?: InstructorTitle | null };
 type Branch = { id: string; name: string };
-type Session = { account: Staff; branches: Branch[]; studentBranches: Branch[]; staff: Staff[] };
+type Session = { account: Staff; branches: Branch[]; studentBranches: Branch[]; staff: Staff[]; classes:InstructorVehicleClass[] };
 
 async function loadSession(signal?: AbortSignal) {
   const account = await apiRequest<Staff>('/staff/me', undefined, signal);
-  const [branches, staff, studentBranches] = await Promise.all([
+  const [branches, staff, studentBranches, classes] = await Promise.all([
     apiRequest<Branch[]>('/staff/branches', undefined, signal),
     account.role === 'owner' ? apiRequest<Staff[]>('/staff/accounts', undefined, signal) : [],
     account.role === 'main_office' ? apiRequest<Branch[]>('/staff/student-branches', undefined, signal) : [],
+    account.role === 'owner' ? apiRequest<InstructorVehicleClass[]>('/staff/instructor-vehicle-classes', undefined, signal) : [],
   ]);
-  return { account, branches, staff, studentBranches: account.role === 'main_office' ? studentBranches : branches };
+  return { account, branches, staff, classes, studentBranches: account.role === 'main_office' ? studentBranches : branches };
 }
 
 export function StaffPortal() {
@@ -88,9 +91,11 @@ export function StaffPortal() {
       if (password !== data.get('confirmPassword')) throw new Error('The passwords do not match.');
       if (password !== password.trim()) throw new Error('Temporary passwords cannot start or end with a space.');
       if (role !== 'owner' && !branchIds.length) throw new Error('Select at least one branch.');
+      const classCodes = data.getAll('classCodes');
+      if (role === 'instructor' && !classCodes.length) throw new Error('Select at least one vehicle class.');
       const staff = await apiRequest<Staff & {delivery:{smsStatus:string;emailStatus:string}}>('/staff/accounts', {
         body: { mobile:data.get('mobile'), email: data.get('email'), displayName: data.get('displayName'), password, role, branchIds,
-          ...(role === 'instructor' && { instructorTitle: data.get('instructorTitle') }) },
+          ...(role === 'instructor' && { instructorTitle: data.get('instructorTitle'), classCodes }) },
       });
       setSession((current) => current && { ...current, staff: [...current.staff, staff] });
       form.reset();
@@ -174,6 +179,7 @@ export function StaffPortal() {
                         {Object.entries(instructorTitles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                       </select>
                     </label>}
+                    {role === 'instructor' && <InstructorClasses classes={session.classes} />}
                     {role !== 'owner' && <fieldset key={role} className="staff-branches">
                       <legend>{translateInterface(role !== 'instructor' ? 'Assigned branch' : 'Assigned branches')}</legend>
                       {session.branches.length ? session.branches.map(({ id, name }) => (

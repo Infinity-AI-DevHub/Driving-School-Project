@@ -18,7 +18,7 @@ type Account = WorkspaceAccount & { id: string };
 type BranchTraining = {
   slots: { id: string; startsAt: string; instructor: string; booked: number; capacity: number }[];
   bookings: Booking[];
-  instructors: { id: string; name: string }[];
+  instructors: { id: string; name: string; classCodes?:string[] }[];
   vehicles: { id: string; plate: string; classCode: string }[];
   topicsByClass: Record<string, string[]>;
   topicGroupsByClass?:Record<string,TopicGroup[]>;
@@ -297,7 +297,7 @@ function LearnerPlan({ branch, data, run, busy }: { branch: string; data: Branch
         <form key={`${item.instructorId}-${item.vehicleId}`} className="training-stack" onSubmit={(event) => update(event, item.code, 'assignments')}>
           <Field label="Assigned instructor"><select name="instructor" defaultValue={item.instructorId ?? ''} required>
             <option value=""><LocalText text={"Choose an instructor"} /></option>
-            {data.instructors.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+            {data.instructors.filter(instructor=>instructor.classCodes?.includes(item.code) || instructor.id===item.instructorId).map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
           </select></Field>
           <Field label="Assigned vehicle"><select name="vehicle" defaultValue={item.vehicleId ?? ''} required>
             <option value=""><LocalText text={"Choose a class vehicle"} /></option>

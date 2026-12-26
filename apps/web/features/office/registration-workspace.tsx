@@ -14,7 +14,8 @@ import { DmtEditor, type DmtRecord, type ExamNotice } from './dmt-record';
 import { StudentCard, type StudentCardData } from './student-card';
 import { lkr, type Catalog } from '../pricing/catalog';
 import { EnquiryDesk, LearnerDeskRecord, type Enquiry } from './front-desk-records';
-import { RegistrationDetails, RegistrationReviews } from './registration-details';
+import { useListReturn } from '../navigation/list-return';
+import { RegistrationDetails, RegistrationReviews, type RegistrationDetailData } from './registration-details';
 import { TraineeApplication } from './trainee-application';
 
 type Branch = { id: string; name: string };
@@ -114,6 +115,16 @@ function BranchRegistrations({ branchId, branches, canWrite, canManageDmt, owner
   const [report, setReport] = useState<{ name: string; data: ProgressReport } | null>(null);
   const [dmt, setDmt] = useState<{ item: Registration; record: DmtRecord; caseRecord: DmtCase } | null>(null);
   const [card, setCard] = useState<StudentCardData | null>(null);
+  function closePanel() {
+    if (details) setDetails(undefined);
+    else if (deskRecord) setDeskRecord(undefined);
+    else if (report) setReport(null);
+    else if (dmt) {setDmt(null);setError('');}
+  }
+  const markListReturn=useListReturn(Boolean(details || deskRecord || report || dmt),closePanel);
+  function markLearner(id:string,button:HTMLElement) {
+    markListReturn(`registration-row-${id}`,button);
+  }
   const requestId = useRef('');
   const cardElement = useRef<HTMLElement>(null);
 
@@ -136,6 +147,18 @@ function BranchRegistrations({ branchId, branches, canWrite, canManageDmt, owner
   if (queue !== 'all') params.set('dmtQueue',queue);
   const query = params.toString();
   const listEndpoint = query ? `${listDirectory}?${query}` : listDirectory;
+  function updateDetailRow(updated?:RegistrationDetailData) {
+    if (!details) return;
+    const id=details.id;
+    const name=branches.find(branch=>branch.id===updated?.branchId)?.name;
+    setResults(current=>current && {...current,items:current.items.flatMap(item=>{
+      if (item.id!==id) return [item];
+      if (!updated || (branchId!=='all' && updated.branchId!==branchId)) return [];
+      return [{...item,fullName:updated.fullName,registeredOn:updated.registeredOn,branchId:updated.branchId,branchName:name??item.branchName,
+        vehicleClasses:updated.vehicleClasses,pricing:updated.application.pricing as Registration['pricing']}];
+    })});
+  }
+
   useEffect(() => {
     const controller = new AbortController();
     void apiRequest<{ draft: typeof draft | null }>(`${endpoint}/draft`, undefined, controller.signal)
@@ -257,7 +280,7 @@ function BranchRegistrations({ branchId, branches, canWrite, canManageDmt, owner
         setCard(null);
         setCreating(true);
       }} />}
-      {reviews ? <RegistrationReviews endpoint={endpoint+'/change-requests'} onClose={()=>setReviews(false)} onSaved={()=>void apiRequest<Page>(listEndpoint).then(setResults)} /> : details ? <RegistrationDetails endpoint={itemEndpoint(details)} owner={owner} onClose={()=>setDetails(undefined)} onSaved={()=>void apiRequest<Page>(listEndpoint).then(setResults)} /> : deskRecord ? <LearnerDeskRecord endpoint={`/branches/${deskRecord.branchId}/front-desk/learners/${deskRecord.id}`}
+      {reviews ? <RegistrationReviews branches={branches} endpoint={endpoint+'/change-requests'} onClose={()=>setReviews(false)} onSaved={()=>void apiRequest<Page>(listEndpoint).then(setResults)} /> : details ? <RegistrationDetails key={details.id} endpoint={itemEndpoint(details)} branches={branches} owner={owner} onClose={closePanel} onSaved={updateDetailRow} /> : deskRecord ? <LearnerDeskRecord endpoint={`/branches/${deskRecord.branchId}/front-desk/learners/${deskRecord.id}`}
         reference={deskRecord.reference} branchName={deskRecord.branchName} canWrite={canWrite} onClose={() => setDeskRecord(undefined)} /> : report ? <LearningProgress name={report.name} report={report.data} onClose={() => setReport(null)} /> : dmt ? (
         <>
         <DmtCasePanel key={dmt.caseRecord.workflow.revision} record={dmt.caseRecord} busy={busy} onSave={saveCase}
@@ -328,7 +351,7 @@ function BranchRegistrations({ branchId, branches, canWrite, canManageDmt, owner
           {results ? (
             results.items.length ? (
               <ul className="staff-list registration-list">
-                {results.items.map((item) => <li key={item.id}>
+                {results.items.map((item) => <li key={item.id} id={`registration-row-${item.id}`}>
                   <div className="registration-row-overview"><div><strong>{item.fullName}</strong><span>{item.branchName} · {item.reference} · {item.vehicleClasses} · {item.registeredOn}</span>{item.pricing && canWrite && <span>{item.pricing.label} · {lkr(item.pricing.total)}</span>}
                     {item.dmt && <span>{item.dmt.licenceIssuedOn ? `Licence issued ${item.dmt.licenceIssuedOn}` : `Paperwork · ${item.dmt.paperwork}`}
                       {item.dmt.missingDocuments > 0 ? ` · ${item.dmt.missingDocuments} missing` : ' · Documents complete'}
@@ -337,16 +360,16 @@ function BranchRegistrations({ branchId, branches, canWrite, canManageDmt, owner
                     {item.progressStage && <LearnerProgress stage={item.progressStage} />}
                   </div>
                   <div className="registration-row-actions">
-                    <button type="button" className="dmt-secondary" onClick={()=>{setCard(null);setDetails(item);}}><LocalText text="View student details" /></button>
-                    <button type="button" className="dmt-secondary" onClick={() => { setCard(null); setDeskRecord(item); }}><LocalText text={"Documents & payments"} /></button>
-                    <button type="button" className="dmt-secondary" disabled={busy} onClick={() => void run(async () => {
+                    <button type="button" className="dmt-secondary" data-list-return-focus onClick={event=>{markLearner(item.id,event.currentTarget);setCard(null);setDetails(item);}}><LocalText text="View student details" /></button>
+                    <button type="button" className="dmt-secondary" onClick={event => { markLearner(item.id,event.currentTarget);setCard(null); setDeskRecord(item); }}><LocalText text={"Documents & payments"} /></button>
+                    <button type="button" className="dmt-secondary" disabled={busy} onClick={event => {markLearner(item.id,event.currentTarget);void run(async () => {
                       const data = await apiRequest<ProgressReport>(`${itemEndpoint(item)}/learning`);
                       setCard(null);
                       setReport({ name: item.fullName, data });
-                    })}><LocalText text={"Learning progress"} /></button>
+                    });}}><LocalText text={"Learning progress"} /></button>
                     <a className="dmt-secondary" href={apiDownloadUrl(`${itemEndpoint(item)}/report.pdf`)}><LocalText text="Download student report (PDF)" /></a>
                     <Link className="dmt-secondary" href={`/staff/training?branch=${item.branchId}&learner=${item.id}`}><LocalText text={"Training"} /></Link>
-                    {canManageDmt && <button type="button" className="dmt-secondary" disabled={busy} onClick={() => openDmt(item)}><LocalText text={queue === "arrange" ? "Schedule exam" : queue === "results" ? "Enter exam result" : "Open DMT case"} /></button>}
+                    {canManageDmt && <button type="button" className="dmt-secondary" disabled={busy} onClick={event => {markLearner(item.id,event.currentTarget);openDmt(item);}}><LocalText text={queue === "arrange" ? "Schedule exam" : queue === "results" ? "Enter exam result" : "Open DMT case"} /></button>}
                     {item.cardIssuedAt ? <button type="button" className="button-primary" disabled={busy} onClick={() => void run(async () => {
                       setCard(await apiRequest<StudentCardData>(`${itemEndpoint(item)}/card`));
                     })}><LocalText text={"View card"} /></button> :

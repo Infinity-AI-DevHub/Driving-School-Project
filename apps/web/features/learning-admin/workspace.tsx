@@ -358,10 +358,10 @@ export function LearningAdmin() {
     if (!entry || busy || uploading) return;
     const { id,revision,kind,title,medium,published } = entry;
     const base = { kind,title,medium,published };
-    const lesson = { body:entry.body ?? '',format:entry.format ?? 'html',mediaId:entry.mediaId ?? null,videoId:entry.videoId ?? null,youtubeUrl:entry.youtubeUrl?.trim() || null };
+    const lesson = { classes:entry.classes ?? [],body:entry.body ?? '',format:entry.format ?? 'html',mediaId:entry.mediaId ?? null,videoId:entry.videoId ?? null,youtubeUrl:entry.youtubeUrl?.trim() || null };
     const payload = kind==='exam' ? { ...base,questions:entry.questions ?? [] } :
       kind==='theory' ? { ...base,...lesson,category:entry.category ?? null,cards:entry.cards,layout:entry.layout } :
-      kind==='practical' ? { ...base,...lesson,classes:entry.classes ?? [],lessonTopic:entry.lessonTopic ?? null,dashboard:entry.dashboard } : base;
+      kind==='practical' ? { ...base,...lesson,lessonTopic:entry.lessonTopic ?? null,dashboard:entry.dashboard } : base;
     setBusy(true);setError('');setNotice('');
     try {
       const generate = !id && autoTranslate && !!translation?.enabled;
@@ -474,16 +474,19 @@ export function LearningAdmin() {
             {entries.filter(item=>item.kind==='category' && item.medium===entry.medium).map(item=><option key={item.id} value={`custom-${item.id}`}>{item.title}</option>)}
           </select>
         </label>}
-        {entry.kind==='practical' && <fieldset className="author-classes">
+        {(entry.kind==='theory' || entry.kind==='practical') && <fieldset className="author-classes">
           <legend><LocalText text="Vehicle classes" /></legend>
-          <label className="office-field"><span><LocalText text="Practical curriculum topic" /></span><select value={entry.lessonTopic??''} onChange={event=>change({lessonTopic:event.target.value||null})}>
+          {entry.kind==='theory' || entry.dashboard
+            ? <p><LocalText text="Leave all classes unchecked to make this material available to every vehicle class." /></p>
+            : null}
+          {entry.kind==='practical' && <label className="office-field"><span><LocalText text="Practical curriculum topic" /></span><select value={entry.lessonTopic??''} onChange={event=>change({lessonTopic:event.target.value||null})}>
             <option value=""><LocalText text="Select topic" /></option>
             {[...new Set([...(entry.lessonTopic?[entry.lessonTopic]:[]),...lessonTopics.filter(item=>!entry.classes?.length||entry.classes.includes(item.code)).flatMap(item=>item.topics)])].map(topic=><option key={topic} value={topic}>{topic}</option>)}
-          </select></label>
+          </select></label>}
           {classes.map(({code,label,active}) => (active || entry.classes?.includes(code)) && <label key={code}>
             <input type="checkbox" checked={entry.classes?.includes(code) ?? false} onChange={(event) => change({
               classes:event.target.checked ? [...(entry.classes ?? []),code] : (entry.classes ?? []).filter((value) => value!==code),
-            })} /> {label}
+            })} /> {code}: {label}
           </label>)}
         </fieldset>}
         {entry.cards ? <ImportedLessonEditor entry={entry} change={change} busy={setUploading} /> :

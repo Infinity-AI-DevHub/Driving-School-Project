@@ -25,10 +25,12 @@ const staffFields = z.object({
   mobile: staffMobileSchema.optional(),
   role: z.enum(roles),
   instructorTitle: instructorTitleSchema.optional(),
+  classCodes: z.array(z.string().trim().min(1).max(16)).max(50).optional(),
   branchIds: z.array(z.uuid()).max(50),
 }).strict();
 
-function validAccess({ role, branchIds, instructorTitle }: z.infer<typeof staffFields>) {
+function validAccess({ role, branchIds, instructorTitle, classCodes }: z.infer<typeof staffFields>) {
+  if (classCodes && (new Set(classCodes).size !== classCodes.length || (role !== 'instructor' && classCodes.length))) return false;
   if (instructorTitle && role !== 'instructor') return false;
   if (new Set(branchIds).size !== branchIds.length) return false;
   if (role === 'front_desk' || role === 'main_office') return branchIds.length === 1;
@@ -36,7 +38,7 @@ function validAccess({ role, branchIds, instructorTitle }: z.infer<typeof staffF
 }
 
 export const temporaryStaffPasswordSchema = passwordSchema.refine(value=>value===value.trim() && !/[\r\n]/.test(value));
-export const staffSchema = staffFields.extend({ password: temporaryStaffPasswordSchema, mobile:staffMobileSchema }).refine(validAccess);
+export const staffSchema = staffFields.extend({ password: temporaryStaffPasswordSchema, mobile:staffMobileSchema }).refine(validAccess).refine(input=>input.role !== 'instructor' || Boolean(input.classCodes?.length));
 export const staffEditSchema = staffFields.refine(validAccess);
 
 export const studentDirectorySchema = z.object({

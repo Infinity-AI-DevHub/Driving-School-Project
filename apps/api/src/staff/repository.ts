@@ -1,6 +1,6 @@
 import { recordOwnerContactEdit } from '../auth/contact-history';
 import { randomUUID } from 'node:crypto';
-import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { Connections } from '../infrastructure/connections';
 import type { InstructorTitle, StaffEdit, StaffInput, StaffRole, StudentDirectoryQuery } from './contracts';
@@ -15,6 +15,7 @@ export interface StaffIdentity {
   role: StaffRole;
   instructorTitle: InstructorTitle | null;
   branchIds: string[];
+  classCodes?: string[];
 }
 
 type StaffRow = Omit<StaffIdentity, 'branchIds'> & RowDataPacket;
@@ -69,9 +70,10 @@ export class StaffRepository {
   }
 
   async listStaff(): Promise<StaffIdentity[]> {
-    const [[accounts], [assignments]] = await Promise.all([
+    const [[accounts], [assignments], [classes]] = await Promise.all([
       this.connections.mysql.query<StaffRow[]>(`SELECT ${identityColumns},a.mobile,a.must_change_password AS mustChangePassword,a.portrait_jpeg IS NOT NULL AS capturedPortrait FROM staff_accounts a ORDER BY a.display_name, a.id`),
       this.connections.mysql.query<AssignmentRow[]>('SELECT staff_id AS staffId, branch_id AS branchId FROM staff_branches'),
+      this.connections.mysql.query<(RowDataPacket & {staffId:string;code:string})[]>('SELECT staff_id AS staffId,class_code AS code FROM instructor_vehicle_classes ORDER BY class_code'),
     ]);
     const branchesByStaff = new Map<string, string[]>();
     for (const { staffId, branchId } of assignments) {
@@ -79,7 +81,31 @@ export class StaffRepository {
       branchIds.push(branchId);
       branchesByStaff.set(staffId, branchIds);
     }
-    return accounts.map((account) => ({ ...account, branchIds: branchesByStaff.get(account.id) ?? [] }));
+    return accounts.map((account) => ({ ...account, branchIds: branchesByStaff.get(account.id) ?? [], classCodes:classes.filter(item=>item.staffId===account.id).map(item=>item.code) }));
+  }
+
+  async listVehicleClasses() {
+    const [rows] = await this.connections.mysql.query<(RowDataPacket & { code:string;label:string;active:number })[]>(
+      'SELECT code,label,active FROM pricing_vehicle_classes ORDER BY code',
+    );
+    return rows;
+  }
+
+  private async saveInstructorClasses(db:PoolConnection,id:string,codes:string[]) {
+    if (!codes.length) throw new BadRequestException('Select at least one vehicle class.');
+    const [valid] = await db.query<(RowDataPacket & {code:string})[]>(`
+      SELECT c.code FROM pricing_vehicle_classes c
+      WHERE c.code IN (?) AND (c.active=TRUE OR EXISTS (
+        SELECT 1 FROM instructor_vehicle_classes ic WHERE ic.staff_id=? AND ic.class_code=c.code
+      )) LOCK IN SHARE MODE`,[codes,id]);
+    if (codes.some(code=>!valid.some(item=>item.code===code))) throw new BadRequestException('Select valid vehicle classes.');
+    const [assigned] = await db.execute<(RowDataPacket & {code:string})[]>(
+      'SELECT DISTINCT class_code AS code FROM training_assignments WHERE instructor_id=?',[id]);
+    if (assigned.some(item=>!codes.includes(item.code))) {
+      throw new ConflictException('Reassign students in a vehicle class before removing it from this instructor.');
+    }
+    await db.execute('DELETE FROM instructor_vehicle_classes WHERE staff_id=?',[id]);
+    await db.query('INSERT INTO instructor_vehicle_classes (staff_id,class_code) VALUES ?',[codes.map(code=>[id,code])]);
   }
 
   async listBranches(actor: StaffIdentity, studentOperations = false) {
@@ -110,6 +136,7 @@ export class StaffRepository {
       for (const branchId of input.branchIds) {
         await db.execute('INSERT INTO staff_branches (staff_id, branch_id) VALUES (?, ?)', [id, branchId]);
       }
+      if (input.role === 'instructor') await this.saveInstructorClasses(db,id,input.classCodes ?? []);
       await this.audit(db, actorId, 'staff.created', id);
     });
     return { id, ...input, mustChangePassword:true, instructorTitle: input.role === 'instructor' ? input.instructorTitle ?? 'instructor' : null };
@@ -142,6 +169,8 @@ export class StaffRepository {
           throw new ConflictException('Resolve the account’s training assignments, upcoming sessions, or active vehicle handovers before changing access.');
         }
       }
+      if (input.role !== 'instructor') await db.execute('DELETE FROM instructor_vehicle_classes WHERE staff_id=?',[id]);
+      else if (input.classCodes !== undefined || current.role !== 'instructor') await this.saveInstructorClasses(db,id,input.classCodes ?? []);
       const mobile=input.mobile ?? current.mobile;
       await db.execute('UPDATE staff_accounts SET email=?,mobile=?,display_name=?,role=?,instructor_title=? WHERE id=?',
         [input.email,mobile,input.displayName,input.role,instructorTitle,id]);
@@ -160,9 +189,9 @@ export class StaffRepository {
 
   async listStudents({ search, branch, before }: StudentDirectoryQuery) {
     const searchText = search || null;
-    type StudentRow = RowDataPacket & { id: string; fullName: string; branchName: string; initialsName: string; email: string; mobile: string; capturedPortrait:number };
+    type StudentRow = RowDataPacket & { id: string; fullName: string; branchId:string; branchName: string; initialsName: string; email: string; mobile: string; capturedPortrait:number };
     const [rows] = await this.connections.mysql.execute<StudentRow[]>(`
-      SELECT CAST(r.id AS CHAR) AS id, r.full_name AS fullName, b.name AS branchName,
+      SELECT CAST(r.id AS CHAR) AS id, r.full_name AS fullName, r.branch_id AS branchId, b.name AS branchName,
         JSON_UNQUOTE(JSON_EXTRACT(r.application, '$.initialsName')) AS initialsName,
         JSON_UNQUOTE(JSON_EXTRACT(r.application, '$.email')) AS email, a.mobile, a.portrait_jpeg IS NOT NULL AS capturedPortrait
       FROM student_accounts a JOIN learner_registrations r ON r.id=a.registration_id JOIN branches b ON b.id=r.branch_id

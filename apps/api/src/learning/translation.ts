@@ -153,8 +153,9 @@ export class LearningTranslation implements OnModuleInit, OnModuleDestroy {
               WHERE c.kind='category' AND c.medium=? AND (c.id=? OR c.id IN (SELECT target_id FROM learning_translation_links WHERE source_id=?))`,[draft.medium,root,root]);
             translatedCategory=category?.targetId ?? null;
           }
-          draft={...draft,category:translatedCategory};
+          draft={...draft,category:translatedCategory,classes:source.kind==='theory' ? source.classes : undefined};
         }
+        if (draft.kind==='practical' && source.kind==='practical') draft={...draft,classes:source.classes};
         const saved=await this.catalog.save(draft,undefined,db);
         await db.execute('INSERT INTO learning_translation_links (source_id,target_id,medium) VALUES (?,?,?)',[id,saved.id,draft.medium]);
       }

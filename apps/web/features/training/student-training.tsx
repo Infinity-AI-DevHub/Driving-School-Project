@@ -13,7 +13,7 @@ import './student-training.css';
 type Slot = { id: string; classCode: string; startsAt: string; seats: number };
 import type { TopicGroup } from "./training-data";
 
-type Training = { plan: Plan[]; slots: Slot[]; bookings: Booking[]; topicsByClass: Record<string,string[]>; topicGroupsByClass?:Record<string,TopicGroup[]> };
+type Training = { instructors?:{id:string;name:string;classCode:string;label:string}[]; plan: Plan[]; slots: Slot[]; bookings: Booking[]; topicsByClass: Record<string,string[]>; topicGroupsByClass?:Record<string,TopicGroup[]> };
 const zone = { timeZone: 'Asia/Colombo' };
 const dayKey = new Intl.DateTimeFormat('en-CA', { ...zone, year: 'numeric', month: '2-digit', day: '2-digit' });
 const calendarFormats = Object.fromEntries((['en', 'si', 'ta'] as const).map((language) => [language, {
@@ -126,12 +126,19 @@ export function StudentTraining({ branch }: { branch: string }) {
           <h2><CalendarDays size={21} aria-hidden="true" /> <LocalText text={"Book a lesson"} /></h2>
           {!data.plan.length && <p className="practical-empty"><LocalText text={"Contact your branch to confirm your purchased training package."} /></p>}
           {data.plan.map((item) => {
+            const instructors = data.instructors?.filter(instructor=>instructor.classCode===item.code) ?? [];
             const booked = item.lessons + item.paid - item.remaining;
             return <article className="practical-card" key={item.code}>
               <div className="practical-card-title">
                 <span className="practical-icon"><CarFront size={23} aria-hidden="true" /></span>
                 <div><h3><LocalText text={item.label} /></h3><p><LocalText text={"Class"} /> {item.code} · {item.lessons} <LocalText text={"package lessons"} />{item.paid > 0 && ` + ${item.paid} paid extras`}</p></div>
               </div>
+              <details className="practical-curriculum">
+                <summary><LocalText text="Branch instructors" /></summary>
+                {instructors.length ? <ul>{instructors.map(instructor=><li key={instructor.id}>
+                  {instructor.name} · {instructor.classCode}: <LocalText text={instructor.label} />
+                </li>)}</ul> : <p><LocalText text="No instructors are listed for this class at your branch." /></p>}
+              </details>
               <details className="practical-curriculum">
                 <summary><LocalText text={"Lessons for class"} /> {item.code}</summary>
                 <ol>{data.topicGroupsByClass?.[item.code] ? data.topicGroupsByClass[item.code].map(group=><li key={group.id}><strong><LocalText text={group.title}/></strong>{group.children.length>0&&<ul>{group.children.map(child=><li key={child.id}><LocalText text={child.title}/></li>)}</ul>}</li>) : (data.topicsByClass[item.code] ?? []).map(topic=><li key={topic}><LocalText text={topic}/></li>)}</ol>
@@ -140,7 +147,7 @@ export function StudentTraining({ branch }: { branch: string }) {
               <progress value={booked} max={item.lessons + item.paid} aria-label={`${item.label} lessons booked`} />
               {item.instructor && item.vehicle ?
                 <div className="practical-assignment">
-                  <span><UserRound size={16} aria-hidden="true" /> {item.instructor}</span>
+                  <span><UserRound size={16} aria-hidden="true" /> {item.instructor} · {item.code}: <LocalText text={item.label} /></span>
                   <span><CarFront size={16} aria-hidden="true" /> {item.vehicle}</span>
                 </div> : <p className="practical-empty"><LocalText text={"Your branch will assign an instructor and vehicle."} /></p>}
               {item.remaining === 0 ? <p className="practical-empty"><LocalText text={"Contact your branch to arrange and pay for extra lessons."} /></p> :

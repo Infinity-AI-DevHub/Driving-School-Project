@@ -133,6 +133,13 @@ export class StaffController {
     return this.repository.listStaff();
   }
 
+  @Get('instructor-vehicle-classes')
+  @Header('Cache-Control','no-store')
+  async instructorVehicleClasses(@Req() request:IncomingMessage) {
+    await this.owner(request);
+    return this.repository.listVehicleClasses();
+  }
+
   @Post('branches')
   @Header('Cache-Control', 'no-store')
   async createBranch(@Req() request: IncomingMessage, @Body() body: unknown) {
