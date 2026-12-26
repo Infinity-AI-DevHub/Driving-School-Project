@@ -46,7 +46,7 @@ svg { flex-shrink: 0; }
 .brand-icon, .avatar { display: grid; place-items: center; flex-shrink: 0; }
 .brand-icon { width: 42px; height: 42px; color: #fff; border-radius: 13px; background: #7954d8; }
 .school-logo { display: grid; place-items: center; flex-shrink: 0; overflow: hidden; }
-.school-logo img { display: block; width: 100%; height: 100%; object-fit: cover; transform: scale(1.42); }
+.school-logo img { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; background: #fff; }
 .brand strong, .brand small, .sidebar-account strong, .sidebar-account small { display: block; }
 .brand strong { font-size: 1.2rem; letter-spacing: -.04em; line-height: 1.12; }
 .brand small { margin-top: 4px; color: #c9bde0; font-size: .58rem; font-weight: 750; letter-spacing: .12em; }

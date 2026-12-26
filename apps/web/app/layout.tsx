@@ -8,7 +8,7 @@ import { PortalHistory } from '../features/navigation/portal-back';
 
 export const metadata: Metadata = {
   title: 'Ruwansiri Driving School',
-  icons: { icon: '/brand/ruwansiri-logo.png', apple: '/brand/ruwansiri-logo.png' },
+  icons: { icon: '/brand/ruwansiri-logo.png?v=since-1950', apple: '/brand/ruwansiri-logo.png?v=since-1950' },
 };
 
 export const viewport: Viewport = { viewportFit: 'cover', themeColor: '#f7f6fc' };

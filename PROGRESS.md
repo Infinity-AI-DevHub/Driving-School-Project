@@ -1316,3 +1316,8 @@ Append a dated entry for every project prompt, including investigations. Summari
 
 - Request: use the supplied driving-school logo and create PNG and WebP formats as needed. Converted the approved artwork to a 512px PNG and 192px WebP. Used a shared logo component for the login, staff and learner navigation, attendance kiosk and animated loader. The PNG also serves browser and Apple touch icons. Updated README and kept the source screenshot outside the repository.
 - Lint, production builds and type checks passed with `npm run check`. Verified that the login loads the new WebP and favicon in Chromium at 390px and 1280px and visually inspected the displayed mark. Production and authenticated screens were not live-tested. Publish the changes and rebuild/restart the web app. This change adds no migration.
+
+### 2026-12-26 — Correct the Ruwansiri portal logo
+
+- Request: replace the previous logo with the supplied red and black “Since 1950” artwork and provide PNG and WebP versions. Replaced both existing brand assets (326 × 512 PNG and 123 × 192 WebP) with aspect-preserving conversions. Updated the shared logo styling to fit the portrait artwork without cropping. Added a version to the portal logo and favicon URLs so previously cached artwork is bypassed. The supplied screenshot remains outside the repository.
+- Verified `npm run check`, both asset dimensions, and the logo and favicon on the local login at 390px and 1280px. Visually checked the full artwork in the desktop badge. Production remains pending. Publish, rebuild and restart the web app. This change requires no migration.
